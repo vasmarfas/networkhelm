@@ -962,7 +962,14 @@ class RouterTab(
         val (alone, grouped) = own.partition { pack -> pack.menu.size == 1 && entries.none { it.title == pack.menu.first() } }
         val added = grouped.groupBy({ it.menu.first() }, { MenuEntry(it.menu.last(), it.window.tabs.first().path, icon = english(it.menu.last())) }).mapValues { (_, items) -> items.sortedBy { it.title } }
         val grown = entries.map { entry ->
-            added[entry.title]?.let { MenuEntry(entry.title, entry.path, entry.items + it, entry.requires, entry.window, entry.since, entry.until, prio = entry.prio, icon = entry.icon) } ?: entry
+            val more = added[entry.title] ?: return@map entry
+            // a window of the top level that gets a group, as Wireless with CAPsMAN, stands in that group under its own title
+            if (entry.items.isEmpty() && entry.path != null) {
+                val own = MenuEntry(entry.title, entry.path, requires = entry.requires, window = entry.window, page = entry.page, arguments = entry.arguments, icon = entry.icon)
+                MenuEntry(entry.title, items = (more + own).sortedBy { it.title }, since = entry.since, until = entry.until, prio = entry.prio, icon = entry.icon)
+            } else {
+                MenuEntry(entry.title, entry.path, entry.items + more, entry.requires, entry.window, entry.since, entry.until, prio = entry.prio, icon = entry.icon)
+            }
         }
         val groups = added.filterKeys { group -> entries.none { it.title == group } }.map { (group, items) ->
             MenuEntry(group, items = items, prio = grouped.filter { it.menu.first() == group }.mapNotNull { it.prio }.minOrNull(), icon = english(group))

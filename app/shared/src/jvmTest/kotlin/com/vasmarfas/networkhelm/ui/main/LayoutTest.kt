@@ -423,7 +423,10 @@ class LayoutTest {
         runBlocking { tab.loadMenu(bundledMenu()) }
         val top = tab.menu.orEmpty()
         assertTrue(top.none { it.title == "CAPsMAN" })
-        assertEquals("native/88/154", top.single { it.title == "Wireless" }.items.single { it.title == "CAPsMAN" }.path)
+        val group = top.single { it.title == "Wireless" }
+        // the window of the group's own title stays in it, as in WinBox
+        assertEquals(listOf("CAPsMAN" to "native/88/154", "Wireless" to "interface/wireless"), group.items.map { it.title to it.path })
+        assertEquals(null, group.path)
     }
 
     @Test
