@@ -101,6 +101,7 @@ import com.vasmarfas.networkhelm.journal.EditKind
 import com.vasmarfas.networkhelm.journal.addCommands
 import com.vasmarfas.networkhelm.journal.addScript
 import com.vasmarfas.networkhelm.journal.command
+import com.vasmarfas.networkhelm.model.ABOUT
 import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
@@ -306,6 +307,9 @@ private val NoFit: (Dp) -> Unit = {}
 
 private const val RECALLED_ROWS = 2000
 
+// the console and the object model join the lines of about with a comma alone, WinBox shows them as one line
+private val JOINED_LINES = Regex(",(?=\\S)")
+
 private class Described(val schema: MenuSchema?, val error: String?, val missing: Boolean = false)
 
 @Composable
@@ -506,7 +510,7 @@ private fun ListView(
             saved?.widths?.forEach { (column, width) -> widths[column] = width.dp }
         }
     }
-    val first = rows.firstOrNull()?.values?.keys.orEmpty()
+    val first = rows.firstOrNull()?.values?.keys.orEmpty() - ABOUT
     var chosen by remember(name) { mutableStateOf(saved?.columns?.takeIf { it.isNotEmpty() }) }
     val visible = chosen ?: pack?.columns?.map { column -> older.entries.firstOrNull { it.value == column }?.key ?: column }?.filter { it !in lacking }?.takeIf { it.isNotEmpty() }
         ?: first.filter { name -> name != "comment" && pack.letters().none { it.first == name } }.take(8).ifEmpty { emptyColumns(schema.arguments) }
@@ -945,6 +949,7 @@ private fun ListView(
                 flags = { flags(it, switch, pack.letters()) },
                 tone = { tone(it, switch) },
                 caption = { row -> row["comment"]?.takeIf { it.isNotEmpty() && comments == CommentMode.Above }?.let { if (classic) ";;; $it" else it } },
+                notice = { row -> row[ABOUT]?.takeIf { it.isNotEmpty() }?.replace(JOINED_LINES, ", ") },
                 highlight = text,
                 follow = pack?.follow == true,
                 detail = detail,

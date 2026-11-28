@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.routeros
 
+import com.vasmarfas.networkhelm.model.ABOUT
 import com.vasmarfas.networkhelm.model.Capabilities
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.DeviceInfo
@@ -665,10 +666,13 @@ class RouterOsSession(
 
     private fun Map<String, String>.words() = map { (name, value) -> "=$name=$value" }
 
-    private fun item(attributes: Map<String, String>) = Item(attributes[".id"].orEmpty(), attributes - service)
+    private fun item(attributes: Map<String, String>): Item {
+        val values = attributes - service - ".$ABOUT"
+        return Item(attributes[".id"].orEmpty(), attributes[".$ABOUT"]?.let { values + (ABOUT to it) } ?: values)
+    }
 
     private companion object {
-        const val UI_PACKS = 20
+        const val UI_PACKS = 21
         // the way the windows are checked: the verdicts kept before it changed are made again
         const val UI_VERDICTS = 2
 

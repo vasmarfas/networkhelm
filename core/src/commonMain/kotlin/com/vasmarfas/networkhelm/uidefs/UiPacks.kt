@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.uidefs
 
+import com.vasmarfas.networkhelm.model.ABOUT
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.packs.CHANGELOG_FIELD
@@ -345,6 +346,9 @@ private val ELEMENT_FIELDS = listOf(
     PackNativeField("invalid", 0xFE0008, "bool", letter = "b"),
 )
 
+// the lines a window with an about node shows above a row, as managed by CAPsMAN
+private val ABOUT_FIELD = PackNativeField(ABOUT, 0xFE001C, "multistring", letter = "S")
+
 // the groups of fields of a read of the object model: the base ones and the counters, with those the refresh of a window asks for
 private const val READ_BASE = 0x10000005L
 private const val READ_COUNTERS = 0x2L
@@ -401,6 +405,7 @@ private fun mirrorOf(window: UiNode, form: UiForm, properties: Properties, every
     // a window of settings is its form, which has to be whole
     val single = window.kind == "item"
     if (fields.isEmpty() || unread.any { it in columns } || single && unread.isNotEmpty()) return null
+    if (!single && window.children.any { it.kind == "about" }) fields[ABOUT] = ABOUT_FIELD
     val refreshed = window.number("refreshfilter") ?: 0L
     // the rows of an ordered table stand where the router keeps them, and the console has to print them in that order
     return PackNative(

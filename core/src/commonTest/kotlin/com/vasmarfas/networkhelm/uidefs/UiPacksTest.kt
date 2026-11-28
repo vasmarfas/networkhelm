@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.uidefs
 
+import com.vasmarfas.networkhelm.model.ABOUT
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.MenuPath
@@ -925,5 +926,12 @@ class UiPacksTest {
         assertEquals(0xFF001E, mirror.fields.single { it.name == "managed" }.key)
         // the console calls Not by Dst. same-not-by-dst, so the window of a rule is left to the console
         assertTrue(mirror.partial)
+    }
+
+    @Test
+    fun theMirrorOfAWindowWithAnAboutNodeReadsTheLinesTheRouterTellsOfARow() = runTest {
+        assertTrue(natMirror().fields.none { it.name == ABOUT })
+        val about = natMirror(natText.replace("{name:'managed',", "{type:'about'},{name:'managed',")).fields.single { it.name == ABOUT }
+        assertEquals(0xFE001C to "S", about.key to about.letter)
     }
 }

@@ -46,6 +46,7 @@ import com.vasmarfas.networkhelm.app.MemoryStorage
 import com.vasmarfas.networkhelm.app.Settings
 import com.vasmarfas.networkhelm.journal.EditKind
 import com.vasmarfas.networkhelm.journal.EditRecord
+import com.vasmarfas.networkhelm.model.ABOUT
 import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
@@ -634,6 +635,25 @@ class ListWindowTest {
         val again = TableLayouts(storage)
         runBlocking { withTimeoutOrNull(300) { again.keep() } }
         assertEquals(CommentMode.Hidden, again[path.toString()]?.comments)
+    }
+
+    @Test
+    fun whatTheRouterTellsOfARowStandsAboveItInRedAndIsNoColumn() = runDesktopComposeUiTest(1000, 620) {
+        Locale.setDefault(Locale.ENGLISH)
+        val path = MenuPath.parse("interface/wireless")
+        val schema = MenuSchema(path, NodeKind.List, emptyList(), listOf("print", "set"), listOf(Argument("name", ValueType.Text()), Argument("comment", ValueType.Text())))
+        val rows = listOf(
+            Item("*1", mapOf("name" to "wlan1", "type" to "wlan", ABOUT to "managed by CAPsMAN,channel: 2462/20/gn(17dBm), SSID: service")),
+            Item("*2", mapOf("name" to "wlan2", "type" to "wlan")),
+        )
+        val storage = MemoryStorage()
+        val tab = RouterTab(FakeRouter(mapOf(path.toString() to rows), schemas = mapOf(path.toString() to schema)), "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}) } }
+        tab.open(MenuEntry("Wireless", path.toString()))
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("wlan2")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("row-notice").assertTextEquals("managed by CAPsMAN, channel: 2462/20/gn(17dBm), SSID: service")
+        assertTrue(top("managed by CAPsMAN, channel: 2462/20/gn(17dBm), SSID: service") < top("wlan1"), "a line above its row")
+        assertTrue(onAllNodes(hasText("About") and hasAnyAncestor(hasTestTag("table"))).fetchSemanticsNodes().isEmpty())
     }
 
     @Test

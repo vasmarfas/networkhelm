@@ -8,6 +8,9 @@ data class Item(val id: String, val values: Map<String, String>) {
     operator fun get(name: String): String? = values[name]
 }
 
+// what RouterOS tells of a row besides its comment, as managed by CAPsMAN: .about over the API, about in the console, a list of lines in WinBox
+const val ABOUT = "about"
+
 fun duration(seconds: Long): String {
     var rest = seconds
     return listOf(604_800L to "w", 86_400L to "d", 3_600L to "h", 60L to "m", 1L to "s").mapNotNull { (size, unit) ->

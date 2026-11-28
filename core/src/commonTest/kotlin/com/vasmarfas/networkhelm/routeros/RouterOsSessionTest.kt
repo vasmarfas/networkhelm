@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.routeros
 
+import com.vasmarfas.networkhelm.model.ABOUT
 import com.vasmarfas.networkhelm.model.Capabilities
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.DeviceInfo
@@ -88,6 +89,18 @@ class RouterOsSessionTest {
         assertEquals(ListEvent.Upsert(Item("*1", mapOf("chain" to "output")), next = ""), events.receive())
         router.reply("!re", "=.id=*2", "=.dead=true", ".tag=$listen")
         assertEquals(ListEvent.Removed("*2"), events.receive())
+    }
+
+    @Test
+    fun whatTheApiTellsOfARowAsDotAboutIsItsAbout() = runTest {
+        val router = FakeRouterStream()
+        val events = Channel<ListEvent>(Channel.UNLIMITED)
+        backgroundScope.launch { session(router, backgroundScope).watch(MenuPath.parse("tool/netwatch")).collect { events.send(it) } }
+        router.expect("/tool/netwatch/listen")
+        val print = router.expect("/tool/netwatch/print")
+        router.reply("!re", "=.id=*1", "=host=198.19.7.7", "=.about=Warning: probe waiting startup-delay=5m; 2m39s remaining", ".tag=$print")
+        router.reply("!done", ".tag=$print")
+        assertEquals(ListEvent.Snapshot(listOf(Item("*1", mapOf("host" to "198.19.7.7", ABOUT to "Warning: probe waiting startup-delay=5m; 2m39s remaining")))), events.receive())
     }
 
     @Test

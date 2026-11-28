@@ -160,6 +160,7 @@ fun <T, K : Any> DataTable(
     onOpenColumn: ((T, String) -> Unit)? = null,
     onSelection: (Set<K>) -> Unit = {},
     caption: (T) -> String? = { null },
+    notice: (T) -> String? = { null },
     flags: ((T) -> String)? = null,
     tone: (T) -> RowTone = { RowTone.Normal },
     highlight: String = "",
@@ -526,6 +527,14 @@ fun <T, K : Any> DataTable(
                                             Modifier.fillMaxWidth().background(background).padding(start = 6.dp, top = 3.dp, bottom = 1.dp),
                                             style = Theme.type.strong,
                                             color = if (selected) palette.text else palette.muted,
+                                        )
+                                    }
+                                    notice(row)?.let {
+                                        Text(
+                                            marked(it, highlight, mark),
+                                            Modifier.fillMaxWidth().background(background).padding(start = 6.dp, top = 3.dp, bottom = 1.dp).testTag("row-notice"),
+                                            style = Theme.type.strong,
+                                            color = palette.danger,
                                         )
                                     }
                                     if (detail) {
