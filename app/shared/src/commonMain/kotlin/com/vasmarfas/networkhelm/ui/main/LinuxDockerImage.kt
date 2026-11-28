@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,6 +34,7 @@ import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.ui.chart.byteSize
 import com.vasmarfas.networkhelm.ui.kit.Button
 import com.vasmarfas.networkhelm.ui.kit.SecretField
+import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.theme.Theme
@@ -124,7 +124,7 @@ private fun ImageHistory(session: DeviceSession, image: String) {
         if (shown == null) {
             Text(stringResource(Res.string.window_loading), Modifier.padding(12.dp), color = palette.muted, style = Theme.type.small)
         } else {
-            SelectionContainer(Modifier.weight(1f).fillMaxWidth()) {
+            Selectable(Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
                     item {
                         Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -385,7 +385,7 @@ private fun HostFile(file: TextFieldState, action: StringResource, hint: StringR
             Text(stringResource(hint), color = palette.muted, style = Theme.type.small)
             if (running) Text(stringResource(Res.string.docker_working), color = palette.muted, style = Theme.type.small)
             problem?.let { Text(deviceMessage(it), color = palette.danger, style = Theme.type.small) }
-            SelectionContainer {
+            Selectable {
                 Column {
                     for (line in lines) Text(if (saved) stringResource(Res.string.docker_saved, line) else line, style = Theme.type.mono)
                 }

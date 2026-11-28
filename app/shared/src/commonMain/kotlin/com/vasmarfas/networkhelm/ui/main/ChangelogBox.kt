@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.composeunstyled.Text
+import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.theme.Theme
 
 // the list of changes of a version of RouterOS from the vendor's server, for a router that does not tell it itself
@@ -34,7 +34,7 @@ internal fun ChangelogBox(own: String?, version: String?, fetchable: Boolean) {
     val palette = Theme.palette
     val shape = RoundedCornerShape(Theme.metrics.radius)
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(240.dp).clip(shape).background(palette.surface).border(1.dp, palette.line, shape).testTag("changelog")) {
-        SelectionContainer {
+        Selectable {
             Text((own ?: fetched).orEmpty().trimEnd(), Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp), style = Theme.type.mono)
         }
     }

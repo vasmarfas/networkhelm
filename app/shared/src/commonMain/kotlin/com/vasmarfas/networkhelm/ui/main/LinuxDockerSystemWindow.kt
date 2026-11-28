@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +50,7 @@ import com.vasmarfas.networkhelm.ui.kit.ScrollArea
 import com.vasmarfas.networkhelm.ui.kit.SecretField
 import com.vasmarfas.networkhelm.ui.kit.Segments
 import com.vasmarfas.networkhelm.ui.kit.Select
+import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.hand
@@ -216,7 +216,7 @@ private fun SystemOverview(session: DeviceSession) {
         problem?.let { Problem(it) { attempt++ } }
         ScrollArea(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (engine.isEmpty()) Text(stringResource(Res.string.window_loading), color = palette.muted, style = Theme.type.small)
-            SelectionContainer {
+            Selectable {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (row in engine) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -298,7 +298,7 @@ private fun SystemEvents(session: DeviceSession) {
             else -> Res.string.docker_events_none_filter
         }
         empty?.let { Text(stringResource(it), Modifier.padding(12.dp), color = palette.muted, style = Theme.type.small) }
-        SelectionContainer(Modifier.weight(1f).fillMaxWidth()) {
+        Selectable(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), state = list) {
                 items(shown.size) { index ->
                     val event = shown[index]
@@ -525,7 +525,7 @@ internal fun RegistriesView(session: DeviceSession) {
         Text(stringResource(if (chosen == null) Res.string.docker_registries_none else Res.string.docker_registries_keep), Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = palette.muted, style = Theme.type.small)
         if (chosen != null) Text(stringResource(Res.string.docker_registries_host_hint), Modifier.padding(horizontal = 8.dp), color = palette.muted, style = Theme.type.small)
         problem?.let { Text(deviceMessage(it), Modifier.padding(horizontal = 8.dp), color = palette.danger, style = Theme.type.small) }
-        if (said.isNotEmpty()) SelectionContainer { Column(Modifier.padding(horizontal = 8.dp)) { for (line in said) Text(line, style = Theme.type.mono) } }
+        if (said.isNotEmpty()) Selectable { Column(Modifier.padding(horizontal = 8.dp)) { for (line in said) Text(line, style = Theme.type.mono) } }
         if (kept == null) Text(stringResource(Res.string.window_loading), Modifier.padding(8.dp), color = palette.muted, style = Theme.type.small)
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp)) {
             if (list.isNotEmpty()) item {

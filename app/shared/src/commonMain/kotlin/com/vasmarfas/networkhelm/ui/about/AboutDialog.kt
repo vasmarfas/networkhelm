@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,6 +35,7 @@ import com.vasmarfas.networkhelm.appVersion
 import com.vasmarfas.networkhelm.ui.kit.Button
 import com.vasmarfas.networkhelm.ui.kit.IconButton
 import com.vasmarfas.networkhelm.ui.kit.ScrollArea
+import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.dialogPanel
 import com.vasmarfas.networkhelm.ui.kit.scrim
@@ -93,7 +93,7 @@ fun AboutDialog(onClose: () -> Unit) {
                 }
                 TabStrip(aboutTexts.map { it.first }, shown, { shown = it })
                 Box(Modifier.fillMaxWidth().height(240.dp)) {
-                    SelectionContainer(Modifier.fillMaxSize()) {
+                    Selectable(Modifier.fillMaxSize()) {
                         Text(
                             aboutTexts[shown].second,
                             Modifier.fillMaxSize().background(palette.raised).verticalScroll(notes).padding(8.dp),

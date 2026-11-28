@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +47,7 @@ import com.vasmarfas.networkhelm.ui.kit.Button
 import com.vasmarfas.networkhelm.ui.kit.Checkbox
 import com.vasmarfas.networkhelm.ui.kit.ScrollArea
 import com.vasmarfas.networkhelm.ui.kit.Segments
+import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.hand
@@ -189,7 +189,7 @@ private fun ContainerLog(session: DeviceSession, container: String) {
             Button(stringResource(Res.string.docker_save), { scope.launch { exchange.save("$container.log", shown.joinToString("\n", transform = ::written).encodeToByteArray()) } })
         }
         problem?.let { Problem(it) { attempt++ } }
-        SelectionContainer(Modifier.weight(1f).fillMaxWidth()) {
+        Selectable(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), state = list) {
                 items(shown.size) { index ->
                     val line = shown[index]
@@ -349,7 +349,7 @@ private fun ContainerRows(session: DeviceSession, container: String, command: St
         problem?.let { Problem(it) { attempt++ } }
         when {
             shown == null -> Text(stringResource(Res.string.window_loading), Modifier.padding(12.dp), color = palette.muted, style = Theme.type.small)
-            command == "changes" -> SelectionContainer(Modifier.weight(1f).fillMaxWidth()) {
+            command == "changes" -> Selectable(Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
                     items(shown.size) { index ->
                         val change = shown[index]
@@ -367,7 +367,7 @@ private fun ContainerRows(session: DeviceSession, container: String, command: St
             }
             else -> {
                 val columns = shown.firstOrNull()?.values?.keys?.toList().orEmpty()
-                SelectionContainer(Modifier.weight(1f).fillMaxWidth()) {
+                Selectable(Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
                         item { Cells(columns.map { it.uppercase() }, palette.muted) }
                         items(shown.size) { index -> Cells(columns.map { shown[index][it].orEmpty() }, palette.text) }
@@ -415,7 +415,7 @@ internal fun DockerInspect(session: DeviceSession, path: MenuPath, id: String) {
         problem?.let { Problem(it) { attempt++ } }
         ScrollArea(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(8.dp)) {
             if (shown == null) Text(stringResource(Res.string.window_loading), color = palette.muted, style = Theme.type.small)
-            else SelectionContainer { Text(shown, style = Theme.type.mono) }
+            else Selectable { Text(shown, style = Theme.type.mono) }
         }
     }
 }

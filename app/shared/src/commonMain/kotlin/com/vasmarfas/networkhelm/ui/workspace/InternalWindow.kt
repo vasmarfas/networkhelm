@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -58,6 +57,7 @@ import com.composables.icons.lucide.X
 import com.composeunstyled.Text
 import com.composeunstyled.UnstyledButton
 import com.composeunstyled.UnstyledIcon
+import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.hand
 import com.vasmarfas.networkhelm.ui.theme.Theme
 
@@ -142,7 +142,7 @@ internal fun InternalWindow(
                     TitleButton(Lucide.X, titleColor, onClose)
                 }
             }
-            Box(Modifier.fillMaxWidth().weight(1f)) { SelectionContainer { content(window) } }
+            Box(Modifier.fillMaxWidth().weight(1f)) { Selectable { content(window) } }
         }
         if (!window.maximized) {
             ResizeHandle(Modifier.align(Alignment.CenterStart).width(ResizeGrip).fillMaxHeight(), window, x = -1, y = 0)

@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -43,6 +42,7 @@ import com.vasmarfas.networkhelm.ui.editor.TextEditor
 import com.vasmarfas.networkhelm.ui.kit.Button
 import com.vasmarfas.networkhelm.ui.kit.Checkbox
 import com.vasmarfas.networkhelm.ui.kit.Select
+import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.theme.Theme
@@ -169,7 +169,7 @@ internal fun StackNew(session: DeviceSession, template: String) {
         if (running) Text(stringResource(Res.string.docker_working), Modifier.padding(horizontal = 12.dp), color = palette.muted, style = Theme.type.small)
         problem?.let { Text(deviceMessage(it), Modifier.padding(horizontal = 12.dp), color = palette.danger, style = Theme.type.small) }
         made?.let { Text(stringResource(Res.string.docker_stack_created, it), Modifier.padding(horizontal = 12.dp), color = palette.success, style = Theme.type.small) }
-        if (said.isNotEmpty()) SelectionContainer { Column(Modifier.padding(horizontal = 12.dp)) { for (line in said) Text(line, style = Theme.type.mono) } }
+        if (said.isNotEmpty()) Selectable { Column(Modifier.padding(horizontal = 12.dp)) { for (line in said) Text(line, style = Theme.type.mono) } }
         if (git.text.isBlank()) {
             Text(stringResource(Res.string.docker_tab_compose), Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = Theme.type.strong)
             TextEditor(compose, composeControls, readOnly = false, modifier = Modifier.weight(2f).fillMaxWidth())
@@ -218,7 +218,7 @@ private fun StackServices(session: DeviceSession, stack: String) {
         if (shown == null) {
             Text(stringResource(Res.string.window_loading), Modifier.padding(12.dp), color = palette.muted, style = Theme.type.small)
         } else {
-            SelectionContainer(Modifier.weight(1f).fillMaxWidth()) {
+            Selectable(Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
                     items(shown.size) { index ->
                         val row = shown[index]
@@ -266,7 +266,7 @@ private fun StackLog(session: DeviceSession, stack: String) {
             TextField(filter, Modifier.width(240.dp), placeholder = stringResource(Res.string.docker_log_filter))
         }
         problem?.let { Problem(it) { attempt++ } }
-        SelectionContainer(Modifier.weight(1f).fillMaxWidth()) {
+        Selectable(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), state = list) {
                 items(shown.size) { index ->
                     val line = shown[index]

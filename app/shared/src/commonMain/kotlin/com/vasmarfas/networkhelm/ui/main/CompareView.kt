@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -31,6 +30,7 @@ import com.vasmarfas.networkhelm.offline.MenuDifference
 import com.vasmarfas.networkhelm.offline.compare
 import com.vasmarfas.networkhelm.offline.configOf
 import com.vasmarfas.networkhelm.routeros.cliValue
+import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.theme.Theme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -74,7 +74,7 @@ internal fun CompareView(tab: RouterTab, comparison: Comparison) {
             else -> stringResource(Res.string.compare_summary, differences.size)
         }
         Text(status.orEmpty(), Modifier.testTag("compare-status"), color = if (failure != null) palette.danger else palette.muted, style = Theme.type.small)
-        SelectionContainer(Modifier.weight(1f)) {
+        Selectable(Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize()) {
                 for (difference in differences.orEmpty()) {
                     item { MenuHeader(tab, difference) }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -60,6 +59,7 @@ import com.vasmarfas.networkhelm.ui.kit.QrImage
 import com.vasmarfas.networkhelm.ui.kit.ScrollArea
 import com.vasmarfas.networkhelm.ui.kit.SecretField
 import com.vasmarfas.networkhelm.ui.kit.Select
+import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.Toggle
 import com.vasmarfas.networkhelm.ui.kit.dialogPanel
@@ -608,7 +608,7 @@ private fun NewPassword(password: TextFieldState, repeat: TextFieldState, act: (
             }, Modifier.testTag("sync-make-phrase"), enabled = dictionaries != null)
             phrase?.takeIf { it == typed }?.let { made ->
                 Text(stringResource(Res.string.sync_phrase), color = palette.muted, style = Theme.type.small)
-                SelectionContainer { Text(made, Modifier.testTag("sync-phrase"), style = Theme.type.mono) }
+                Selectable { Text(made, Modifier.testTag("sync-phrase"), style = Theme.type.mono) }
             }
         }
     }
@@ -831,7 +831,7 @@ private fun Running(
     madeKey?.let { key ->
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(Res.string.sync_made_key), style = Theme.type.strong)
-            SelectionContainer { Text(key, Modifier.testTag("sync-made-key"), style = Theme.type.mono) }
+            Selectable { Text(key, Modifier.testTag("sync-made-key"), style = Theme.type.mono) }
             Text(stringResource(Res.string.sync_made_key_hint), color = palette.muted, style = Theme.type.small)
             Button(stringResource(Res.string.sync_made_key_done), onKeyNoted, Modifier.testTag("sync-key-noted"))
         }
@@ -1044,9 +1044,9 @@ private fun Disputes(disputes: List<Dispute>, onSettle: (Dispute, Boolean) -> Un
         Column(Modifier.testTag("sync-dispute"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("${here.host}:${here.port}, ${here.kind.name.uppercase()}")
             Text(stringResource(Res.string.sync_dispute_here), color = palette.muted, style = Theme.type.small)
-            SelectionContainer { Text(here.fingerprint, style = Theme.type.mono) }
+            Selectable { Text(here.fingerprint, style = Theme.type.mono) }
             Text(stringResource(Res.string.sync_dispute_there), color = palette.muted, style = Theme.type.small)
-            SelectionContainer { Text(dispute.there, style = Theme.type.mono) }
+            Selectable { Text(dispute.there, style = Theme.type.mono) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(stringResource(Res.string.sync_dispute_take), { onSettle(dispute, true) }, Modifier.testTag("sync-dispute-take"))
                 Button(stringResource(Res.string.sync_dispute_keep), { onSettle(dispute, false) }, Modifier.testTag("sync-dispute-keep"))

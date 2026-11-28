@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +36,7 @@ import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.Labeled
 import com.vasmarfas.networkhelm.ui.kit.ScrollArea
 import com.vasmarfas.networkhelm.ui.kit.Select
+import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.theme.Theme
 import kotlinx.coroutines.flow.filterIsInstance
@@ -159,7 +159,7 @@ internal fun DhcpSetupView(session: DeviceSession) {
         Labeled(stringResource(Res.string.dhcp_setup_pool)) { TextField(pool, field.testTag("dhcp-pool")) }
         Labeled(stringResource(Res.string.dhcp_setup_dns)) { TextField(dns, field) }
         Labeled(stringResource(Res.string.dhcp_setup_lease)) { TextField(lease, field) }
-        SelectionContainer(Modifier.fillMaxWidth()) {
+        Selectable(Modifier.fillMaxWidth()) {
             Text(
                 writes.orEmpty().joinToString("\n") { (path, values) -> command(session.device.platform, path, EditKind.Add, emptyList(), values) },
                 Modifier.fillMaxWidth().heightIn(min = 72.dp).background(palette.raised).padding(8.dp).testTag("dhcp-commands"),

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +29,7 @@ import com.composables.icons.lucide.X
 import com.composeunstyled.Text
 import com.vasmarfas.networkhelm.ui.kit.IconButton
 import com.vasmarfas.networkhelm.ui.kit.ScrollArea
+import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.ToolbarButton
 import com.vasmarfas.networkhelm.ui.kit.hand
 import com.vasmarfas.networkhelm.ui.theme.Theme
@@ -90,7 +90,7 @@ internal fun LogDetails(
             if (onClose != null) IconButton(Lucide.X, stringResource(Res.string.log_close), onClose, Modifier.testTag("log-close"))
         }
         ScrollArea(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SelectionContainer {
+            Selectable {
                 Text(entry.message, Modifier.fillMaxWidth().background(palette.raised, shape).padding(10.dp).testTag("log-message"), style = large, color = if (entry.severity >= Severity.Error) color else palette.text)
             }
             if (row.count > 1) Text(stringResource(Res.string.log_repeated, row.count, row.first.time, row.last.time), style = Theme.type.small, color = palette.muted)
@@ -104,7 +104,7 @@ internal fun LogDetails(
             }
             if (context.size > 1) {
                 Text(stringResource(Res.string.log_context), style = Theme.type.section, color = palette.muted)
-                SelectionContainer {
+                Selectable {
                     Column(Modifier.fillMaxWidth().testTag("log-context")) {
                         for (line in context) ContextLine(line, line.id == entry.id)
                     }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +34,7 @@ import com.vasmarfas.networkhelm.ui.kit.Button
 import com.vasmarfas.networkhelm.ui.kit.Labeled
 import com.vasmarfas.networkhelm.ui.kit.QrImage
 import com.vasmarfas.networkhelm.ui.kit.SecretField
+import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.dialogPanel
 import com.vasmarfas.networkhelm.ui.theme.Theme
@@ -113,7 +113,7 @@ fun GatewayLogin(page: LoginPage, onLogin: suspend (user: String, password: Stri
                     QrImage(remember(address) { QrCode.encode(address) }, Modifier.size(196.dp).testTag("gateway-qr"))
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(stringResource(Res.string.gateway_key), color = palette.muted, style = Theme.type.small)
-                        SelectionContainer {
+                        Selectable {
                             val key = address.substringAfter("secret=").substringBefore('&')
                             Text(key.chunked(4).chunked(4).joinToString("\n") { it.joinToString(" ") }, style = Theme.type.mono)
                         }

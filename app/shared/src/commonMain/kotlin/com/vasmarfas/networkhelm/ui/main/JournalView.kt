@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -23,6 +22,7 @@ import com.vasmarfas.networkhelm.journal.EditRecord
 import com.vasmarfas.networkhelm.journal.command
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.sensitive
+import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.table.DataTable
 import com.vasmarfas.networkhelm.ui.table.TableColumn
 import com.vasmarfas.networkhelm.ui.table.TableState
@@ -60,7 +60,7 @@ internal fun JournalView(journal: EditJournal, platform: Platform) {
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
         val chosen = records.filterIndexed { index, _ -> index in state.selected }.ifEmpty { records }
-        SelectionContainer {
+        Selectable {
             Text(
                 chosen.joinToString("\n") { written(it) },
                 Modifier.fillMaxWidth().heightIn(max = 140.dp).background(palette.raised).verticalScroll(rememberScrollState()).padding(8.dp),

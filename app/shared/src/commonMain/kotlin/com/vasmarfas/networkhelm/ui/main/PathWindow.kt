@@ -24,7 +24,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.DisableSelection
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -155,6 +154,7 @@ import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.MenuPanel
 import com.vasmarfas.networkhelm.ui.kit.MenuSeparator
 import com.vasmarfas.networkhelm.ui.kit.Select
+import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.ToolbarButton
@@ -1080,7 +1080,7 @@ private fun ListView(
                 table.requestFocus()
             }, content = {
                 Box(Modifier.heightIn(max = 320.dp).widthIn(max = 640.dp).verticalScroll(rememberScrollState())) {
-                    SelectionContainer {
+                    Selectable {
                         Text(adds.joinToString("\n") { command(session.device.platform, path, EditKind.Add, emptyList(), it) }, style = Theme.type.mono)
                     }
                 }

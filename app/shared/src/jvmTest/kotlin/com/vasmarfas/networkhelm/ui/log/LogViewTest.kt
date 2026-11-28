@@ -1,6 +1,7 @@
 package com.vasmarfas.networkhelm.ui.log
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.ClipEntry
@@ -289,6 +290,26 @@ class LogViewTest {
         waitUntil(timeoutMillis = 5_000) { drawn("log-count") == "4 of 7 lines" }
         onNodeWithTag("log-close").performClick()
         waitUntil(timeoutMillis = 5_000) { !present("log-details") }
+    }
+
+    @Test
+    fun textSelectedInThePanelIsWhatTheKeysCopy() = runDesktopComposeUiTest(1100, 640) {
+        val clip = FakeClipboard()
+        opened(clip = clip)
+        panelOn()
+        inList(failure).performClick()
+        waitUntil(timeoutMillis = 5_000) { present("log-details") }
+        onNodeWithTag("log-message").performMouseInput {
+            moveTo(Offset(40f, centerY))
+            press()
+            moveTo(Offset(width - 12f, centerY))
+            release()
+        }
+        waitForIdle()
+        onNodeWithTag("log-message").performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.C) } }
+        waitUntil(timeoutMillis = 5_000) { clip.entry != null }
+        val copied = runBlocking { clip.readText() }.orEmpty()
+        assertTrue(copied.isNotEmpty() && copied in failure, "a part of the message, not the line: $copied")
     }
 
     @Test

@@ -45,6 +45,7 @@ import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -221,7 +222,20 @@ fun IconButton(
 }
 
 @Composable
-fun HintHost(content: @Composable () -> Unit) = TooltipHost(Modifier.fillMaxSize()) { CopyNoticeHost { SelectionContainer(content = content) } }
+fun HintHost(content: @Composable () -> Unit) = TooltipHost(Modifier.fillMaxSize()) { CopyNoticeHost { Selectable(content = content) } }
+
+private val LocalSelecting = compositionLocalOf { false }
+
+// a SelectionContainer inside another one takes the selection, and the keys of copy go to the outer one, which has nothing selected: the
+// outer one of a screen holds all its text
+@Composable
+fun Selectable(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    if (LocalSelecting.current) {
+        Box(modifier) { content() }
+    } else {
+        CompositionLocalProvider(LocalSelecting provides true) { SelectionContainer(modifier, content = content) }
+    }
+}
 
 @Composable
 fun Hint(text: String, enabled: Boolean = true, live: (@Composable () -> String)? = null, anchor: @Composable () -> Unit) {

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,6 +30,7 @@ import com.vasmarfas.networkhelm.routeros.cliValue
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.ui.kit.Button
 import com.vasmarfas.networkhelm.ui.kit.Checkbox
+import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.theme.Theme
 import com.vasmarfas.networkhelm.ui.workspace.VerticalScrollbar
 import kotlinx.coroutines.CancellationException
@@ -85,7 +85,7 @@ internal fun PrepareView(session: DeviceSession, onSecure: (suspend () -> Unit)?
         Choice(stringResource(Res.string.prepare_plain), plain && encrypted, enabled = encrypted) { plain = it }
         if (!encrypted) Text(stringResource(Res.string.prepare_plain_note), style = Theme.type.small, color = palette.muted)
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            SelectionContainer(Modifier.fillMaxSize()) {
+            Selectable(Modifier.fillMaxSize()) {
                 Text(
                     steps.joinToString("\n") { it.command },
                     Modifier.fillMaxSize().background(palette.raised).verticalScroll(scrolled).padding(8.dp),

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +38,7 @@ import com.vasmarfas.networkhelm.ui.kit.Labeled
 import com.vasmarfas.networkhelm.ui.kit.QrImage
 import com.vasmarfas.networkhelm.ui.kit.ScrollArea
 import com.vasmarfas.networkhelm.ui.kit.SecretField
+import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.Toggle
 import com.vasmarfas.networkhelm.ui.kit.dialogPanel
@@ -171,7 +171,7 @@ fun BrowserAccessDialog(access: BrowserAccess, onClose: () -> Unit) {
                             QrImage(remember(otpauth) { QrCode.encode(otpauth) }, Modifier.size(196.dp).testTag("access-qr"))
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(stringResource(Res.string.gateway_key), color = palette.muted, style = Theme.type.small)
-                                SelectionContainer {
+                                Selectable {
                                     val key = otpauth.substringAfter("secret=").substringBefore('&')
                                     Text(key.chunked(4).chunked(4).joinToString("\n") { it.joinToString(" ") }, style = Theme.type.mono)
                                 }
@@ -189,7 +189,7 @@ fun BrowserAccessDialog(access: BrowserAccess, onClose: () -> Unit) {
                     Labeled(stringResource(Res.string.access_addresses)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             access.addresses.firstOrNull()?.let { first -> QrImage(remember(first) { QrCode.encode(first) }, Modifier.size(120.dp).testTag("access-address-qr")) }
-                            SelectionContainer {
+                            Selectable {
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { for (address in access.addresses) Text(address, style = Theme.type.mono) }
                             }
                         }
@@ -197,7 +197,7 @@ fun BrowserAccessDialog(access: BrowserAccess, onClose: () -> Unit) {
                     access.certificate?.let { certificate ->
                         Labeled(stringResource(Res.string.access_certificate)) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                SelectionContainer { Text(certificate.split(':').chunked(16).joinToString("\n") { it.joinToString(":") }, style = Theme.type.mono) }
+                                Selectable { Text(certificate.split(':').chunked(16).joinToString("\n") { it.joinToString(":") }, style = Theme.type.mono) }
                                 Text(stringResource(Res.string.access_certificate_hint), color = palette.muted, style = Theme.type.small)
                             }
                         }

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +34,7 @@ import com.vasmarfas.networkhelm.ui.kit.Button
 import com.vasmarfas.networkhelm.ui.kit.IconButton
 import com.vasmarfas.networkhelm.ui.kit.QrImage
 import com.vasmarfas.networkhelm.ui.kit.ScrollArea
+import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.dialogPanel
 import com.vasmarfas.networkhelm.ui.kit.rememberCopier
 import com.vasmarfas.networkhelm.ui.kit.scrim
@@ -75,7 +75,7 @@ internal fun Output(title: String, text: String, onClose: () -> Unit) {
                 IconButton(Lucide.X, stringResource(Res.string.output_close), onClose, Modifier.testTag("output-cross"))
             }
             val qr = @Composable { if (code != null && shown) QrImage(code, Modifier.size(220.dp)) }
-            val lines = @Composable { SelectionContainer { Text(if (shown) text else masked(text), style = Theme.type.mono) } }
+            val lines = @Composable { Selectable { Text(if (shown) text else masked(text), style = Theme.type.mono) } }
             ScrollArea(Modifier.weight(1f, fill = false)) {
                 if (wide) {
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
