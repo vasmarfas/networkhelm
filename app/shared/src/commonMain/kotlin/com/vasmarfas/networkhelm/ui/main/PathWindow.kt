@@ -218,6 +218,7 @@ import networkhelm.app.shared.generated.resources.list_categories
 import networkhelm.app.shared.generated.resources.list_column_left
 import networkhelm.app.shared.generated.resources.list_column_right
 import networkhelm.app.shared.generated.resources.list_columns
+import networkhelm.app.shared.generated.resources.list_columns_default
 import networkhelm.app.shared.generated.resources.list_comment
 import networkhelm.app.shared.generated.resources.list_comments
 import networkhelm.app.shared.generated.resources.list_comments_above
@@ -954,7 +955,7 @@ private fun ListView(
                 onKey = ::onKey,
                 onCell = { id, column -> pointed = column?.let { id to it } },
                 focus = table,
-                picker = { ColumnPicker(available, visible, ::named) { chosen = it } },
+                picker = { ColumnPicker(available, visible, ::named, onReset = if (chosen == null) null else ({ chosen = null })) { chosen = it } },
                 empty = stringResource(Res.string.list_empty).takeIf { arrived != null && reading == null && rows.isEmpty() },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 menu = { close ->
@@ -1172,7 +1173,7 @@ private fun MenuLine(title: String, keys: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ColumnPicker(available: List<String>, visible: List<String>, named: (String) -> String, onChange: (List<String>) -> Unit) {
+private fun ColumnPicker(available: List<String>, visible: List<String>, named: (String) -> String, onReset: (() -> Unit)?, onChange: (List<String>) -> Unit) {
     val palette = Theme.palette
     var open by remember { mutableStateOf(false) }
     UnstyledDropdownMenu(
@@ -1195,6 +1196,16 @@ private fun ColumnPicker(available: List<String>, visible: List<String>, named: 
                             Shift(Lucide.ChevronDown, stringResource(Res.string.list_column_right), at < visible.lastIndex, "right-$column") { onChange(visible.moved(at, at + 1)) }
                             Spacer(Modifier.width(6.dp))
                         }
+                    }
+                }
+                // a column moved once keeps the whole chosen set for good, so the order of the window comes back only from here
+                if (onReset != null) {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 3.dp).height(1.dp).background(palette.line))
+                    DropdownItem(onClick = {
+                        onReset()
+                        open = false
+                    }, Modifier.testTag("columns-default")) {
+                        Text(stringResource(Res.string.list_columns_default))
                     }
                 }
             }

@@ -273,6 +273,7 @@
     <string name="list_columns">Колонки</string>
     <string name="list_column_left">Левее</string>
     <string name="list_column_right">Правее</string>
+    <string name="list_columns_default">Колонки по умолчанию</string>
     <string name="list_live">Обновляется</string>
     <string name="list_loading_rows">Загрузка… %1$d из %2$d</string>
     <string name="list_not_loaded">Не загружено</string>

@@ -66,6 +66,7 @@ import com.vasmarfas.networkhelm.ui.kit.HintHost
 import com.vasmarfas.networkhelm.ui.kit.readText
 import com.vasmarfas.networkhelm.ui.table.CommentMode
 import com.vasmarfas.networkhelm.ui.table.RowTone
+import com.vasmarfas.networkhelm.ui.table.TableLayout
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
 import kotlinx.coroutines.CompletableDeferred
@@ -576,6 +577,25 @@ class ListWindowTest {
         assertTrue(tables["ip/firewall/filter"]?.sort.isNullOrEmpty(), "an arrow does not sort by the column")
         arrow("left-action")
         waitUntil(timeoutMillis = 5_000) { tables["ip/firewall/filter"]?.columns?.take(2) == listOf("action", "chain") }
+    }
+
+    @Test
+    fun columnsChosenOnceGoBackToThoseOfTheWindowFromTheColumnsMenu() = runDesktopComposeUiTest(1000, 620) {
+        Locale.setDefault(Locale.ENGLISH)
+        val storage = MemoryStorage()
+        val tables = TableLayouts(storage)
+        tables["ip/firewall/filter"] = TableLayout(columns = listOf("chain", "protocol"))
+        val tab = RouterTab(FakeRouter(mapOf("ip/firewall/filter" to rules)), "192.0.2.1", bundledPacks().values, storage, tables)
+        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}) } }
+        tab.open(MenuEntry("Firewall", "ip/firewall/filter"))
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("forward")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(onAllNodes(hasText("Action")).fetchSemanticsNodes().isEmpty(), "the chosen columns stand alone")
+        onNodeWithTag("columns").performClick()
+        onNodeWithTag("columns-default").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Action")).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil(timeoutMillis = 5_000) { tables["ip/firewall/filter"]?.columns.isNullOrEmpty() }
+        onNodeWithTag("columns").performClick()
+        assertTrue(onAllNodes(hasTestTag("columns-default")).fetchSemanticsNodes().isEmpty(), "nothing to reset once the columns are the window's")
     }
 
     @Test

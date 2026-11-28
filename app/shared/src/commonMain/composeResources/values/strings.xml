@@ -273,6 +273,7 @@
     <string name="list_columns">Columns</string>
     <string name="list_column_left">Move left</string>
     <string name="list_column_right">Move right</string>
+    <string name="list_columns_default">Default columns</string>
     <string name="list_live">Live</string>
     <string name="list_loading_rows">Loading… %1$d of %2$d</string>
     <string name="list_not_loaded">Not loaded</string>
