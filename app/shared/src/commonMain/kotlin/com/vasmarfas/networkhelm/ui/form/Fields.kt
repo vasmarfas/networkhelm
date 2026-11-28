@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -32,6 +33,9 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -44,6 +48,7 @@ import com.composables.icons.lucide.Lucide
 import com.composeunstyled.Text
 import com.composeunstyled.UnstyledButton
 import com.composeunstyled.UnstyledDropdownMenu
+import com.composeunstyled.UnstyledIcon
 import com.vasmarfas.networkhelm.app.LocalSettings
 import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.ValueType
@@ -178,7 +183,13 @@ private fun Line(type: ValueType, value: String, onChange: (String) -> Unit, mod
         type == ValueType.RouteDistinguisher
     val invalid = value.isNotEmpty() && value !in choices && !fits(type, value)
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        TextField(state, Modifier.weight(1f), placeholder = placeholder, mono = mono, error = invalid)
+        if (choices.isEmpty()) {
+            TextField(state, Modifier.weight(1f), placeholder = placeholder, mono = mono, error = invalid)
+        } else {
+            Offered(choices, value, Modifier.weight(1f), { state.setTextAndPlaceCursorAtEnd(it) }) { opener ->
+                TextField(state, Modifier.fillMaxWidth(), placeholder = placeholder, mono = mono, error = invalid, trailing = opener)
+            }
+        }
         val unit = when (type) {
             is ValueType.Integer -> type.unit
             is ValueType.Decimal -> type.unit
@@ -186,7 +197,6 @@ private fun Line(type: ValueType, value: String, onChange: (String) -> Unit, mod
         }
         unit?.let { Text(it, Modifier.padding(horizontal = 4.dp), color = Theme.palette.muted) }
         if (type == ValueType.Date) Calendar(date(value)) { state.setTextAndPlaceCursorAtEnd(it.toString()) }
-        if (choices.isNotEmpty()) Suggestions(choices, value) { state.setTextAndPlaceCursorAtEnd(it) }
     }
 }
 
@@ -286,6 +296,35 @@ private fun Suggestions(choices: List<String>, current: String, named: (String) 
         },
         anchor = { IconButton(Lucide.ChevronsUpDown, stringResource(Res.string.form_choices), { open = true }) },
     )
+}
+
+// a combo box as in WinBox: the field takes any text, and the arrow inside it opens the choices under the whole field.
+// The menu lies behind the field, as its anchor takes Enter, the space and the arrows that the field needs
+@Composable
+private fun Offered(choices: List<String>, current: String, modifier: Modifier, onPick: (String) -> Unit, field: @Composable (opener: @Composable () -> Unit) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var width by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
+    val description = stringResource(Res.string.form_choices)
+    Box(modifier.onSizeChanged { width = with(density) { it.width.toDp() } }) {
+        UnstyledDropdownMenu(
+            expanded = open,
+            onExpandedChange = { open = it },
+            modifier = Modifier.matchParentSize(),
+            panel = {
+                ChoiceList(choices, current, { it }, { choice ->
+                    onPick(choice)
+                    open = false
+                }, minWidth = width)
+            },
+            anchor = { Box(Modifier.fillMaxSize()) },
+        )
+        field {
+            Box(Modifier.fillMaxHeight().clickable(role = Role.Button) { open = !open }.hand().padding(start = 4.dp), contentAlignment = Alignment.Center) {
+                UnstyledIcon(Lucide.ChevronDown, description, Modifier.size(14.dp), tint = Theme.palette.muted)
+            }
+        }
+    }
 }
 
 @Composable

@@ -309,6 +309,7 @@ fun TextField(
     error: Boolean = false,
     inputTransformation: InputTransformation? = null,
     wrap: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val palette = Theme.palette
     val material = Theme.material
@@ -337,10 +338,15 @@ fun TextField(
                 .border(if (material && ring) 2.dp else 1.dp, if (error) palette.danger else if (ring) palette.accent else if (material) palette.faint else palette.line, shape)
                 .padding(horizontal = if (material) 10.dp else 6.dp, vertical = if (wrap) 4.dp else 0.dp),
         ) {
-            TextInput(
-                Modifier.fillMaxHeight().wrapContentHeight(),
-                placeholder = placeholder?.let { { Text(it, color = palette.faint) } },
-            )
+            val hint: (@Composable () -> Unit)? = placeholder?.let { { Text(it, color = palette.faint) } }
+            if (trailing == null) {
+                TextInput(Modifier.fillMaxHeight().wrapContentHeight(), placeholder = hint)
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextInput(Modifier.weight(1f).fillMaxHeight().wrapContentHeight(), placeholder = hint)
+                    trailing()
+                }
+            }
         }
     }
 }
