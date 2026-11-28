@@ -13,8 +13,8 @@
     },
     "paths": {
         "container": {
-            "columns": ["name", "tag", "interface", "root-dir", "mounts", "cpu-usage", "memory-current"],
-            "readonly": ["tag", "cpu-usage", "memory-current"],
+            "columns": ["name", "root-dir", "interface", "mount", "mountlists", "envlists", "devices", "tag", "env-current", "cpu-usage", "memory-current"],
+            "readonly": ["tag", "env-current", "cpu-usage", "memory-current"],
             "bytes": ["memory-current"],
             "menu": [
                 {
