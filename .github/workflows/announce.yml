@@ -12,6 +12,17 @@ on:
         type: string
         required: false
         default: ''
+  # a post again by hand, as one whose text came wrong: the old one is removed in the chat
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag of the release, as v1.4.4'
+        type: string
+        required: true
+      notes:
+        description: 'Text of the post, the Russian part, ---, the English part'
+        type: string
+        required: true
 
 jobs:
   telegram:
