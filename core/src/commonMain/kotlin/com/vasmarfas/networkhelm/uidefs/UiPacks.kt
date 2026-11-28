@@ -81,7 +81,7 @@ fun uiKnownPaths(menu: List<MenuEntry>, packs: Collection<Pack>): Map<String, St
 }
 
 suspend fun uiPacks(entries: List<UiNode>, schema: UiSchema, known: Map<String, String>, natively: Boolean = false, facts: RouterFacts? = null, bundled: Collection<Pack> = emptyList()): List<Pack> = coroutineScope {
-    val resolver = UiResolver(schema, known)
+    val resolver = UiResolver(schema, known, bundled)
     val limit = Semaphore(6)
     val handled = if (natively) handlers(entries.flatMap { entry -> entry.children.filter { it.kind == "map" } }) else emptyMap()
     val made = entries.map { entry ->
@@ -280,11 +280,11 @@ private suspend fun uiWindow(entry: UiNode, window: UiNode, form: UiForm, path: 
 
 // the windows of the kinds of interfaces inherit the fields of the generic window of the table of all of them, and the descriptions make no
 // window of either; their menus of the console are read from that table, each from the rows of its own kind
-suspend fun uiInheritedMirrors(entries: List<UiNode>, schema: UiSchema, known: Map<String, String>): Map<String, PackNative> {
+suspend fun uiInheritedMirrors(entries: List<UiNode>, schema: UiSchema, known: Map<String, String>, bundled: Collection<Pack> = emptyList()): Map<String, PackNative> {
     val generics = entries.flatMap { it.children }.filter { it.kind == "map" && it.handler() != null }.mapNotNull { node -> node.text("generic")?.let { it to node } }.toMap()
     if (generics.isEmpty()) return emptyMap()
     val handled = handlers(entries.flatMap { entry -> entry.children.filter { it.kind == "map" } })
-    val resolver = UiResolver(schema, known)
+    val resolver = UiResolver(schema, known, bundled)
     val found = LinkedHashMap<String, PackNative>()
     for (entry in entries) {
         val title = entry.text("dname") ?: entry.label ?: continue
@@ -640,7 +640,8 @@ private fun inGroups(form: UiForm, titles: List<String>, names: List<String>, ma
     return Properties(general, byTab)
 }
 
-private class UiResolver(private val schema: UiSchema, private val known: Map<String, String>) {
+private class UiResolver(private val schema: UiSchema, private val known: Map<String, String>, bundled: Collection<Pack> = emptyList()) {
+    private val bundledTabs = bundled.mapNotNullTo(HashSet()) { it.window.tabs.firstOrNull()?.path }
     private val cache = HashMap<MenuPath, UiMembers?>()
     private val lock = Mutex()
 
@@ -657,6 +658,10 @@ private class UiResolver(private val schema: UiSchema, private val known: Map<St
 
     suspend fun entry(group: String?, name: String, title: String): MenuPath? {
         for (key in listOf(title, name)) known[squeezed(group.orEmpty()) + "/" + squeezed(key)]?.let { return MenuPath.parse(it).takeIf { path -> members(path) != null } }
+        // an entry in a group of its own name, as Wireless of the wireless package, is the item of the top level when a bundled window shows it
+        if (group != null && squeezed(group) == squeezed(title)) {
+            known["/" + squeezed(title)]?.takeIf { it in bundledTabs }?.let { return MenuPath.parse(it).takeIf { path -> members(path) != null } }
+        }
         val root = menus(MenuPath.Root)
         val directories = when {
             group == null -> listOf(MenuPath.Root, MenuPath.parse("interface"), MenuPath.parse("ppp"))

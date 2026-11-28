@@ -222,7 +222,7 @@ class RouterOsSession(
         }
         val entries = loadUiEntries(described, files)
         val known = uiKnownPaths(bundledMenu().items, bundled)
-        val inherited = if (natively) uiInheritedMirrors(entries, source, known) else emptyMap()
+        val inherited = if (natively) uiInheritedMirrors(entries, source, known, bundled) else emptyMap()
         (routerFirst(bundled, uiPacks(entries, source, known, natively, facts, bundled)) + if (natively) uiQueries(entries, facts) else emptyList()).also {
             store?.keep(name, encodeUiPacks(it))
             store?.keep(mirrorsName, encodeUiMirrors(inherited))
@@ -668,7 +668,7 @@ class RouterOsSession(
     private fun item(attributes: Map<String, String>) = Item(attributes[".id"].orEmpty(), attributes - service)
 
     private companion object {
-        const val UI_PACKS = 19
+        const val UI_PACKS = 20
         // the way the windows are checked: the verdicts kept before it changed are made again
         const val UI_VERDICTS = 2
 

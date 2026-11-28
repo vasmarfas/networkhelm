@@ -280,7 +280,9 @@ fun withQueries(packs: List<Pack>, bundled: Collection<Pack>): List<Pack> {
             upgraded[query.menu] = merged
         } else {
             val menu = query.menu.dropLast(1)
-            val owner = kept.indexOfFirst { pack -> pack.paths.values.any { it.owns(spec.handler) } }.takeIf { it >= 0 } ?: kept.indexOfFirst { it.menu == menu }.takeIf { it >= 0 }
+            // an entry in a group of its own name, as Wireless, is merged into the bundled window of the item of the top level
+            val top = menu.takeIf { it.size == 2 && squeezed(it[0]) == squeezed(it[1]) }?.drop(1)
+            val owner = kept.indexOfFirst { pack -> pack.paths.values.any { it.owns(spec.handler) } }.takeIf { it >= 0 } ?: kept.indexOfFirst { it.menu == menu || it.menu == top }.takeIf { it >= 0 }
             // the window of an entry that the router describes only by its queries is the bundled one
             val base = if (owner != null) kept[owner] else linked[menu] ?: bundled.firstOrNull { it.menu == menu } ?: continue
             val at = base.paths.entries.firstOrNull { it.value.owns(spec.handler) }?.key ?: base.window.tabs.firstOrNull()?.path ?: continue

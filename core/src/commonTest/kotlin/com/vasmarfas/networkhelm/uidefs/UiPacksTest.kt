@@ -7,6 +7,7 @@ import com.vasmarfas.networkhelm.packs.MenuEntry
 import com.vasmarfas.networkhelm.packs.NATIVE_NO_KEY
 import com.vasmarfas.networkhelm.packs.PRESENCE
 import com.vasmarfas.networkhelm.packs.PackNativeRef
+import com.vasmarfas.networkhelm.packs.bundledPacks
 import com.vasmarfas.networkhelm.session.RouterFacts
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -216,6 +217,31 @@ class UiPacksTest {
         assertEquals(emptyList(), uiPacks(entries(text), router, emptyMap()))
         val known = uiKnownPaths(listOf(MenuEntry("System", items = listOf(MenuEntry("Users", "user")))), emptyList())
         assertEquals("user", uiPacks(entries(text), router, known).single().window.tabs.single().path)
+    }
+
+    @Test
+    fun anEntryInAGroupOfItsOwnNameIsTheItemOfTheTopLevel() = runTest {
+        val radios = Router(
+            mapOf(
+                "" to (members("interface") to emptyList()),
+                "interface" to (members("wireless") to emptyList()),
+                "interface/wireless" to (members("access-list", "print set") to listOf("name", "ssid")),
+                "interface/wireless/access-list" to (members("", "print set add get") to listOf("mac-address", "interface", "authentication")),
+            ),
+        )
+        val text = "[{name:'Wireless',group:'Wireless',c:[{name:'Interface',title:'WiFi Interfaces',type:'map',path:[20,0],inherit:'iface',typevalue:12,c:[]}," +
+            "{name:'Access List',title:'Access List',type:'map',path:[88,2],c:[{name:'MAC Address',type:'macaddr',id:'r1',width:100},{name:'Interface',type:'string',id:'s2',width:80}," +
+            "{name:'Authentication',type:'bool',id:'b3',width:45}]}]}]"
+        val known = uiKnownPaths(listOf(MenuEntry("Wireless", "interface/wireless")), emptyList())
+        // without a bundled window of that path, as Switch, the entry finds no menu as before
+        assertEquals(emptyList(), uiPacks(entries(text), radios, known))
+        val bundled = bundledPacks().values.filter { it.platform == "routeros" }
+        val pack = uiPacks(entries(text), radios, known, bundled = bundled).single()
+        assertEquals(listOf("Wireless", "Wireless"), pack.menu)
+        assertEquals(listOf("Access List" to "interface/wireless/access-list"), pack.window.tabs.map { it.title to it.path })
+        // the bundled window brings the tab of the interfaces back, which the description makes of the table of all interfaces
+        val window = routerFirst(bundled, listOf(pack)).single { it.menu == listOf("Wireless") }.window
+        assertEquals("WiFi Interfaces" to "interface/wireless", window.tabs.first().let { it.title to it.path })
     }
 
     @Test

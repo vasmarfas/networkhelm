@@ -287,6 +287,15 @@ class UiQueryTest {
     }
 
     @Test
+    fun theToolsOfAnEntryInAGroupOfItsOwnNameOpenFromTheWindowOfTheTopLevel() {
+        val wireless = "[{name:'Wireless',group:'Wireless',c:[{title:'Access List',type:'map',path:[88,2],c:[{name:'Interface',type:'string',id:'s2',width:80}]}," +
+            "{title:'Spectral Scan',type:'query',path:[88,18],startcmd:1,cancelcmd:2,getallcmd:3,request:[],c:[{name:'Frequency',type:'number',id:'u1',width:50}]}]}]"
+        val owner = Pack(menu = listOf("Wireless"), window = PackWindow("Wireless", listOf(PackTab("WiFi Interfaces", "interface/wireless"))), paths = mapOf("interface/wireless" to PackPath()))
+        val made = withQueries(listOf(owner) + uiQueries(entries(wireless), null), emptyList())
+        assertEquals(listOf("Spectral Scan"), made.first { it.menu == listOf("Wireless") }.paths.getValue("interface/wireless").links.map { it.title })
+    }
+
+    @Test
     fun aHiddenWindowWhoseEntryHasNoWindowOnTheListIsLeftOut() {
         val made = withQueries(uiQueries(entries(disks), RouterFacts(board = "x86")), emptyList())
         assertTrue(made.isEmpty())
