@@ -238,7 +238,7 @@ class RouterTab(
 
     fun open(entry: MenuEntry) {
         if (entry.window == FILE_WINDOW) {
-            openFile(FileSpec(entry.arguments["name"] ?: return, entry.arguments["id"]?.ifEmpty { null }, entry.arguments["size"]?.toLongOrNull()))
+            openFile(FileSpec(entry.arguments["name"] ?: return, entry.arguments["id"]?.ifEmpty { null }, entry.arguments["size"]?.toLongOrNull(), entry.arguments["type"].orEmpty()))
             return
         }
         if (entry.window == "dhcp-setup") {

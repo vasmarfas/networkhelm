@@ -73,6 +73,12 @@
     <string name="file_read_only_big">Read only: the file is %1$s, and the editor takes less than 512 KiB.</string>
     <string name="file_too_big">The file is %1$s, more than the window opens. Download it to read it on the computer.</string>
     <string name="file_not_opened">This file is not shown here. Download it to open it on the computer.</string>
+    <string name="file_link_failed">A symbolic link that points outside the files of the router: RouterOS does not open it. Open the file it points to. The router says: %1$s</string>
+    <string name="file_bytes">Bytes</string>
+    <string name="file_database_rows">Rows: %1$d of %2$d</string>
+    <string name="file_database_empty">The database has no tables.</string>
+    <string name="file_database_without_rowid">A WITHOUT ROWID table is not read here.</string>
+    <string name="file_database_damaged">Part of the file is damaged, the rest is shown.</string>
     <string name="file_cannot_encode">The text has characters that Windows-1251 has no code for. Switch the encoding to UTF-8 to save it.</string>
     <string name="file_import">Import</string>
     <string name="file_import_question">Run the script %1$s on the router? Its commands change the configuration.</string>

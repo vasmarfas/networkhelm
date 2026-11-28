@@ -75,6 +75,12 @@
     <string name="file_read_only_big">Только чтение: файл весит %1$s, а редактор берёт меньше 512 КиБ.</string>
     <string name="file_too_big">Файл весит %1$s — больше, чем открывает окно. Скачайте его и читайте на компьютере.</string>
     <string name="file_not_opened">Этот файл здесь не показывается. Скачайте его, чтобы открыть на компьютере.</string>
+    <string name="file_link_failed">Символическая ссылка ведёт за пределы файлов роутера, RouterOS её не открывает. Откройте файл, на который она указывает. Ответ роутера: %1$s</string>
+    <string name="file_bytes">Байты</string>
+    <string name="file_database_rows">Строк: %1$d из %2$d</string>
+    <string name="file_database_empty">В базе нет таблиц.</string>
+    <string name="file_database_without_rowid">Таблица WITHOUT ROWID здесь не читается.</string>
+    <string name="file_database_damaged">Часть файла повреждена, показано, что прочиталось.</string>
     <string name="file_cannot_encode">В тексте есть символы, которых нет в Windows-1251. Переключите кодировку на UTF-8, чтобы сохранить.</string>
     <string name="file_import">Импорт</string>
     <string name="file_import_question">Выполнить скрипт %1$s на роутере? Его команды изменят конфигурацию.</string>

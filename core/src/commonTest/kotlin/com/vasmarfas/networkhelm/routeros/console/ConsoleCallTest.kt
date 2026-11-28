@@ -83,6 +83,13 @@ class ConsoleCallTest {
     }
 
     @Test
+    fun aFolderOfTheFilesIsPrintedWithItsHiddenFiles() {
+        val line = call("/file/print", "=path=nativecontainers/rd-alpine", "=show-hidden=").line
+        assertTrue("path=nativecontainers/rd-alpine show-hidden" in line, line)
+        assertFalse("show-hidden=" in line, line)
+    }
+
+    @Test
     fun aValueIsABareWordOrAStringThatCannotBeTakenForSyntax() {
         assertEquals(":put [/ip/firewall/address-list/add list=rd-test address=10.0.0.1/24 timeout=1h comment=a,b]", call("/ip/firewall/address-list/add", "=list=rd-test", "=address=10.0.0.1/24", "=timeout=1h", "=comment=a,b").line)
         assertEquals(":put [/ip/address/add comment=\"a\\3Bb \\22q\\22 \\24x \\3F \\C3\\A9\" interface=\"\"]", call("/ip/address/add", "=comment=a;b \"q\" \$x ? é", "=interface=").line)

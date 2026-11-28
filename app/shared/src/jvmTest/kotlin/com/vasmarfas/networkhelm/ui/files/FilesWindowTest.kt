@@ -26,6 +26,8 @@ import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import com.vasmarfas.networkhelm.FakeRouter
 import com.vasmarfas.networkhelm.app.MemoryStorage
+import com.vasmarfas.networkhelm.model.DeviceException
+import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.packs.MenuEntry
@@ -46,6 +48,7 @@ import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
 import kotlinx.coroutines.CompletableDeferred
 import java.io.IOException
 import java.util.Locale
+import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -221,6 +224,36 @@ class FilesWindowTest {
         onNodeWithTag("row-flash").performClick()
         press(Key.NumPadMultiply)
         waitUntil(timeoutMillis = 5_000) { shown("dark.json") }
+    }
+
+    @Test
+    fun aContainerStoreOpensWithThePrintOfItsFolderAndItsFilesTakeTheCommands() = runDesktopComposeUiTest(1100, 700) {
+        val stored = files + Item("*5", mapOf("name" to "nativecontainers", "type" to "directory")) + Item("*6", mapOf("name" to "nativecontainers/adguard", "type" to "container store"))
+        val inside = listOf(
+            Item("**a1", mapOf("name" to "nativecontainers/adguard/etc", "type" to "directory")),
+            Item("**a2", mapOf("name" to "nativecontainers/adguard/.type", "type" to ".type file", "size" to "10")),
+        )
+        val router = FakeRouter(mapOf("file" to stored), output = mapOf("file/print" to inside), ssh = Ssh(Sftp()))
+        window(router)
+        onNodeWithTag("toggle-nativecontainers").performClick()
+        waitUntil(timeoutMillis = 5_000) { shown("adguard") }
+        onNodeWithTag("toggle-nativecontainers/adguard").performClick()
+        waitUntil(timeoutMillis = 5_000) { shown(".type") && shown("etc") }
+        assertTrue("file/print" to mapOf("path" to "nativecontainers/adguard", "show-hidden" to "") in router.ran)
+
+        onNodeWithText(".type").performClick()
+        onNodeWithTag("files-rename").performClick()
+        onNodeWithTag("files-name").performTextReplacement("kind")
+        onAllNodes(hasText("Rename")).onLast().performClick()
+        waitUntil(timeoutMillis = 5_000) { router.changed.isNotEmpty() }
+        assertEquals("**a2" to mapOf<String, String?>("name" to "nativecontainers/adguard/kind"), router.changed.single())
+    }
+
+    @Test
+    fun theHiddenNamesOfTheRootComeFromPrintBesideTheList() = runDesktopComposeUiTest(1100, 700) {
+        val printed = listOf(Item("**d1", mapOf("name" to ".download", "type" to "directory")), files.first())
+        window(FakeRouter(mapOf("file" to files), output = mapOf("file/print" to printed), ssh = Ssh(Sftp())), waitFor = ".download")
+        assertEquals(1, onAllNodes(hasText("rc.local")).fetchSemanticsNodes().size)
     }
 
     @Test
@@ -509,6 +542,29 @@ class FilesWindowTest {
         assertEquals("original", router.fileText["*1"])
         onNodeWithTag("file-modified").assertExists()
         onNodeWithTag("file-save").assertIsEnabled()
+    }
+
+    @Test
+    fun aDatabaseOpensAsItsTablesAndItsBytesAreAClickAway() = runDesktopComposeUiTest(1100, 700) {
+        val base = Base64.decode(SQLITE)
+        val rows = listOf(Item("*1", mapOf("name" to "data.db", "type" to ".db file", "size" to "${base.size}")))
+        window(FakeRouter(mapOf("file" to rows), ssh = Ssh(Sftp(mapOf("/data.db" to base)))), "data.db")
+        onNodeWithText("data.db").performMouseInput { doubleClick() }
+        waitUntil(timeoutMillis = 10_000) { shown("people (42)") && shown("user001") }
+        onNodeWithTag("file-bytes").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("hex")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun aLinkThatTheRouterCannotOpenSaysWhy() = runDesktopComposeUiTest(1100, 700) {
+        val failing = object : SftpClient by Sftp() {
+            override suspend fun read(path: String): ByteArray = throw DeviceException(ErrorCategory.General, "cannot open source file")
+        }
+        val rows = listOf(Item("**a1", mapOf("name" to "ash", "type" to "invalid link", "size" to "12")))
+        window(FakeRouter(mapOf("file" to rows), ssh = object : SshSession by Ssh(Sftp()) { override suspend fun sftp(): SftpClient = failing }), "ash")
+        onNodeWithText("ash").performMouseInput { doubleClick() }
+        waitUntil(timeoutMillis = 5_000) { shown("A symbolic link that points outside the files of the router", substring = true) }
+        assertTrue(shown("The router says: cannot open source file", substring = true))
     }
 
     @Test

@@ -357,10 +357,12 @@ class FilesTest {
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Start")).fetchSemanticsNodes().isNotEmpty() }
         onNodeWithText("Start").performClick()
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Run Restore?")).fetchSemanticsNodes().isNotEmpty() }
-        assertTrue(router.ran.isEmpty(), "nothing runs before the answer")
+        // the window prints the root for its hidden names, which runs nothing on the router
+        fun commands() = router.ran.filter { it.first != "file/print" }
+        assertTrue(commands().isEmpty(), "nothing runs before the answer")
         onAllNodes(hasText("Restore")).onLast().performClick()
-        waitUntil(timeoutMillis = 5_000) { router.ran.isNotEmpty() }
-        assertEquals("system/backup/load", router.ran.single().first)
+        waitUntil(timeoutMillis = 5_000) { commands().isNotEmpty() }
+        assertEquals("system/backup/load", commands().single().first)
     }
 
     @Test

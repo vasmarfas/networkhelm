@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -257,13 +258,25 @@ internal fun FilesView(
 
     val loaded = remember(path) { mutableStateMapOf<String, List<Entry>>() }
     val listed = loaded.toMap()
-    val all = remember(feed, listed) { if (listed.isEmpty()) feed else feed.filter { it.parent !in listed } + listed.values.flatten() }
+    val dotted by produceState(emptyList<Entry>(), backend, refresh) {
+        value = try {
+            backend.hiddenAtRoot()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            problem = fileFailure(e)
+            emptyList()
+        }
+    }
+    val all = remember(feed, listed, dotted) { (feed + dotted).let { known -> if (listed.isEmpty()) known else known.filter { it.parent !in listed } + listed.values.flatten() } }
     val tree = remember(all, routerOs) { FileTree(all, partial = !routerOs) }
+    // a folder is listed apart from the feed outside RouterOS, and on RouterOS where /file leaves it out
+    fun FileTree.apart(folder: String) = remote || backend.printsFolders && hidden(folder)
     val unfolded = expanded.toSet()
     val rows = remember(tree, root, unfolded, state.sort, text) { tree.rows(root, unfolded, state.sort.firstOrNull(), text) }
     val chosenRows = remember(rows, state.selected) { rows.filter { it.entry.path in state.selected } }
     val chosen = remember(chosenRows) { chosenRows.map { it.entry } }
-    val loading = if (remote) unfolded.filter { it in tree.folders && it !in listed }.toSet() else emptySet()
+    val loading = unfolded.filter { it in tree.folders && tree.apart(it) && it !in listed }.toSet()
     val reading = arrived == null
 
     fun guarded(block: suspend () -> Unit) {
@@ -281,8 +294,8 @@ internal fun FilesView(
 
     val treeNow by rememberUpdatedState(tree)
     LaunchedEffect(remote, refresh) {
-        if (!remote) return@LaunchedEffect
-        fun wanted() = expanded.filterTo(LinkedHashSet()) { it in treeNow.folders }
+        if (!remote && !backend.printsFolders) return@LaunchedEffect
+        fun wanted() = expanded.filterTo(LinkedHashSet()) { it in treeNow.folders && treeNow.apart(it) }
         while (true) {
             val folders = wanted()
             if (folders.isNotEmpty()) {
@@ -300,11 +313,12 @@ internal fun FilesView(
                     problem = fileFailure(e)
                 }
             }
-            withTimeoutOrNull(3.seconds) { snapshotFlow { wanted() }.first { it != folders } }
+            // a print of RouterOS is a line of its console, far dearer for a slow router than a read of rpcd
+            withTimeoutOrNull(if (routerOs) 10.seconds else 3.seconds) { snapshotFlow { wanted() }.first { it != folders } }
         }
     }
     LaunchedEffect(tree, arrived) {
-        if (arrived == null || root.isEmpty() || remote || tree.entry(root) != null) return@LaunchedEffect
+        if (arrived == null || root.isEmpty() || tree.apart(root) || tree.entry(root) != null) return@LaunchedEffect
         var parent = root
         while (parent.isNotEmpty() && tree.entry(parent) == null) parent = parent.substringBeforeLast('/', "")
         root = parent
@@ -346,9 +360,13 @@ internal fun FilesView(
         val inside = expanded.filter { it == from || it.startsWith("$from/") }
         expanded.removeAll(inside.toSet())
         expanded.addAll(inside.map { to + it.removePrefix(from) })
+        loaded.keys.removeAll { it == from || it.startsWith("$from/") }
     }
+    // a listing kept for a folder that is gone would bring the folder back into the tree as a parent of its files
     fun forget(folders: List<Entry>) {
-        expanded.removeAll(expanded.filter { folded -> folders.any { it.directory && (folded == it.path || folded.startsWith(it.path + "/")) } }.toSet())
+        fun below(path: String) = folders.any { it.directory && (path == it.path || path.startsWith(it.path + "/")) }
+        expanded.removeAll(expanded.filter(::below).toSet())
+        loaded.keys.removeAll(::below)
     }
 
     fun open(row: TreeRow) {
@@ -356,7 +374,7 @@ internal fun FilesView(
         if (entry.directory) {
             toggle(row)
         } else {
-            onOpenWindow(MenuEntry(entry.name, window = FILE_WINDOW, arguments = mapOf("name" to entry.path, "id" to entry.id.orEmpty(), "size" to entry.size?.toString().orEmpty())))
+            onOpenWindow(MenuEntry(entry.name, window = FILE_WINDOW, arguments = mapOf("name" to entry.path, "id" to entry.id.orEmpty(), "size" to entry.size?.toString().orEmpty(), "type" to entry.type)))
         }
     }
 
@@ -384,9 +402,9 @@ internal fun FilesView(
         }
     }
     var replacing by remember { mutableStateOf<Triple<List<LocalFile>, String, String>?>(null) }
-    // outside RouterOS a folder is known only once it has been opened in the tree, so one that has not is listed first
+    // a folder listed apart is known only once it has been opened in the tree, so one that has not is listed first
     fun place(files: List<LocalFile>, into: String) = guarded {
-        val there = (if (remote && into !in loaded) backend.list(into) else tree.children(into)).filter { !it.directory }.map { it.name }
+        val there = (if (tree.apart(into) && into !in loaded) backend.list(into) else tree.children(into)).filter { !it.directory }.map { it.name }
         val taken = files.map { it.name }.filter { it in there }
         if (taken.isNotEmpty()) replacing = Triple(files, into, taken.joinToString(", ")) else upload(files, into)
     }
@@ -526,7 +544,7 @@ internal fun FilesView(
                         when {
                             target.isEmpty() -> go("")
                             tree.entry(target) != null -> reveal(target)
-                            remote -> guarded {
+                            tree.apart(target) -> guarded {
                                 backend.list(target)
                                 reveal(target)
                             }

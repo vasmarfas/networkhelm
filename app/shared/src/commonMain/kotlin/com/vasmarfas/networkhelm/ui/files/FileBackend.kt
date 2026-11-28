@@ -6,6 +6,7 @@ import com.vasmarfas.networkhelm.model.Filter
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.openwrt.RPCD_READ_LIMIT
+import com.vasmarfas.networkhelm.routeros.RouterOsVersion
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.rows
 import com.vasmarfas.networkhelm.ssh.SftpClient
@@ -38,6 +39,7 @@ internal class FileBackend(private val session: DeviceSession, private val files
     private val own = session.fileChannel
     private val routerOs = session.device.platform == Platform.RouterOs
     private val seven = session.device.version.startsWith("7")
+    private val release = RouterOsVersion.parse(session.device.version)
     private val writable = session.device.canWrite
     private val state = MutableStateFlow<Bulk>(Bulk.Asking)
     private val asking = Mutex()
@@ -54,6 +56,10 @@ internal class FileBackend(private val session: DeviceSession, private val files
 
     // RouterOS 7 adds and renames files with the commands; 6 has neither /file add nor a name to set
     val commandNames: Boolean get() = routerOs && seven
+
+    // print of RouterOS takes a folder from 7.18 and lists it whole, a container store too, and adds the hidden files from 7.19
+    val printsFolders: Boolean = routerOs && release?.within("7.18", null) == true
+    private val printsHidden = routerOs && release?.within("7.19", null) == true
 
     suspend fun probe(fresh: Boolean = false) {
         asking.withLock {
@@ -91,7 +97,8 @@ internal class FileBackend(private val session: DeviceSession, private val files
 
     private val commandsCarry = routerOs && ssh?.fileStore != true
 
-    private fun text(entry: Entry) = commandsCarry && entry.id != null && entry.kind.text
+    // get of RouterOS answers a link with no contents at all, so a link is read as bytes or not at all
+    private fun text(entry: Entry) = commandsCarry && entry.id != null && entry.kind.text && !entry.type.endsWith("link")
 
     private val rpcd = own != null && !routerOs
 
@@ -191,25 +198,37 @@ internal class FileBackend(private val session: DeviceSession, private val files
 
     private suspend fun <T> places(block: suspend (SftpClient) -> T): T = if (rpcd) over(FileVia.Rpcd, block) else channel(block)
 
-    suspend fun list(folder: String): List<Entry> = places { listing(it, folder) }
+    suspend fun list(folder: String): List<Entry> = if (routerOs) printed(folder) else places { listing(it, folder) }
 
-    suspend fun list(folders: Collection<String>): Map<String, Result<List<Entry>>> = places { client ->
-        folders.associateWith { folder ->
-            try {
-                Result.success(listing(client, folder))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Result.failure(e)
-            }
+    suspend fun list(folders: Collection<String>): Map<String, Result<List<Entry>>> =
+        if (routerOs) each(folders) { printed(it) } else places { client -> each(folders) { listing(client, it) } }
+
+    private inline fun each(folders: Collection<String>, read: (String) -> List<Entry>): Map<String, Result<List<Entry>>> = folders.associateWith { folder ->
+        try {
+            Result.success(read(folder))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
+    private suspend fun printed(folder: String): List<Entry> {
+        val hidden = if (printsHidden) mapOf("show-hidden" to "") else emptyMap()
+        return session.run(files, "print", mapOf("path" to folder) + hidden).toList().mapNotNull(::entryOf)
+    }
+
+    // /file leaves out a name that starts with a dot, as .download that an SFTP client leaves in the root
+    suspend fun hiddenAtRoot(): List<Entry> = if (printsHidden) printed("").filter { it.name.startsWith('.') } else emptyList()
+
     suspend fun exists(path: String): Boolean {
+        val parent = path.substringBeforeLast('/', "")
         val found = if (routerOs) {
-            withTimeout(10.seconds) { session.watch(files, Filter.Equals("name", path)).rows().drop(1).first() }.mapNotNull(::entryOf)
+            val named = withTimeout(10.seconds) { session.watch(files, Filter.Equals("name", path)).rows().drop(1).first() }.mapNotNull(::entryOf)
+            // a file in a container store is missing from /file and stands only in the print of its folder
+            if (named.isEmpty() && printsFolders && parent.isNotEmpty()) printed(parent) else named
         } else {
-            list(path.substringBeforeLast('/', ""))
+            list(parent)
         }
         return found.any { it.path == path && !it.directory }
     }

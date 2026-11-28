@@ -131,6 +131,16 @@ class FileTreeTest {
     }
 
     @Test
+    fun whatLiesInAStoreIsHiddenFromTheListOfTheFiles() {
+        val store = FileTree(entries + entry("nativecontainers", "directory") + entry("nativecontainers/adguard", "container store") + entry("nativecontainers/adguard/etc", "directory"))
+        assertTrue(store.hidden("nativecontainers/adguard"))
+        assertTrue(store.hidden("nativecontainers/adguard/etc"))
+        assertTrue("nativecontainers/adguard" in store.folders)
+        assertTrue(!store.hidden("nativecontainers") && !store.hidden("nativecontainers/adguard2") && !store.hidden("flash/skins"))
+        assertTrue(store.hidden(".download") && store.hidden("flash/.cache/a"))
+    }
+
+    @Test
     fun numbersInNamesReadAsNumbers() {
         val list = listOf("file10.txt", "file2.txt", "zdir", "Adir").map { entry(it, if (it.endsWith("dir")) "directory" else "") }
         assertEquals(listOf("Adir", "zdir", "file2.txt", "file10.txt"), paths(FileTree(list).rows("", emptySet(), null)))

@@ -36,6 +36,15 @@ class FileKindsTest {
     }
 
     @Test
+    fun aStoreOfRouterOsIsAFolderThatHidesWhatIsInside() {
+        val store = checkNotNull(entryOf(Item("*2", mapOf("name" to "nativecontainers/adguard-home", "type" to "container store"))))
+        assertTrue(store.directory)
+        assertEquals(FileKind.Folder, store.kind)
+        assertTrue(hidesFiles("web-proxy store"))
+        assertFalse(hidesFiles("directory"))
+    }
+
+    @Test
     fun rowsBecomeEntriesWithTheTimeThatTheRouterHas() {
         val row = Item("*7", mapOf("name" to "flash/skins/dark.json", "type" to ".json file", "size" to "1234", "creation-time" to "2026-10-27 09:12:01"))
         val entry = checkNotNull(entryOf(row))

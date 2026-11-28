@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.Binary
 import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Hash
@@ -77,6 +78,7 @@ import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
 import networkhelm.app.shared.generated.resources.file_actual_size
+import networkhelm.app.shared.generated.resources.file_bytes
 import networkhelm.app.shared.generated.resources.file_cannot_encode
 import networkhelm.app.shared.generated.resources.file_copy_all
 import networkhelm.app.shared.generated.resources.file_discard
@@ -88,6 +90,7 @@ import networkhelm.app.shared.generated.resources.file_import
 import networkhelm.app.shared.generated.resources.file_import_question
 import networkhelm.app.shared.generated.resources.file_imported
 import networkhelm.app.shared.generated.resources.file_line_col
+import networkhelm.app.shared.generated.resources.file_link_failed
 import networkhelm.app.shared.generated.resources.file_lines
 import networkhelm.app.shared.generated.resources.file_modified
 import networkhelm.app.shared.generated.resources.file_needs_bulk
@@ -120,7 +123,7 @@ const val EDIT_LIMIT = 512 * 1024L
 const val VIEW_LIMIT = 16 * 1024 * 1024L
 
 @Stable
-class FileSpec(path: String, id: String?, val size: Long?) {
+class FileSpec(path: String, id: String?, val size: Long?, val type: String = "") {
     var path by mutableStateOf(path)
     var id by mutableStateOf(id)
     val name: String get() = path.substringAfterLast('/')
@@ -139,15 +142,15 @@ private sealed interface Opened {
     class Lines(val bytes: ByteArray, val text: String, val language: Language) : Opened
     class Picture(val bytes: ByteArray) : Opened
     class Dump(val bytes: ByteArray) : Opened
+    class Base(val bytes: ByteArray, val database: Database) : Opened
 }
 
 private enum class Asking { Close, Reload }
 
 private suspend fun read(backend: FileBackend, spec: FileSpec, report: (Opened) -> Unit): Opened {
-    val entry = Entry(spec.id, spec.path, false, spec.size, "", "")
+    val entry = Entry(spec.id, spec.path, false, spec.size, "", spec.type)
     val size = spec.size
     if (size != null && size > VIEW_LIMIT) return Opened.Refused(getString(Res.string.file_too_big, sizeText(size)))
-    if (entry.kind == FileKind.Package || entry.kind == FileKind.Backup || entry.kind == FileKind.Archive) return Opened.Refused(getString(Res.string.file_not_opened))
     report(Opened.Reading(backend.readsOver(entry)))
     val bytes = try {
         when (val route = backend.readRoute(entry)) {
@@ -160,10 +163,13 @@ private suspend fun read(backend: FileBackend, spec: FileSpec, report: (Opened) 
     } catch (e: NoChannelException) {
         return Opened.NoChannel(e.why, e.port)
     } catch (e: Exception) {
-        return Opened.Failed(fileFailure(e).orEmpty())
+        val failure = fileFailure(e).orEmpty()
+        // RouterOS gives neither the bytes nor the target of a link that points outside its own files, as the links of a container do
+        return Opened.Failed(if (spec.type.endsWith("link")) getString(Res.string.file_link_failed, failure) else failure)
     }
     return withContext(Dispatchers.Default) {
         if (entry.kind == FileKind.Image) return@withContext Opened.Picture(bytes)
+        openDatabase(bytes)?.let { return@withContext Opened.Base(bytes, it) }
         val document = decodeText(bytes) ?: return@withContext Opened.Dump(bytes)
         val language = languageOf(spec.path)
         if (bytes.size <= EDIT_LIMIT) Opened.Edit(bytes, EditorState(document, language)) else Opened.Lines(bytes, document.text, language)
@@ -183,7 +189,7 @@ fun FileWindow(session: DeviceSession, spec: FileSpec, window: WindowState, onCl
     val bulk by backend.bulk.collectAsState()
     val via by backend.via.collectAsState()
     LaunchedEffect(backend) { backend.probe() }
-    val opened by produceState<Opened>(Opened.Reading(backend.readsOver(Entry(spec.id, spec.path, false, spec.size, "", ""))), backend, reloads) {
+    val opened by produceState<Opened>(Opened.Reading(backend.readsOver(Entry(spec.id, spec.path, false, spec.size, "", spec.type))), backend, reloads) {
         val unsaved = spec.draft?.takeIf { it.second.dirty }
         if (unsaved != null) {
             value = Opened.Edit(unsaved.first, unsaved.second)
@@ -200,11 +206,12 @@ fun FileWindow(session: DeviceSession, spec: FileSpec, window: WindowState, onCl
     var importing by remember { mutableStateOf(false) }
     var scale by remember { mutableStateOf<Float?>(null) }
     var picture by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var bytesView by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val cannotEncode = stringResource(Res.string.file_cannot_encode)
     val editor = (opened as? Opened.Edit)?.editor
     val dirty = editor?.dirty == true
-    val entry = Entry(spec.id, spec.path, false, spec.size, "", "")
+    val entry = Entry(spec.id, spec.path, false, spec.size, "", spec.type)
     val writable = editor != null && backend.canWrite(entry)
     val windowTitle = spec.name + if (dirty) " *" else ""
     LaunchedEffect(windowTitle) { window.title = windowTitle }
@@ -290,7 +297,10 @@ fun FileWindow(session: DeviceSession, spec: FileSpec, window: WindowState, onCl
                     if (writable) ToolbarButton(stringResource(Res.string.file_replace), Lucide.Replace, { controls.find.show(true) }, Modifier.testTag("file-replace"), iconOnly = compact)
                     ToolbarButton(stringResource(Res.string.file_goto_line), Lucide.Hash, { controls.goto = true }, iconOnly = true)
                 }
-                if (opened is Opened.Edit || opened is Opened.Lines || opened is Opened.Dump) {
+                if (opened is Opened.Base) {
+                    ToolbarButton(stringResource(Res.string.file_bytes), Lucide.Binary, { bytesView = !bytesView }, Modifier.testTag("file-bytes"), active = bytesView, iconOnly = compact)
+                }
+                if (opened is Opened.Edit || opened is Opened.Lines || opened is Opened.Dump || opened is Opened.Base && bytesView) {
                     ToolbarButton(stringResource(Res.string.file_wrap), Lucide.TextWrap, { controls.wrap = !controls.wrap }, active = controls.wrap, iconOnly = true)
                     ToolbarButton(stringResource(Res.string.file_zoom_out), Lucide.ZoomOut, { controls.zoomBy(-0.1f) }, iconOnly = true)
                     ToolbarButton(stringResource(Res.string.file_zoom_in), Lucide.ZoomIn, { controls.zoomBy(0.1f) }, iconOnly = true)
@@ -306,6 +316,7 @@ fun FileWindow(session: DeviceSession, spec: FileSpec, window: WindowState, onCl
                     is Opened.Lines -> now.bytes
                     is Opened.Picture -> now.bytes
                     is Opened.Dump -> now.bytes
+                    is Opened.Base -> now.bytes
                     else -> null
                 }
                 if (original != null) {
@@ -344,6 +355,7 @@ fun FileWindow(session: DeviceSession, spec: FileSpec, window: WindowState, onCl
                         Text(stringResource(Res.string.file_not_opened), Modifier.padding(12.dp), color = palette.muted)
                     }
                     is Opened.Dump -> HexViewer(now.bytes, controls, Modifier.fillMaxSize())
+                    is Opened.Base -> if (bytesView) HexViewer(now.bytes, controls, Modifier.fillMaxSize()) else DatabaseViewer(now.database, Modifier.fillMaxSize())
                 }
             }
             Row(

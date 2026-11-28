@@ -34,6 +34,11 @@ class FileTree(entries: List<Entry>, private val partial: Boolean = false) {
 
     val folders: Set<String> = byPath.values.filter { it.directory }.mapTo(HashSet()) { it.path }
 
+    private val stores = byPath.values.filter { hidesFiles(it.type) }.map { it.path }
+
+    // /file leaves out what lies in a store and every name under a folder whose name starts with a dot
+    fun hidden(path: String): Boolean = stores.any { path == it || path.startsWith("$it/") } || path.split('/').any { it.startsWith('.') }
+
     fun countIn(path: String): Int = counts[path] ?: 0
 
     fun entry(path: String): Entry? = byPath[path]

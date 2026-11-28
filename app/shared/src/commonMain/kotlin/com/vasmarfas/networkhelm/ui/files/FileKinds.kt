@@ -32,7 +32,9 @@ private val keys = setOf("crt", "cer", "key", "p12", "pfx", "der")
 
 fun extensionOf(name: String): String = name.substringAfterLast('/').substringAfterLast('.', "").lowercase()
 
-fun holdsFiles(type: String): Boolean = type == "directory" || type == "disk" || "mountpoint" in type
+fun holdsFiles(type: String): Boolean = type == "directory" || type == "disk" || "mountpoint" in type || hidesFiles(type)
+
+fun hidesFiles(type: String): Boolean = type.endsWith(" store")
 
 fun kindOf(name: String, type: String = "", directory: Boolean = false): FileKind {
     val extension = extensionOf(name)

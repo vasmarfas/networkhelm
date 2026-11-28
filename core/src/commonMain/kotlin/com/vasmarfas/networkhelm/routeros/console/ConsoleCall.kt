@@ -42,7 +42,7 @@ private val BARE = Regex("[A-Za-z0-9._:/*+@%,][A-Za-z0-9._:/*+@%,-]*|-[0-9]+(\\.
 private val LITERALS = setOf("true", "false", "nil", "nothing")
 private val FLAGS = setOf(
     "count-only", "once", "as-value", "without-paging", "detail", "terse", "brief", "show-ids", "compact", "verbose",
-    "hide-sensitive", "show-sensitive",
+    "hide-sensitive", "show-sensitive", "show-hidden",
 )
 private val CHANGES = setOf("set", "remove", "enable", "disable", "move", "comment")
 private val READS = setOf("print", "export", "get", "find", "inspect", "ping", "traceroute", "monitor", "monitor-traffic", "torch", "scan", "profile")

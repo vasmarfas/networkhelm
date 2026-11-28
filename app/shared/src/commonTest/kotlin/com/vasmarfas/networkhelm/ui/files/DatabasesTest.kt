@@ -1,0 +1,174 @@
+package com.vasmarfas.networkhelm.ui.files
+
+import kotlin.io.encoding.Base64
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class DatabasesTest {
+    @Test
+    fun aSqliteFileGivesItsTablesWithTheRowsInTheOrderOfRowid() {
+        val db = checkNotNull(openDatabase(Base64.decode(SQLITE)))
+        assertEquals("SQLite", db.kind)
+        assertEquals(listOf("people", "notes", "kv"), db.tables.map { it.name })
+        val people = db.tables[0]
+        assertEquals(listOf("rowid", "id", "name", "score", "data"), people.columns)
+        assertEquals(42, people.total)
+        assertEquals(listOf("1", "1", "user001", "0.25", "0x0100ff"), people.rows[0])
+        assertEquals(listOf("500", "500", "Привет", "-1.5", "NULL"), people.rows[40])
+        assertEquals(listOf("501", "501", "long", "0", "x".repeat(400)), people.rows[41], "a whole number in a REAL column is kept as an integer")
+        val notes = db.tables[1]
+        assertEquals(listOf("rowid", "body", "extra"), notes.columns)
+        assertEquals("0123456789".repeat(40), notes.rows[0][1], "the text goes on over the overflow pages")
+        assertEquals("", notes.rows[0][2], "a row from before the column was added ends early")
+        assertEquals(listOf("2", "short", "42"), notes.rows[1])
+        assertEquals(DbNote.WithoutRowid, db.tables[2].note)
+    }
+
+    @Test
+    fun aBboltFileGivesItsBucketsFromTheNewerMeta() {
+        val db = checkNotNull(openDatabase(bolt()))
+        assertEquals("bbolt", db.kind)
+        assertEquals(listOf("sessions", "stats"), db.tables.map { it.name })
+        assertEquals(listOf("key", "value"), db.tables[0].columns)
+        assertEquals(listOf(listOf("a1", "first"), listOf("b2", "0x00ff10"), listOf("c3", "third")), db.tables[0].rows)
+        assertEquals(listOf(listOf("0x00000001", "abc")), db.tables[1].rows)
+    }
+
+    @Test
+    fun otherFilesAreNoDatabase() {
+        assertNull(openDatabase("http:\n  address: 0.0.0.0:80\n".encodeToByteArray() + ByteArray(200)))
+        assertEquals("plain\ttext", cellText("plain\ttext".encodeToByteArray()))
+    }
+
+    // bbolt laid out as AdGuard Home has it (a page of 4096 there): two meta pages of which the newer names the root, a root
+    // bucket of buckets, a bucket on pages of its own behind a branch page and a small bucket kept inline in its parent
+    private fun bolt(): ByteArray {
+        val size = 512
+        val file = ByteArray(size * 8)
+        fun put(bytes: ByteArray, at: Int, value: Long, width: Int) {
+            for (i in 0 until width) bytes[at + i] = (value shr (8 * i)).toByte()
+        }
+        fun leaf(bytes: ByteArray, start: Int, items: List<Triple<Int, ByteArray, ByteArray>>) {
+            put(bytes, start + 8, 0x02, 2)
+            put(bytes, start + 10, items.size.toLong(), 2)
+            var data = start + 16 + items.size * 16
+            items.forEachIndexed { index, (flags, key, value) ->
+                val element = start + 16 + index * 16
+                put(bytes, element, flags.toLong(), 4)
+                put(bytes, element + 4, (data - element).toLong(), 4)
+                put(bytes, element + 8, key.size.toLong(), 4)
+                put(bytes, element + 12, value.size.toLong(), 4)
+                key.copyInto(bytes, data)
+                value.copyInto(bytes, data + key.size)
+                data += key.size + value.size
+            }
+        }
+        fun meta(page: Int, root: Long, txid: Long) {
+            val at = page * size
+            put(file, at + 8, 0x04, 2)
+            put(file, at + 16, 0xED0CDAED, 4)
+            put(file, at + 20, 2, 4)
+            put(file, at + 24, size.toLong(), 4)
+            put(file, at + 32, root, 8)
+            put(file, at + 64, txid, 8)
+        }
+        fun bucket(root: Long) = ByteArray(16).also { put(it, 0, root, 8) }
+        meta(0, 7, 1)
+        meta(1, 3, 2)
+        val inline = ByteArray(16 + 16 + 4 + 3)
+        leaf(inline, 0, listOf(Triple(0, byteArrayOf(0, 0, 0, 1), "abc".encodeToByteArray())))
+        leaf(file, 3 * size, listOf(Triple(1, "sessions".encodeToByteArray(), bucket(5)), Triple(1, "stats".encodeToByteArray(), bucket(0) + inline)))
+        val branch = 5 * size
+        put(file, branch + 8, 0x01, 2)
+        put(file, branch + 10, 2, 2)
+        listOf("a1" to 6L, "c3" to 7L).forEachIndexed { index, (key, child) ->
+            val element = branch + 16 + index * 16
+            val keyAt = branch + 16 + 2 * 16 + index * 2
+            put(file, element, (keyAt - element).toLong(), 4)
+            put(file, element + 4, 2, 4)
+            put(file, element + 8, child, 8)
+            key.encodeToByteArray().copyInto(file, keyAt)
+        }
+        leaf(file, 6 * size, listOf(Triple(0, "a1".encodeToByteArray(), "first".encodeToByteArray()), Triple(0, "b2".encodeToByteArray(), byteArrayOf(0, -1, 16))))
+        leaf(file, 7 * size, listOf(Triple(0, "c3".encodeToByteArray(), "third".encodeToByteArray())))
+        return file
+    }
+}
+
+// made by sqlite3 3.50.4 with a page of 512 bytes: an INTEGER PRIMARY KEY, rows on interior pages, a text and a blob over
+// overflow pages, a column added by ALTER TABLE, a WITHOUT ROWID table and a view
+internal const val SQLITE =
+        "U1FMaXRlIGZvcm1hdCAzAAIAAQEAQCAgAAAAAwAAABAAAAAAAAAAAAAAAAYAAAAEAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAC6KFAUAAAAAAgAAAAAAEA" +
+        "DpAJwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAASwQHFxERAYEBdGFibGVrdmt2BUNSRUFURSBUQUJMRSBrdiAoayBURVhUIFBSSU1BUlkgS0VZLCB2IFRFWFQpIFdJVEhP" +
+        "VVQgUk9XSURNAwYXFxcBe3RhYmxlbm90ZXNub3RlcwRDUkVBVEUgVEFCTEUgbm90ZXMgKGJvZHkgVEVYVCwgZXh0cmEgSU5URUdFUiBERUZBVUxUIDcpgRABBxcZGQGBe3RhYmxlcGVvcGxlcGVvcG" +
+        "xlAkNSRUFURSBUQUJMRSBwZW9wbGUgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVksIG5hbWUgVEVYVCBOT1QgTlVMTCwgc2NvcmUgUkVBTCwgZGF0YSBCTE9CLCBDT05TVFJBSU5UIG5hbWVkIFVOSVFV" +
+        "RSAobmFtZSkpKwIGFz8ZAQBpbmRleHNxbGl0ZV9hdXRvaW5kZXhfcGVvcGxlXzFwZW9wbGUDAAAACAAAAAAFAAAAAgH2AAAAAAgB+wH2AYsBcgFZAUcBLgEVAPwA6gDRALgAnwCNAHQAWwBCADAQFA" +
+        "UAGwESdXNlcjAyMAUUAP8XEwUAGwcSdXNlcjAxOUATAAAAAAAAEwD/FxIFABsHEnVzZXIwMThAEgAAAAAAABIA/xcRBQAbBxJ1c2VyMDE3QBEAAAAAAAARAP8QEAUAGwESdXNlcjAxNgQQAP8XDwUA" +
+        "GwcSdXNlcjAxNUAOAAAAAAAADwD/Fw4FABsHEnVzZXIwMTRADAAAAAAAAA4A/xcNBQAbBxJ1c2VyMDEzQAoAAAAAAAANAP8QDAUAGwESdXNlcjAxMgMMAP8XCwUAGwcSdXNlcjAxMUAGAAAAAAAACw" +
+        "D/FwoFABsHEnVzZXIwMTBABAAAAAAAAAoA/xcJBQAbBxJ1c2VyMDA5QAIAAAAAAAAJAP8QCAUAGwESdXNlcjAwOAIIAP8XBwUAGwcSdXNlcjAwNz/8AAAAAAAABwD/FwYFABsHEnVzZXIwMDY/+AAA" +
+        "AAAAAAYA/xcFBQAbBxJ1c2VyMDA1P/QAAAAAAAAFAP8PBAUAGwkSdXNlcjAwNAQA/xcDBQAbBxJ1c2VyMDAzP+gAAAAAAAADAP8XAgUAGwcSdXNlcjAwMj/gAAAAAAAAAgD/FwEFABsHEnVzZXIwMD" +
+        "E/AAAABycAAAAGFAIAAAABAfAAAAAADQHwAdMBxwG7Aa8BowGXAYsBfwFzAWcBWwFPAUMBNwErAR8BEwEHAPsA7wDjANcAywC/ALMApwCbAI8AgwB3AGsAXwBTAAAACwMbAXVzZXIwMzUjCwMbAXVz" +
+        "ZXIwMzQiCwMbAXVzZXIwMzMhCwMbAXVzZXIwMzIgCwMbAXVzZXIwMzEfCwMbAXVzZXIwMzAeCwMbAXVzZXIwMjkdCwMbAXVzZXIwMjgcCwMbAXVzZXIwMjcbCwMbAXVzZXIwMjYaCwMbAXVzZXIwMj" +
+        "UZCwMbAXVzZXIwMjQYCwMbAXVzZXIwMjMXCwMbAXVzZXIwMjIWCwMbAXVzZXIwMjEVCwMbAXVzZXIwMjAUCwMbAXVzZXIwMTkTCwMbAXVzZXIwMTgSCwMbAXVzZXIwMTcRCwMbAXVzZXIwMTYQCwMb" +
+        "AXVzZXIwMTUPCwMbAXVzZXIwMTQOCwMbAXVzZXIwMTMNCwMbAXVzZXIwMTIMCwMbAXVzZXIwMTELCwMbAXVzZXIwMTAKCwMbAXVzZXIwMDkJCwMbAXVzZXIwMDgICwMbAXVzZXIwMDcHCwMbAXVzZX" +
+        "IwMDYGCwMbAXVzZXIwMDUFCwMbAXVzZXIwMDQECwMbAXVzZXIwMDMDCwMbAXVzZXIwMDICCgMbCXUAAAAMCwMbAXVzZXIwMzUjDQAAAAIAzAAA1wDMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACQIDFwFzaG9ydCqKGgEDlDswMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEy" +
+        "MzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzND" +
+        "U2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3" +
+        "ODkwMTIzNDU2Nzg5MDEyMzQ1NgAAAA4KAAAAAQH6AAH6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUDDw9hYg0AAAAUADAAAecBzgG1AaQBiwFyAVkBRwEuAR" +
+        "UA/ADqANEAuACfAI0AdABbAEIAMBAUBQAbARJ1c2VyMDIwBRQA/xcTBQAbBxJ1c2VyMDE5QBMAAAAAAAATAP8XEgUAGwcSdXNlcjAxOEASAAAAAAAAEgD/FxEFABsHEnVzZXIwMTdAEQAAAAAAABEA" +
+        "/xAQBQAbARJ1c2VyMDE2BBAA/xcPBQAbBxJ1c2VyMDE1QA4AAAAAAAAPAP8XDgUAGwcSdXNlcjAxNEAMAAAAAAAADgD/Fw0FABsHEnVzZXIwMTNACgAAAAAAAA0A/xAMBQAbARJ1c2VyMDEyAwwA/x" +
+        "cLBQAbBxJ1c2VyMDExQAYAAAAAAAALAP8XCgUAGwcSdXNlcjAxMEAEAAAAAAAACgD/FwkFABsHEnVzZXIwMDlAAgAAAAAAAAkA/xAIBQAbARJ1c2VyMDA4AggA/xcHBQAbBxJ1c2VyMDA3P/wAAAAA" +
+        "AAAHAP8XBgUAGwcSdXNlcjAwNj/4AAAAAAAABgD/FwUFABsHEnVzZXIwMDU/9AAAAAAAAAUA/w8EBQAbCRJ1c2VyMDA0BAD/FwMFABsHEnVzZXIwMDM/6AAAAAAAAAMA/xcCBQAbBxJ1c2VyMDAyP+" +
+        "AAAAAAAAACAP8XAQUAGwcSdXNlcjAwMT/QAAAAAAAAAQD/DQAAABMAQQAB5wHOAbUBowGKAXEBWAFGAS0BFAD7AOkA0AC3AJ4AjABzAFoAQQAAAAAAAAAAAAAAAAAAAAAAAAAXJwUAGwcSdXNlcjAz" +
+        "OUAjgAAAAAAAJwD/FyYFABsHEnVzZXIwMzhAIwAAAAAAACYA/xclBQAbBxJ1c2VyMDM3QCKAAAAAAAAlAP8QJAUAGwESdXNlcjAzNgkkAP8XIwUAGwcSdXNlcjAzNUAhgAAAAAAAIwD/FyIFABsHEn" +
+        "VzZXIwMzRAIQAAAAAAACIA/xchBQAbBxJ1c2VyMDMzQCCAAAAAAAAhAP8QIAUAGwESdXNlcjAzMgggAP8XHwUAGwcSdXNlcjAzMUAfAAAAAAAAHwD/Fx4FABsHEnVzZXIwMzBAHgAAAAAAAB4A/xcd" +
+        "BQAbBxJ1c2VyMDI5QB0AAAAAAAAdAP8QHAUAGwESdXNlcjAyOAccAP8XGwUAGwcSdXNlcjAyN0AbAAAAAAAAGwD/FxoFABsHEnVzZXIwMjZAGgAAAAAAABoA/xcZBQAbBxJ1c2VyMDI1QBkAAAAAAA" +
+        "AZAP8QGAUAGwESdXNlcjAyNAYYAP8XFwUAGwcSdXNlcjAyM0AXAAAAAAAAFwD/FxYFABsHEnVzZXIwMjJAFgAAAAAAABYA/xcVBQAbBxJ1c2VyMDIxQBUAAAAAAAAVAP8NAAAAAwGjAAHuAdIBowAA" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAItmg3UGABUIl0Rsb25neHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHgAAAAJ" +
+        "GYN0BQAlBwDQn9GA0LjQstC10YK/+AAAAAAAABAoBQAbARJ1c2VyMDQwCigA/wAAAAp4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eH" +
+        "h4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4" +
+        "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eH" +
+        "h4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4" +
+        "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4AAAAC3" +
+        "h4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4" +
+        "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eH" +
+        "h4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4" +
+        "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eH" +
+        "h4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHgAAAAAeHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4" +
+        "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eH" +
+        "h4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4" +
+        "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eH" +
+        "h4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+        "AAAAAAAAAAoAAAAjAF8AAfYB6wHfAdMBxwG7Aa8BowGXAYsBfwFzAWcBWwFPAUMBNwErAR8BEwEHAPsA7wDjANcAywC/ALMApwCbAI8AgwB3AGsAXwBTAAAACwMbAXVzZXIwMzUjCwMbAXVzZXIwMz" +
+        "QiCwMbAXVzZXIwMzMhCwMbAXVzZXIwMzIgCwMbAXVzZXIwMzEfCwMbAXVzZXIwMzAeCwMbAXVzZXIwMjkdCwMbAXVzZXIwMjgcCwMbAXVzZXIwMjcbCwMbAXVzZXIwMjYaCwMbAXVzZXIwMjUZCwMb" +
+        "AXVzZXIwMjQYCwMbAXVzZXIwMjMXCwMbAXVzZXIwMjIWCwMbAXVzZXIwMjEVCwMbAXVzZXIwMjAUCwMbAXVzZXIwMTkTCwMbAXVzZXIwMTgSCwMbAXVzZXIwMTcRCwMbAXVzZXIwMTYQCwMbAXVzZX" +
+        "IwMTUPCwMbAXVzZXIwMTQOCwMbAXVzZXIwMTMNCwMbAXVzZXIwMTIMCwMbAXVzZXIwMTELCwMbAXVzZXIwMTAKCwMbAXVzZXIwMDkJCwMbAXVzZXIwMDgICwMbAXVzZXIwMDcHCwMbAXVzZXIwMDYG" +
+        "CwMbAXVzZXIwMDUFCwMbAXVzZXIwMDQECwMbAXVzZXIwMDMDCwMbAXVzZXIwMDICCgMbCXVzZXIwMDEJAxUCbG9uZwH1CgAAAAYBsgAB9AHoAdwB0AHEAbIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAARAyUC0J/RgNC40LLQtdGCAfQLAxsBdXNlcjA0MCgLAxsBdXNlcjAzOScLAxsBdXNlcjAzOCYLAxsBdX" +
+        "NlcjAzNyULAxsBdXNlcjAzNiQAAAAPNzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2" +
+        "Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3OD" +
+        "kwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAx" +
+        "MjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMz" +
+        "Q1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNAAAAAA1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEy" +
+        "MzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzND" +
+        "U2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3" +
+        "ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OT" +
+        "AxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEy" +
+        "MzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5RU5EDQH4AAUAZgABOAHLAOkAnABmAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABLBAcXEREBgQF0YWJsZWt2a3YFQ1JFQVRFIF" +
+        "RBQkxFIGt2IChrIFRFWFQgUFJJNAUGFQ8PCF12aWV3dnZDUkVBVEUgVklFVyB2IEFTIFNFTEVDVCBuYW1lIEZST00gcGVvcGxlSwQHFxERAYEBdGFibGVrdmt2BUNSRUFURSBUQUJMRSBrdiAoayBU" +
+        "RVhUIFBSSU1BUlkgS0VZLCB2IFRFWFQpIFdJVEhPVVQgUk9XSURNAwYXFxcBe3RhYmxlbm90ZXNub3RlcwRDUkVBVEUgVEFCTEUgbm90ZXMgKGJvZHkgVEVYVCwgZXh0cmEgSU5URUdFUiBERUZBVU" +
+        "xUIDcpgRABBxcZGQGBe3RhYmxlcGVvcGxlcGVvcGxlAkNSRUFURSBUQUJMRSBwZW9wbGUgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVksIG5hbWUgVEVYVCBOT1QgTlVMTCwgc2NvcmUgUkVBTCwgZGF0" +
+        "YSBCTE9CLCBDT05TVFJBSU5UIG5hbWVkIFVOSVFVRSAobmFtZSkpKwIGFz8ZAQBpbmRleHNxbGl0ZV9hdXRvaW5kZXhfcGVvcGxlXzFwZW9wbGUDAAAACAAAAAA="
