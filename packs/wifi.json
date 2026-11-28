@@ -23,23 +23,40 @@
     "paths": {
         "interface/wifi": {
             "columns": [
-                "name", "type", "actual-mtu", "l2mtu", "arp", "configuration.mode", "configuration.ssid", "channel.band",
-                "channel.width", "channel.frequency", "tx-bits-per-second", "rx-bits-per-second"
+                "name", "type", "actual-mtu", "l2mtu", "arp", "cap", "configuration.mode", "configuration.ssid", "channel.band",
+                "channel.width", "channel.frequency", "security.passphrase", "security.multi-passphrase-group", "tx-bits-per-second",
+                "rx-bits-per-second", "tx-packets-per-second", "rx-packets-per-second", "fp-tx-bits-per-second", "fp-rx-bits-per-second",
+                "fp-tx-packets-per-second", "fp-rx-packets-per-second"
             ],
-            "readonly": ["type", "actual-mtu", "running", "master", "bound", "inactive", "tx-bits-per-second", "rx-bits-per-second"],
+            "readonly": [
+                "type", "actual-mtu", "running", "master", "bound", "inactive", "cap", "tx-bits-per-second", "rx-bits-per-second",
+                "tx-packets-per-second", "rx-packets-per-second", "fp-tx-bits-per-second", "fp-rx-bits-per-second", "fp-tx-packets-per-second",
+                "fp-rx-packets-per-second"
+            ],
+            "flags": [
+                { "property": "disabled", "letter": "X" },
+                { "property": "dynamic", "letter": "D" },
+                { "property": "running", "letter": "R" },
+                { "property": "slave", "letter": "S" },
+                { "property": "inactive", "letter": "I" },
+                { "property": "master", "letter": "M" },
+                { "property": "bound", "letter": "B" }
+            ],
             "join": "interface",
             "monitor": { "command": "interface/monitor-traffic", "argument": "interface" },
             "links": [
                 { "title": "CAP", "path": "interface/wifi/cap" },
                 { "title": "CAPsMAN", "path": "interface/wifi/capsman" },
                 { "title": "Scan", "path": "interface/wifi/scan", "argument": "number" },
-                { "title": "Frequency Scan", "path": "interface/wifi/frequency-scan", "argument": "number" },
+                { "title": "Freq. Usage", "path": "interface/wifi/frequency-scan", "argument": "number" },
                 { "title": "Spectral Scan", "path": "interface/wifi/spectral-scan", "argument": "number" },
                 { "title": "Sniffer", "path": "interface/wifi/sniffer", "argument": "number" },
                 { "title": "Flat Snoop", "path": "interface/wifi/flat-snoop", "argument": "number" }
             ],
             "actions": [
-                { "title": "WPS Push Button", "command": "wps-push-button", "selection": true }
+                { "title": "WPS Accept", "command": "wps-push-button", "selection": true },
+                { "title": "Reset MAC Address", "command": "reset-mac-address", "selection": true, "confirm": true },
+                { "title": "Liberate", "command": "liberate", "selection": true, "confirm": true }
             ],
             "form": "wifi"
         },
@@ -49,7 +66,7 @@
         "interface/wifi/sniffer": { "form": "sniffer" },
         "interface/wifi/flat-snoop": { "form": "flat-snoop" },
         "interface/wifi/network": {
-            "columns": ["mlo", "labels", "ssid"],
+            "columns": ["mlo", "ssid", "security.passphrase", "security.multi-passphrase-group"],
             "links": [
                 { "title": "Network Radios", "path": "interface/wifi/network/radio" }
             ],
@@ -57,49 +74,54 @@
         },
         "interface/wifi/network/radio": {},
         "interface/wifi/configuration": {
-            "columns": ["name", "mode", "ssid", "country", "security", "channel", "datapath"],
+            "columns": [
+                "name", "ssid", "channel.band", "channel.width", "channel.frequency", "security", "security.passphrase",
+                "security.multi-passphrase-group"
+            ],
             "form": "configuration"
         },
         "interface/wifi/channel": {
-            "columns": ["name", "band", "width", "frequency", "skip-dfs-channels"]
+            "columns": ["name", "band", "width", "frequency"]
         },
         "interface/wifi/security": {
-            "columns": ["name", "authentication-types", "encryption", "ft", "management-protection"],
+            "columns": ["name", "authentication-types", "encryption", "group-encryption", "passphrase", "multi-passphrase-group"],
             "form": "security"
         },
         "interface/wifi/aaa": {
-            "columns": ["name", "mac-caching", "password-format", "username-format"]
+            "columns": ["name"]
         },
         "interface/wifi/datapath": {
-            "columns": ["name", "bridge", "vlan-id", "client-isolation"]
+            "columns": ["name"]
         },
         "interface/wifi/interworking": {
-            "columns": ["name", "internet", "network-type", "venue"]
+            "columns": ["name"]
         },
         "interface/wifi/steering": {
-            "columns": ["name", "neighbor-group", "rrm", "wnm"]
+            "columns": ["name"]
         },
         "interface/wifi/registration-table": {
             "columns": ["interface", "ssid", "mac-address", "uptime", "last-activity", "signal", "auth-type", "band", "tx-rate", "rx-rate"],
             "readonly": [
                 "interface", "ssid", "mac-address", "uptime", "signal", "tx-rate", "rx-rate", "band", "auth-type",
-                "last-activity", "packets", "bytes"
+                "last-activity", "packets", "bytes", "authorized"
             ],
+            "flags": [{ "property": "authorized", "letter": "A" }],
             "quick": "interface"
         },
         "interface/wifi/access-list": {
-            "columns": ["interface", "mac-address", "ssid-regexp", "action", "signal-range", "time"]
+            "columns": ["mac-address", "mac-address-mask", "interface", "action"]
         },
         "interface/wifi/provisioning": {
-            "columns": ["action", "radio-mac", "supported-bands", "master-configuration", "slave-configurations"]
+            "columns": ["radio-mac", "action", "master-configuration", "slave-configurations", "multi-link-mode"]
         },
         "interface/wifi/radio": {
-            "columns": ["cap", "radio-mac", "bands", "ciphers", "countries"],
-            "readonly": ["cap", "radio-mac", "bands", "ciphers", "countries", "interface"]
+            "columns": ["interface", "radio-mac", "tx-chains", "rx-chains", "bands"],
+            "readonly": ["cap", "radio-mac", "bands", "ciphers", "countries", "interface", "tx-chains", "rx-chains", "local"],
+            "flags": [{ "property": "local", "letter": "L" }]
         },
         "interface/wifi/capsman/remote-cap": {
-            "columns": ["address", "identity", "board", "serial", "version", "state"],
-            "readonly": ["address", "identity", "board", "serial", "version", "state"],
+            "columns": ["address", "identity", "board-name", "serial", "version", "state", "connected-time"],
+            "readonly": ["address", "identity", "board-name", "serial", "version", "state", "connected-time"],
             "actions": [
                 { "title": "Provision", "command": "provision", "selection": true },
                 { "title": "Upgrade", "command": "upgrade", "selection": true, "confirm": true }
@@ -394,6 +416,11 @@
         "channel.band": "Band",
         "channel.width": "Channel Width",
         "channel.frequency": "Frequency",
+        "cap": "CAP",
+        "security.passphrase": "Passphrase",
+        "security.multi-passphrase-group": "Multi Passphrase Group",
+        "width": "Channel Width",
+        "board-name": "Board",
         "tx-bits-per-second": "Tx",
         "rx-bits-per-second": "Rx",
         "tx-packets-per-second": "Tx Packet (p/s)",

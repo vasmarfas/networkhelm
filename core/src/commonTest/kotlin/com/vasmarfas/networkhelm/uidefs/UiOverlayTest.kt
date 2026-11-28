@@ -59,6 +59,14 @@ class UiOverlayTest {
     }
 
     @Test
+    fun aWindowOfTheObjectModelUnderTheTitleOfABundledTabTheRouterFoundNoMenuOfIsThatTab() {
+        val have = Pack(menu = listOf("WiFi"), window = PackWindow("WiFi", listOf(PackTab("WiFi", "interface/wifi"), PackTab("Remote CAP", "interface/wifi/capsman/remote-cap"))))
+        val said = Pack(menu = listOf("WiFi"), window = PackWindow("WiFi", listOf(PackTab("WiFi", "interface/wifi"), PackTab("Remote CAP", "native/138/17"), PackTab("Clients", "native/138/40"))))
+        val tabs = routerFirst(listOf(have), listOf(said)).single().window.tabs
+        assertEquals(listOf("WiFi" to "interface/wifi", "Remote CAP" to "interface/wifi/capsman/remote-cap", "Clients" to "native/138/40"), tabs.map { it.title to it.path })
+    }
+
+    @Test
     fun theFirstTabsOfTwoFormsWithNoTitleInCommonAreOneTabAndNoGroupLineIsLeftAtAnEdgeOrDoubled() {
         val one = routerFirst(
             listOf(pack(listOf("A"), PackPath(form = "ip/gadget"), PackFormTab("Resources", listOf("uptime", GROUP_LINE, "free-memory", "total-memory", GROUP_LINE, "cpu")))),

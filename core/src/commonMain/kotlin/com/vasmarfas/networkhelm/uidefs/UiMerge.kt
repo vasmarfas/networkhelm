@@ -1,6 +1,7 @@
 package com.vasmarfas.networkhelm.uidefs
 
 import com.vasmarfas.networkhelm.packs.GROUP_LINE
+import com.vasmarfas.networkhelm.packs.NATIVE_PATHS
 import com.vasmarfas.networkhelm.packs.Pack
 import com.vasmarfas.networkhelm.packs.PackForm
 import com.vasmarfas.networkhelm.packs.PackFormTab
@@ -36,7 +37,9 @@ private fun described(bundled: Pack, made: List<Pack>): Pack {
     return Pack(bundled.schema, bundled.platform, bundled.menu, PackWindow(bundled.window.title, tabs), paths, forms, bundled.labels, bundled.since, bundled.until, bundled.native, bundled.prio)
 }
 
-private fun mergedTabs(have: List<PackTab>, said: List<PackTab>): List<PackTab> {
+private fun mergedTabs(have: List<PackTab>, all: List<PackTab>): List<PackTab> {
+    // a window of the object model under the title of a bundled tab whose menu the router did not name, as Remote CAP of WiFi, is that tab
+    val said = all.filterNot { tab -> tab.path.startsWith("$NATIVE_PATHS/") && have.any { own -> squeezed(own.title) == squeezed(tab.title) && all.none { it.path == own.path } } }
     val tabs = said.map { tab -> have.firstOrNull { it.path == tab.path }?.let { own -> PackTab(tab.title.ifEmpty { own.title }, tab.path, own.since, own.until) } ?: tab }.toMutableList()
     for (own in have.filter { own -> said.none { it.path == own.path } }) {
         val before = have.takeWhile { it !== own }.lastOrNull { earlier -> tabs.any { it.path == earlier.path } }

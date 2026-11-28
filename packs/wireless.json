@@ -16,10 +16,21 @@
     },
     "paths": {
         "interface/wireless": {
-            "columns": ["name", "type", "actual-mtu", "mode", "ssid", "band", "frequency", "channel-width", "tx-bits-per-second", "rx-bits-per-second"],
-            "readonly": ["type", "actual-mtu", "running", "tx-bits-per-second", "rx-bits-per-second"],
+            "columns": [
+                "name", "type", "actual-mtu", "mac-address", "arp", "mode", "band", "channel-width", "frequency", "ssid", "tx-bits-per-second",
+                "rx-bits-per-second", "tx-packets-per-second", "rx-packets-per-second", "fp-tx-bits-per-second", "fp-rx-bits-per-second",
+                "fp-tx-packets-per-second", "fp-rx-packets-per-second"
+            ],
+            "readonly": [
+                "type", "actual-mtu", "running", "tx-bits-per-second", "rx-bits-per-second", "tx-packets-per-second", "rx-packets-per-second",
+                "fp-tx-bits-per-second", "fp-rx-bits-per-second", "fp-tx-packets-per-second", "fp-rx-packets-per-second"
+            ],
             "join": "interface",
             "monitor": { "command": "interface/monitor-traffic", "argument": "interface" },
+            "actions": [
+                { "title": "WPS Accept", "command": "wps-push-button", "selection": true },
+                { "title": "Reset Configuration", "command": "reset-configuration", "selection": true, "confirm": true }
+            ],
             "links": [
                 { "title": "CAP", "path": "interface/wireless/cap" },
                 { "title": "WPS Client", "path": "interface/wireless/wps-client", "argument": "number" },
@@ -43,18 +54,21 @@
             "actions": [{ "title": "Reset Counters", "command": "reset-counters", "selection": true }]
         },
         "interface/wireless/registration-table": {
-            "columns": ["interface", "mac-address", "ap", "uptime", "signal-strength", "tx-rate", "rx-rate", "last-activity"],
-            "readonly": ["interface", "mac-address", "ap", "uptime", "signal-strength", "tx-rate", "rx-rate", "last-activity", "wds", "bridge"],
+            "columns": ["radio-name", "mac-address", "interface", "uptime", "ap", "wds", "last-activity", "tx-signal-strength", "signal-strength", "tx-rate", "rx-rate"],
+            "readonly": [
+                "interface", "mac-address", "ap", "uptime", "signal-strength", "tx-rate", "rx-rate", "last-activity", "wds", "bridge", "radio-name",
+                "tx-signal-strength"
+            ],
             "quick": "interface"
         },
         "interface/wireless/security-profiles": {
-            "columns": ["name", "mode", "authentication-types", "unicast-ciphers", "group-ciphers"]
+            "columns": ["name", "mode", "authentication-types", "unicast-ciphers", "group-ciphers", "wpa-pre-shared-key", "wpa2-pre-shared-key"]
         },
         "interface/wireless/access-list": {
-            "columns": ["interface", "mac-address", "signal-range", "authentication", "forwarding", "ap-tx-limit"]
+            "columns": ["mac-address", "interface", "authentication", "forwarding", "private-key"]
         },
         "interface/wireless/connect-list": {
-            "columns": ["interface", "mac-address", "ssid", "area-prefix", "signal-range", "connect"]
+            "columns": ["interface", "mac-address", "connect", "area-prefix", "security-profile"]
         },
         "interface/wireless/channels": {
             "ordered": true,
@@ -85,6 +99,14 @@
     "labels": {
         "tx-bits-per-second": "Tx",
         "rx-bits-per-second": "Rx",
+        "tx-packets-per-second": "Tx Packet (p/s)",
+        "rx-packets-per-second": "Rx Packet (p/s)",
+        "fp-tx-bits-per-second": "FP Tx",
+        "fp-rx-bits-per-second": "FP Rx",
+        "fp-tx-packets-per-second": "FP Tx Packet (p/s)",
+        "fp-rx-packets-per-second": "FP Rx Packet (p/s)",
+        "signal-strength": "Rx Signal Strength",
+        "hotspot20": "Hotspot 2.0",
         "ap": "AP",
         "number": "Interface"
     }
