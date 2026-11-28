@@ -312,13 +312,6 @@ fun MainScreen(
     ) {
         Column(Modifier.fillMaxSize().background(palette.workspace)) {
             Toolbar(tab, problem, { problem = it }, onAbout, onSettings, onTools, onSearch, others, release, ::compare, { naming = it to TextFieldState(if (it == Naming.Rename) tab.workspaceName else "") }) { if (safe) leaving = true else onDisconnect() }
-            if (link != LinkState.Up) {
-                Text(
-                    stringResource(if (link == LinkState.Reconnecting) Res.string.link_lost else Res.string.link_closed),
-                    Modifier.fillMaxWidth().background(palette.danger).padding(horizontal = 12.dp, vertical = 4.dp),
-                    color = palette.on(palette.danger),
-                )
-            }
             safeMode?.let { held -> Stranded(held) { problem = it } }
             DockerGroupNotice(tab)
             if (LocalCompact.current) {
@@ -341,6 +334,14 @@ fun MainScreen(
                         inTitle = titleTabs.takeUnless { Theme.classic },
                     ) { window -> WindowContent(tab, window, onSecure) }
                 }
+            }
+            // below the windows, which stand from the top: a strip above them moved every window under the pointer
+            if (link != LinkState.Up) {
+                Text(
+                    stringResource(if (link == LinkState.Reconnecting) Res.string.link_lost else Res.string.link_closed),
+                    Modifier.fillMaxWidth().background(palette.danger).padding(horizontal = 12.dp, vertical = 4.dp).testTag("link-strip"),
+                    color = palette.on(palette.danger),
+                )
             }
             if (LocalSettings.current.resourceBar && WindowInsets.ime.getBottom(LocalDensity.current) == 0) ResourceBar(tab)
         }

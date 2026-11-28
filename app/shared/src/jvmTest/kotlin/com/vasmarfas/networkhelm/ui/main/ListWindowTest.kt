@@ -764,8 +764,11 @@ class ListWindowTest {
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("792")).fetchSemanticsNodes().isNotEmpty() }
 
         val polled = router.polled.size
+        val before = top("792")
         router.link.value = LinkState.Reconnecting
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("The connection is lost, reconnecting…")).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(before, top("792"), "the windows stay where they were")
+        assertTrue(onNodeWithTag("link-strip").fetchSemanticsNode().positionInRoot.y > before, "the strip stands below the windows")
         picture("list-link-lost")
         router.link.value = LinkState.Up
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("The connection is lost, reconnecting…")).fetchSemanticsNodes().isEmpty() }
