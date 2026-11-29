@@ -816,6 +816,9 @@
     <string name="reg_source">Правила</string>
     <string name="reg_source_linux">wireless-regdb: Linux и OpenWrt</string>
     <string name="reg_source_router">%1$s: пакет wireless RouterOS</string>
+    <string name="reg_source_wifi">%1$s: пакет wifi RouterOS</string>
+    <string name="reg_no_radio">У роутера нет радио пакета wifi: reg-info спрашивает радио.</string>
+    <string name="reg_no_countries">Роутер не дал список стран.</string>
     <string name="reg_note_linux">Правила ядра Linux, по ним работает и OpenWrt. У RouterOS свои: откройте инструменты из окна роутера с пакетом wireless и выберите его выше.</string>
     <string name="reg_note_router">Правила, которые этот роутер держит для страны. Радио и его лицензия могут разрешать меньше.</string>
     <string name="reg_mode_country">Страна</string>

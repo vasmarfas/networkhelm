@@ -59,6 +59,7 @@ import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
 import com.vasmarfas.networkhelm.ui.theme.Theme
 import com.vasmarfas.networkhelm.ui.theme.TouchMetrics
 import com.vasmarfas.networkhelm.ui.tools.ToolsDialog
+import com.vasmarfas.networkhelm.ui.tools.wifiStacks
 import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
 import networkhelm.app.shared.generated.resources.main_connect_another
@@ -180,7 +181,7 @@ private fun Routers(shell: Shell, tabsInTitle: Boolean) {
                 shell.syncShown = true
             }), syncOn = shell.synchronisation.setup.collectAsState().value != null, themeEditor = shell.themeEditor, updates = shell.services.releases != null, tables = shell.tables) { shell.settingsShown = false }
         }
-        if (shell.toolsShown) ToolsDialog(router = tab?.session?.takeIf { it.device.platform == Platform.RouterOs && "wireless" in it.device.packages }) { shell.toolsShown = false }
+        if (shell.toolsShown) ToolsDialog(router = tab?.session?.takeIf { it.device.platform == Platform.RouterOs && wifiStacks(it.device.packages).isNotEmpty() }) { shell.toolsShown = false }
         if (shell.accessShown) shell.services.browserAccess?.let { BrowserAccessDialog(it) { shell.accessShown = false } }
         if (shell.searchShown) RouterSearchDialog(shell.search, shell.routers, shell::open) { shell.searchShown = false }
         if (shell.syncShown) SyncDialog(shell.synchronisation, onClose = { shell.syncShown = false })

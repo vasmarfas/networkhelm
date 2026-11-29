@@ -26,8 +26,12 @@ import com.vasmarfas.networkhelm.FakeRouter
 import com.vasmarfas.networkhelm.Shell
 import com.vasmarfas.networkhelm.app.MemoryStorage
 import com.vasmarfas.networkhelm.app.Services
+import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.MenuPath
+import com.vasmarfas.networkhelm.model.MenuSchema
+import com.vasmarfas.networkhelm.model.NodeKind
+import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.nettools.MacRegistry
 import com.vasmarfas.networkhelm.nettools.WellKnownPorts
 import com.vasmarfas.networkhelm.nettools.parseRegdb
@@ -264,7 +268,7 @@ class ToolsDialogTest {
             "russia" to "2402-2482/b,g,gn20,gn40(20dBm),5170-5250/a,an20,an40,ac20,ac40,ac80(20dBm)/passive,indoor",
             "united states" to "2402-2472/b,g,gn20,gn40(30dBm)",
         )
-        val fake = FakeRouter(output = mapOf("interface/wireless/info/country-list" to listOf(Item("", mapOf("countries" to "russia,united states")))))
+        val fake = FakeRouter(output = mapOf("interface/wireless/info/country-list" to listOf(Item("", mapOf("countries" to "russia,united states")))), packages = setOf("routeros", "wireless"))
         val router = object : DeviceSession by fake {
             override fun run(path: MenuPath, command: String, arguments: Map<String, String>): Flow<Item> =
                 if (command == "country-info") flowOf(Item("", mapOf("ranges" to ranges.getValue(arguments.getValue("country"))))) else fake.run(path, command, arguments)
@@ -272,6 +276,10 @@ class ToolsDialogTest {
         showPane { WifiCountriesPane(router, regdb = { Regdb(emptyList(), emptyMap()) }) }
         onNodeWithTag("reg-source").performClick()
         onNodeWithText("rd-test: wireless package of RouterOS").performClick()
+        // the country of the language of the app comes first
+        waitUntil(timeoutMillis = 5_000) { shown("2402-2472") }
+        onNodeWithTag("reg-country").performClick()
+        onNodeWithText("russia").performClick()
         waitUntil(timeoutMillis = 5_000) { shown("2402-2482") }
         assertTrue(shown("indoor only, no network of its own (NO-IR)"))
         onNodeWithText("Where allowed").performClick()
@@ -282,6 +290,44 @@ class ToolsDialogTest {
         onNodeWithText("13 (2472)").performClick()
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("united states")).fetchSemanticsNodes().isEmpty() }
         assertTrue(shown("russia"))
+    }
+
+    @Test
+    fun aRouterOfTheWifiPackageTellsItsRulesByRegInfoOfItsRadio() = runDesktopComposeUiTest(1000, 900) {
+        Locale.setDefault(Locale.ENGLISH)
+        val configuration = MenuPath.parse("interface/wifi/configuration")
+        val fake = FakeRouter(
+            mapOf("interface/wifi/radio" to listOf(Item("*7", mapOf("interface" to "wifi1", "hw-caps" to "sniffer", "bands" to "5ghz-ac")))),
+            schemas = mapOf(
+                configuration.toString() to MenuSchema(configuration, NodeKind.List, emptyList(), listOf("add", "set"), listOf(Argument("country", ValueType.Enumeration(), choices = listOf("Latvia", "Superchannel")))),
+            ),
+            packages = setOf("routeros", "wifi-qcom-ac"),
+        )
+        val asked = mutableListOf<Map<String, String>>()
+        val router = object : DeviceSession by fake {
+            override fun run(path: MenuPath, command: String, arguments: Map<String, String>): Flow<Item> {
+                if (command != "reg-info") return fake.run(path, command, arguments)
+                asked += arguments
+                val ranges = if (arguments["country"] == "Latvia") "2402-2482/20dBm/40MHz,5490-5730/30dBm/160MHz/dfs" else "2402-2482/30dBm/40MHz"
+                return flowOf(Item("", mapOf("ranges" to ranges)))
+            }
+        }
+        showPane { WifiCountriesPane(router, regdb = { Regdb(emptyList(), emptyMap()) }) }
+        onNodeWithTag("reg-source").performClick()
+        onNodeWithText("rd-test: wifi package of RouterOS").performClick()
+        waitUntil(timeoutMillis = 5_000) { shown("5490-5730") }
+        assertTrue(shown("30 (1000)"))
+        assertEquals(mapOf("number" to "*7", "country" to "Latvia"), asked.first())
+    }
+
+    @Test
+    fun aRouterOfTheWifiPackageWithoutARadioSaysSo() = runDesktopComposeUiTest(1000, 900) {
+        Locale.setDefault(Locale.ENGLISH)
+        val router = FakeRouter(packages = setOf("routeros", "wifi-qcom"))
+        showPane { WifiCountriesPane(router, regdb = { Regdb(emptyList(), emptyMap()) }) }
+        onNodeWithTag("reg-source").performClick()
+        onNodeWithText("rd-test: wifi package of RouterOS").performClick()
+        waitUntil(timeoutMillis = 15_000) { shown("The router has no radio of the wifi package to ask: reg-info takes a radio.") }
     }
 
     @Test

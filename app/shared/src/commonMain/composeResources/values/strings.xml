@@ -804,6 +804,9 @@
     <string name="reg_source">Rules</string>
     <string name="reg_source_linux">wireless-regdb: Linux and OpenWrt</string>
     <string name="reg_source_router">%1$s: wireless package of RouterOS</string>
+    <string name="reg_source_wifi">%1$s: wifi package of RouterOS</string>
+    <string name="reg_no_radio">The router has no radio of the wifi package to ask: reg-info takes a radio.</string>
+    <string name="reg_no_countries">The router gave no list of countries.</string>
     <string name="reg_note_linux">The rules the kernel of Linux follows, OpenWrt among others. RouterOS keeps its own: open the tools from the window of a router with the wireless package and choose it above.</string>
     <string name="reg_note_router">The rules this router keeps for the country. The radio and its license may allow less.</string>
     <string name="reg_mode_country">Country</string>

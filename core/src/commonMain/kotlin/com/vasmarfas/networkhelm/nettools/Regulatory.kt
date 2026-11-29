@@ -72,6 +72,15 @@ fun parseRouterOsRanges(text: String): List<RegRule> = routerRange.findAll(text)
     RegRule(low.toDouble(), high.toDouble(), width, power.toDouble(), flags.split(',').mapNotNullTo(HashSet()) { routerFlags[it] })
 }.toList()
 
+private val wifiRange = Regex("""(\d+)-(\d+)/(-?\d+)dBm/(\d+)MHz((?:/[a-z-]+)*)""")
+
+// the ranges reg-info of a radio of the wifi package gives: 2402-2482/20dBm/40MHz, 5250-5330/23dBm/160MHz/indoor/dfs, a range a line
+// in the console and a value of a list over the API
+fun parseWifiRanges(text: String): List<RegRule> = wifiRange.findAll(text).map { match ->
+    val (low, high, power, width, flags) = match.destructured
+    RegRule(low.toDouble(), high.toDouble(), width.toInt(), power.toDouble(), flags.split('/').mapNotNullTo(HashSet()) { routerFlags[it] })
+}.toList()
+
 // the rules that take the range: one that holds it whole with the most power, or rules that join without a gap. Joined
 // rules allow the whole range only where each of them has AUTO-BW, otherwise their narrowest width
 fun RegDomain.allows(low: Double, high: Double): RegAllowance? {

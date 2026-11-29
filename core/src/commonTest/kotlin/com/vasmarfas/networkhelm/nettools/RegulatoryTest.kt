@@ -77,6 +77,18 @@ class RegulatoryTest {
     }
 
     @Test
+    fun theRangesOfARadioOfTheWifiPackageAreReadWithTheirWidthAndFlags() {
+        val latvia = parseWifiRanges("2402-2482/20dBm/40MHz,5170-5250/23dBm/160MHz/indoor,5250-5330/23dBm/160MHz/indoor/dfs,5490-5730/30dBm/160MHz/dfs,5735-5875/14dBm/80MHz")
+        assertEquals(listOf(2402.0, 5170.0, 5250.0, 5490.0, 5735.0), latvia.map { it.low })
+        assertEquals(listOf(40, 160, 160, 160, 80), latvia.map { it.width })
+        assertEquals(listOf(20, 23, 23, 30, 14), latvia.map { it.dbm.toInt() })
+        assertEquals(setOf(RegFlag.Indoor, RegFlag.Dfs), latvia[2].flags)
+        assertEquals(30, RegDomain("Latvia", latvia).allows(channel(WifiBand.Ghz5, 100), 160)?.dbm?.toInt())
+        // the console writes a range a line under ranges:
+        assertEquals(2, parseWifiRanges("  ranges: 2402-2482/20dBm/40MHz\n          5170-5250/23dBm/160MHz/indoor").size)
+    }
+
+    @Test
     fun theChannelsOfARule() {
         assertEquals("1-13", channelsOf(RegRule(2400.0, 2483.5, 40, 20.0, emptySet())))
         assertEquals("36-64", channelsOf(RegRule(5150.0, 5350.0, 160, 20.0, emptySet())))
