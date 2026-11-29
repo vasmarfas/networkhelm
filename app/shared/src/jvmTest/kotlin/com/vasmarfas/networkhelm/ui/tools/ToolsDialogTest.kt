@@ -6,8 +6,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -16,16 +18,25 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.vasmarfas.networkhelm.App
+import com.vasmarfas.networkhelm.FakeRouter
 import com.vasmarfas.networkhelm.Shell
 import com.vasmarfas.networkhelm.app.MemoryStorage
 import com.vasmarfas.networkhelm.app.Services
+import com.vasmarfas.networkhelm.model.Item
+import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.nettools.MacRegistry
 import com.vasmarfas.networkhelm.nettools.WellKnownPorts
+import com.vasmarfas.networkhelm.nettools.parseRegdb
+import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.transport.MemoryTrustStore
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import java.util.Locale
 import kotlin.test.Test
@@ -179,6 +190,107 @@ class ToolsDialogTest {
         onNodeWithTag("ports-ref-filter").performTextClearance()
         onNodeWithTag("ports-ref-filter").performTextInput("zzzz")
         waitUntil(timeoutMillis = 5_000) { shown("Nothing found") }
+    }
+
+    @Test
+    fun theWifiTableGivesTheChannelsOfABandWithTheirFrequenciesAndBlocks() = runDesktopComposeUiTest(1000, 800) {
+        Locale.setDefault(Locale.ENGLISH)
+        showPane { WifiChannelsPane() }
+        waitUntil(timeoutMillis = 5_000) { shown("2437") }
+        // without the chart the table has the room for the whole band
+        onNodeWithTag("wifi-chart-on").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("wifi-chart")).fetchSemanticsNodes().isEmpty() }
+        onNodeWithText("2-6 (4), 6-10 (8)").assertExists()
+        assertEquals(3, onAllNodes(hasText("1, 6 and 11 do not overlap")).fetchSemanticsNodes().size)
+        onNodeWithText("5 GHz").performClick()
+        waitUntil(timeoutMillis = 5_000) { shown("5180") }
+        assertTrue(shown("36-48 (42)"))
+        assertTrue(shown("36-64 (50)"))
+        assertTrue(shown("DFS: radar check before use"))
+    }
+
+    @Test
+    fun aChannelChosenShowsTheRangeItsWidthTakesAndTheChannelsItRunsInto() = runDesktopComposeUiTest(1000, 900) {
+        Locale.setDefault(Locale.ENGLISH)
+        showPane { WifiChannelsPane() }
+        waitUntil(timeoutMillis = 5_000) { shown("2437") }
+        onNodeWithTag("wifi-chart").assertExists()
+        assertTrue(shown("wifi-taken", "Click a channel on the chart or in the table to see what it runs into."))
+        onNodeWithText("2437").performClick()
+        waitUntil(timeoutMillis = 5_000) { shown("wifi-taken", "Channel 6, 20 MHz: 2427-2447 MHz, runs into channels 3-9") }
+        onNodeWithText("40").performClick()
+        waitUntil(timeoutMillis = 5_000) { shown("wifi-taken", "Channel 6, 40 MHz: 2427-2467 MHz, runs into channels 3-13") }
+        onNodeWithText("below, eC").performClick()
+        waitUntil(timeoutMillis = 5_000) { shown("wifi-taken", "Channel 6, 40 MHz: 2407-2447 MHz, runs into channels 1-9") }
+        // a tap at the left end of the chart chooses channel 1, which has nothing below it
+        onNodeWithTag("wifi-chart").performTouchInput { click(Offset(32.dp.toPx() + 2f, height / 2f)) }
+        waitUntil(timeoutMillis = 5_000) { shown("wifi-taken", "Channel 1 does not fit 40 MHz here") }
+        onNodeWithText("5 GHz").performClick()
+        onNodeWithText("160").performClick()
+        onNodeWithText("5260").performClick()
+        waitUntil(timeoutMillis = 5_000) { shown("wifi-taken", "Channel 52, 160 MHz: 5170-5330 MHz, runs into channels 36-64") }
+    }
+
+    @Test
+    fun theRulesOfACountryAndTheCountriesThatAllowAChannelComeFromWirelessRegdb() = runDesktopComposeUiTest(1000, 900) {
+        Locale.setDefault(Locale.ENGLISH)
+        val text = listOf(
+            "country 00:", "\t(2402 - 2472 @ 40), (20)",
+            "country DE: DFS-ETSI", "\t(2400 - 2483.5 @ 40), (100 mW)", "\t(5250 - 5350 @ 80), (100 mW), NO-OUTDOOR, DFS, AUTO-BW",
+            "country US: DFS-FCC", "\t(2400 - 2472 @ 40), (30)",
+        ).joinToString("\n")
+        val regdb = Regdb(parseRegdb(text), mapOf("DE" to listOf("Germany", "Германия"), "US" to listOf("United States", "Соединенные Штаты")))
+        showPane { WifiCountriesPane(regdb = { regdb }) }
+        waitUntil(timeoutMillis = 5_000) { shown("United States (US)") }
+        assertTrue(shown("2400-2472"))
+        assertTrue(shown("1-11"))
+        assertTrue(shown("30 (1000)"))
+        onNodeWithTag("reg-country").performClick()
+        onNodeWithText("Germany (DE)").performClick()
+        waitUntil(timeoutMillis = 5_000) { shown("5250-5350") }
+        assertTrue(shown("DFS, indoor only"))
+        onNodeWithText("Where allowed").performClick()
+        onNodeWithTag("reg-channel").performClick()
+        onNodeWithText("13 (2472)").performClick()
+        waitUntil(timeoutMillis = 5_000) { shown("Germany") }
+        assertTrue(onAllNodes(hasText("United States")).fetchSemanticsNodes().isEmpty(), "the United States stop at 2472")
+        assertTrue(onAllNodes(hasText("World, no country set")).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun aRouterWithTheWirelessPackageTellsItsOwnRulesCountryByCountry() = runDesktopComposeUiTest(1000, 900) {
+        Locale.setDefault(Locale.ENGLISH)
+        val ranges = mapOf(
+            "russia" to "2402-2482/b,g,gn20,gn40(20dBm),5170-5250/a,an20,an40,ac20,ac40,ac80(20dBm)/passive,indoor",
+            "united states" to "2402-2472/b,g,gn20,gn40(30dBm)",
+        )
+        val fake = FakeRouter(output = mapOf("interface/wireless/info/country-list" to listOf(Item("", mapOf("countries" to "russia,united states")))))
+        val router = object : DeviceSession by fake {
+            override fun run(path: MenuPath, command: String, arguments: Map<String, String>): Flow<Item> =
+                if (command == "country-info") flowOf(Item("", mapOf("ranges" to ranges.getValue(arguments.getValue("country"))))) else fake.run(path, command, arguments)
+        }
+        showPane { WifiCountriesPane(router, regdb = { Regdb(emptyList(), emptyMap()) }) }
+        onNodeWithTag("reg-source").performClick()
+        onNodeWithText("rd-test: wireless package of RouterOS").performClick()
+        waitUntil(timeoutMillis = 5_000) { shown("2402-2482") }
+        assertTrue(shown("indoor only, no network of its own (NO-IR)"))
+        onNodeWithText("Where allowed").performClick()
+        onNodeWithText("Start").performClick()
+        waitUntil(timeoutMillis = 5_000) { shown("reg-read", "Read 2 of 2 countries") }
+        assertTrue(shown("united states"))
+        onNodeWithTag("reg-channel").performClick()
+        onNodeWithText("13 (2472)").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("united states")).fetchSemanticsNodes().isEmpty() }
+        assertTrue(shown("russia"))
+    }
+
+    @Test
+    fun theBundledRegdbHasTheCountriesAndTheirNames() {
+        val regdb = runBlocking { bundledRegdb() }
+        assertTrue(regdb.domains.size > 150)
+        assertTrue(regdb.domains.single { it.code == "RU" }.rules.isNotEmpty())
+        assertEquals(listOf("Russia", "Россия"), regdb.names["RU"])
+        assertTrue(regdb.domains.all { it.code == "00" || it.code in regdb.names }, "every country has its name")
     }
 
     @Test

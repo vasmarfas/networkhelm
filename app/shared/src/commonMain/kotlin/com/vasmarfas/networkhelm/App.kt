@@ -36,6 +36,7 @@ import com.vasmarfas.networkhelm.app.LocalAppSettings
 import com.vasmarfas.networkhelm.app.LocalSettings
 import com.vasmarfas.networkhelm.app.LocalSnippets
 import com.vasmarfas.networkhelm.app.Services
+import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.ui.about.AboutDialog
 import com.vasmarfas.networkhelm.ui.about.appIcon
 import com.vasmarfas.networkhelm.ui.connect.ConnectScreen
@@ -179,7 +180,7 @@ private fun Routers(shell: Shell, tabsInTitle: Boolean) {
                 shell.syncShown = true
             }), syncOn = shell.synchronisation.setup.collectAsState().value != null, themeEditor = shell.themeEditor, updates = shell.services.releases != null, tables = shell.tables) { shell.settingsShown = false }
         }
-        if (shell.toolsShown) ToolsDialog { shell.toolsShown = false }
+        if (shell.toolsShown) ToolsDialog(router = tab?.session?.takeIf { it.device.platform == Platform.RouterOs && "wireless" in it.device.packages }) { shell.toolsShown = false }
         if (shell.accessShown) shell.services.browserAccess?.let { BrowserAccessDialog(it) { shell.accessShown = false } }
         if (shell.searchShown) RouterSearchDialog(shell.search, shell.routers, shell::open) { shell.searchShown = false }
         if (shell.syncShown) SyncDialog(shell.synchronisation, onClose = { shell.syncShown = false })

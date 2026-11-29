@@ -122,6 +122,8 @@ Swift Package Manager also fetches swift-png, h and swift-argument-parser (Apach
 
 **libsodium.js** (`libsodium-wrappers-sumo` and `libsodium-sumo` 0.8.4), the cryptography of the synchronisation in the browser — Copyright (c) 2015-2026 Ahmad Ben Mrad, Frank Denis, Ryan Lester
 
+**wireless-regdb** (`db.txt` of commit 412d410 of 29.11.2026, https://git.kernel.org/pub/scm/linux/kernel/git/wens/wireless-regdb.git), the WiFi rules of the countries in `app/shared/src/commonMain/composeResources/files/wireless-regdb.txt`. Copyright (c) 2008, Luis R. Rodriguez, Copyright (c) 2008, Johannes Berg, Copyright (c) 2008, Michael Green
+
 **Lucide icons** (`com.composables:icons-lucide-cmp`, application UI) — Copyright (c) 2026 Lucide Icons and Contributors. The icons Lucide took from Feather are under the MIT License, listed below.
 
 > Permission to use, copy, modify, and distribute this software for any purpose with or without fee is hereby granted,
@@ -154,6 +156,7 @@ Used unmodified. Its source is at https://github.com/JetBrains/pty4j; the text o
 | Component | Copyright |
 |---|---|
 | ICU4J (`com.ibm.icu:icu4j`), pulled in by BossTerm | Unicode, Inc. and others; International Business Machines Corporation and others |
+| The English and Russian names of the countries in `app/shared/src/commonMain/composeResources/files/wifi-countries.tsv`, taken from the CLDR data of the Java runtime | Unicode, Inc. |
 
 > UNICODE LICENSE V3
 >

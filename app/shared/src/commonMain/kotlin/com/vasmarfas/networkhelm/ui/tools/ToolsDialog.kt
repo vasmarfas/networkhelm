@@ -34,6 +34,7 @@ import com.vasmarfas.networkhelm.nettools.MacRegistry
 import com.vasmarfas.networkhelm.nettools.PublicHttp
 import com.vasmarfas.networkhelm.nettools.hostOps
 import com.vasmarfas.networkhelm.nettools.publicHttp
+import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.transport.tcpListening
 import com.vasmarfas.networkhelm.ui.kit.Button
 import com.vasmarfas.networkhelm.ui.kit.IconButton
@@ -70,6 +71,8 @@ import networkhelm.app.shared.generated.resources.tools_traceroute
 import networkhelm.app.shared.generated.resources.tools_transfer
 import networkhelm.app.shared.generated.resources.tools_wake
 import networkhelm.app.shared.generated.resources.tools_whois
+import networkhelm.app.shared.generated.resources.tools_wifi
+import networkhelm.app.shared.generated.resources.tools_wifi_countries
 
 internal val FieldWidth = 260.dp
 internal val NumberWidth = 100.dp
@@ -89,6 +92,8 @@ enum class NetTool(val title: StringResource) {
     Split(Res.string.tools_split),
     TransferTime(Res.string.tools_transfer),
     PortsRef(Res.string.tools_ports_ref),
+    Wifi(Res.string.tools_wifi),
+    WifiCountries(Res.string.tools_wifi_countries),
     Mac(Res.string.tools_mac),
     Hex(Res.string.tools_hex),
 }
@@ -98,9 +103,10 @@ suspend fun bundledVendors(): MacRegistry = withContext(Dispatchers.Default) {
 }
 
 // traceroute and Wake-on-LAN need the system of this device, the socket tools need TCP and UDP, which a browser has not,
-// the tools that ask a service of the internet need HTTPS with the certificate check of the system
+// the tools that ask a service of the internet need HTTPS with the certificate check of the system. The router is the one of
+// the window the tools were opened from, if its rules of WiFi can be read
 @Composable
-fun ToolsDialog(vendors: suspend () -> MacRegistry = ::bundledVendors, onClose: () -> Unit) {
+fun ToolsDialog(vendors: suspend () -> MacRegistry = ::bundledVendors, router: DeviceSession? = null, onClose: () -> Unit) {
     val palette = Theme.palette
     val shape = RoundedCornerShape(Theme.metrics.radius)
     val ops = remember { hostOps() }
@@ -113,7 +119,7 @@ fun ToolsDialog(vendors: suspend () -> MacRegistry = ::bundledVendors, onClose: 
             NetTool.Ports, NetTool.Dns -> tcpListening
             NetTool.Whois -> http != null || tcpListening
             NetTool.IpInfo, NetTool.Speed -> http != null
-            NetTool.Subnet, NetTool.Split, NetTool.TransferTime, NetTool.PortsRef, NetTool.Mac, NetTool.Hex -> true
+            NetTool.Subnet, NetTool.Split, NetTool.TransferTime, NetTool.PortsRef, NetTool.Wifi, NetTool.WifiCountries, NetTool.Mac, NetTool.Hex -> true
         }
     }
     var chosen by remember { mutableStateOf(tools.first()) }
@@ -129,7 +135,7 @@ fun ToolsDialog(vendors: suspend () -> MacRegistry = ::bundledVendors, onClose: 
             }
             if (compact) {
                 Select(chosen, tools, { stringResource(it.title) }, { chosen = it }, Modifier.fillMaxWidth().testTag("tool-choice"))
-                Pane(chosen, ops, http, vendors, Modifier.weight(1f))
+                Pane(chosen, ops, http, vendors, router, Modifier.weight(1f))
             } else {
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Column(Modifier.width(180.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -144,7 +150,7 @@ fun ToolsDialog(vendors: suspend () -> MacRegistry = ::bundledVendors, onClose: 
                             }
                         }
                     }
-                    Pane(chosen, ops, http, vendors, Modifier.weight(1f))
+                    Pane(chosen, ops, http, vendors, router, Modifier.weight(1f))
                 }
             }
             Row(Modifier.align(Alignment.End)) { Button(stringResource(Res.string.tools_close), onClose, Modifier.testTag("tools-close"), primary = true) }
@@ -153,7 +159,7 @@ fun ToolsDialog(vendors: suspend () -> MacRegistry = ::bundledVendors, onClose: 
 }
 
 @Composable
-private fun Pane(tool: NetTool, ops: HostOps?, http: PublicHttp?, vendors: suspend () -> MacRegistry, modifier: Modifier) {
+private fun Pane(tool: NetTool, ops: HostOps?, http: PublicHttp?, vendors: suspend () -> MacRegistry, router: DeviceSession?, modifier: Modifier) {
     ScrollArea(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         key(tool) {
             when (tool) {
@@ -170,6 +176,8 @@ private fun Pane(tool: NetTool, ops: HostOps?, http: PublicHttp?, vendors: suspe
                 NetTool.Split -> SplitPane()
                 NetTool.TransferTime -> TransferPane()
                 NetTool.PortsRef -> PortsReferencePane()
+                NetTool.Wifi -> WifiChannelsPane()
+                NetTool.WifiCountries -> WifiCountriesPane(router)
                 NetTool.Mac -> MacPane(vendors)
                 NetTool.Hex -> HexPane()
             }

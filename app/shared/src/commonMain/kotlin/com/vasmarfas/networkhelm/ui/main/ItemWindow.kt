@@ -25,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.selection.DisableSelection
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -129,6 +128,7 @@ import com.vasmarfas.networkhelm.ui.kit.Checkbox
 import com.vasmarfas.networkhelm.ui.kit.IconButton
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.LocalSubmit
+import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.ToolbarButton
@@ -508,11 +508,15 @@ fun ItemForm(
                         val element = form.value("name") ?: id
                         onOpenWindow(MenuEntry(link.title, link.path, window = link.window, arguments = link.argument?.let { argument -> element?.let { mapOf(argument to it) } }.orEmpty(), item = link.item))
                     }
-                    fun besideOf(field: String): (@Composable () -> Unit)? {
+                    fun besideOf(field: String, editable: Boolean = true): (@Composable () -> Unit)? {
                         val own = actions.filter { it.beside == field }
                         val opens = links.filter { it.beside == field }
-                        if (own.isEmpty() && opens.isEmpty()) return null
-                        return { PlacedButtons(own, opens, session.device.canWrite, ::act, ::open) }
+                        val channels = channelPicker(session, spec.path, field, form, form.router["name"] ?: id).takeIf { editable && !locked }
+                        if (own.isEmpty() && opens.isEmpty()) return channels
+                        return {
+                            channels?.invoke()
+                            PlacedButtons(own, opens, session.device.canWrite, ::act, ::open)
+                        }
                     }
                     @Composable
                     fun below(field: String) {
@@ -629,7 +633,7 @@ fun ItemForm(
                                             val values = owner.value(field).orEmpty().split('/')
                                             ReadOnlyPairRow(field, halves, labels, halves.mapIndexed { index, half -> formatted(spec.shown, half, values[index]) })
                                         } else {
-                                            ReadOnlyRow(field, labels, owner.value(field)?.let { formatted(spec.shown, field, it) }, argument?.type, extra = besideOf(field))
+                                            ReadOnlyRow(field, labels, owner.value(field)?.let { formatted(spec.shown, field, it) }, argument?.type, extra = besideOf(field, editable = false))
                                         }
                                     }
                                     below(field)
@@ -739,7 +743,7 @@ fun ItemForm(
             }
             if (showing) {
                 Confirm(stringResource(Res.string.form_command_question), stringResource(Res.string.form_apply), onCancel = { showing = false }, content = {
-                    SelectionContainer { Text(commands(), style = Theme.type.mono) }
+                    Selectable { Text(commands(), style = Theme.type.mono) }
                 }, alternative = stringResource(Res.string.output_copy) to { copier.copy(commands()) }) {
                     showing = false
                     scope.launch { apply() }
@@ -1001,7 +1005,8 @@ internal fun FieldRow(argument: Argument, labels: Map<String, String>, form: For
     val name = argument.name
     val value = form.value(name)
     val changed = form.changedOnRouter(name)
-    val wrong = value != null && argument.misfits(value)
+    // what the router holds it takes, whatever its syntax told: auto of a frequency on a RouterOS that names it in no rule
+    val wrong = value != null && value != form.router[name] && argument.misfits(value)
     val hidden = LocalSettings.current.hidePasswords && argument.sensitive()
     val title = labels[name] ?: argument.label ?: label(name)
     val beside = title.takeIf { Theme.classic && !LocalCompact.current && argument.type in switches && !(value == null && argument.optional) && waits == null }
@@ -1155,7 +1160,7 @@ internal fun ReadOnlyRow(name: String, labels: Map<String, String>, value: Strin
         }
         if (shown.orEmpty().contains('\n')) {
             val palette = Theme.palette
-            SelectionContainer {
+            Selectable {
                 Text(
                     shown.orEmpty().trimEnd(),
                     Modifier.fillMaxWidth().background(palette.raised, RoundedCornerShape(Theme.metrics.radius)).padding(horizontal = 6.dp, vertical = 4.dp),
