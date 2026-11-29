@@ -55,6 +55,26 @@ class ChannelPickerTest {
             if (arguments["channel-width"] == "20mhz") flowOf(Item("", mapOf("channels" to (1..11).joinToString(",") { "${2407 + 5 * it}/20/gn" }))) else router.run(path, command, arguments)
     }
 
+    // a channel of CAPsMAN v1 as its window comes over 8291 from the descriptions of the router
+    private val capsPath = MenuPath.parse("native/88/157")
+
+    private val caps = FakeRouter(
+        mapOf(capsPath.toString() to listOf(Item("*2", mapOf("name" to "channel-6", "frequency" to "2437", "band" to "2ghz-onlyn", "control-channel-width" to "20MHz", "extension-channel" to "disabled")))),
+        schemas = mapOf(
+            capsPath.toString() to MenuSchema(
+                capsPath, NodeKind.List, emptyList(), listOf("add", "print", "remove", "set"),
+                listOf(
+                    Argument("name", ValueType.Text()),
+                    Argument("frequency", ValueType.Text()),
+                    Argument("secondary-frequency", ValueType.Text()),
+                    Argument("control-channel-width", ValueType.Enumeration(closed = true), choices = listOf("5MHz", "10MHz", "20MHz", "40MHz turbo")),
+                    Argument("band", ValueType.Enumeration(closed = true), choices = listOf("2ghz-onlyn", "5ghz-onlyn")),
+                    Argument("extension-channel", ValueType.Enumeration(closed = true), choices = listOf("disabled", "Ce", "eC", "XX")),
+                ),
+            ),
+        ),
+    )
+
     private fun SkikoComposeUiTest.shown(text: String) = onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
 
     @Test
@@ -79,5 +99,23 @@ class ChannelPickerTest {
         assertEquals(4, onAllNodes(hasText("fits with 20/40mhz-eC", substring = true)).fetchSemanticsNodes().size)
         onNodeWithText("2417 (channel 2)").performClick()
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasSetTextAction() and hasAnyAncestor(hasTestTag("field-frequency")) and hasText("2417")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun aChannelOfCapsmanFromTheDescriptionsOfTheRouterHasThePickerByItsFields() = runDesktopComposeUiTest(1200, 900) {
+        Locale.setDefault(Locale.ENGLISH)
+        val storage = MemoryStorage()
+        val tab = RouterTab(caps, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}) } }
+        tab.openItem("Channel", capsPath, "*2")
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("channels-frequency")).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(true, onAllNodes(hasTestTag("channels-secondary-frequency")).fetchSemanticsNodes().isEmpty())
+        onNodeWithTag("channels-frequency").performClick()
+        waitUntil(timeoutMillis = 5_000) { shown("2462 (channel 11)") }
+        assertEquals(true, shown("2452-2472, 1, 6 and 11 do not overlap"), "20 MHz with the extension channel disabled")
+        assertEquals(true, onAllNodes(hasText("auto")).fetchSemanticsNodes().isEmpty(), "no auto: an empty frequency of CAPsMAN is its own choice")
+        assertEquals(true, caps.ran.none { it.first.endsWith("allowed-channels") }, "CAPsMAN has no radio to ask")
+        onNodeWithText("2462 (channel 11)").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasSetTextAction() and hasAnyAncestor(hasTestTag("field-frequency")) and hasText("2462")).fetchSemanticsNodes().isNotEmpty() }
     }
 }

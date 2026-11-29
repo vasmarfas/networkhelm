@@ -33,18 +33,18 @@ import networkhelm.app.shared.generated.resources.wifi_no_room
 import networkhelm.app.shared.generated.resources.wifi_pick
 import networkhelm.app.shared.generated.resources.wifi_refused
 
-private class ChannelFields(val band: String, val width: String, val extension: String? = null)
+private class ChannelFields(val band: String, val width: String?, val extension: String?)
 
-private val wifiChannel = mapOf("channel.frequency" to ChannelFields("channel.band", "channel.width"))
+// the width of wireless, of its channels and of wifi, and the control channel of CAPsMAN v1 with its extension channel
+private val widths = listOf("channel-width", "width", "control-channel-width")
 
-private val channelForms = mapOf(
-    "interface/wireless" to mapOf("frequency" to ChannelFields("band", "channel-width")),
-    "interface/wireless/channels" to mapOf("frequency" to ChannelFields("band", "width", "extension-channel")),
-    "interface/wifi" to wifiChannel,
-    "interface/wifi/configuration" to wifiChannel,
-    "interface/wifi/channel" to mapOf("frequency" to ChannelFields("band", "width")),
-    "caps-man/channel" to mapOf("frequency" to ChannelFields("band", "width", "extension-channel")),
-)
+// a frequency beside a band in the same form, bare or under channel. as in the configurations of both CAPsMANs and the interfaces
+// of wifi: the windows of CAPsMAN v1 over 8291 come from the descriptions of the router under native paths, so the fields tell
+private fun fieldsOf(field: String, names: Set<String>): ChannelFields? {
+    val prefix = field.removeSuffix("frequency").takeIf { field.endsWith("frequency") && (it.isEmpty() || it == "channel.") } ?: return null
+    val band = (prefix + "band").takeIf { it in names } ?: return null
+    return ChannelFields(band, widths.map { prefix + it }.firstOrNull { it in names }, (prefix + "extension-channel").takeIf { it in names })
+}
 
 private const val WIRELESS = "interface/wireless"
 
@@ -53,8 +53,8 @@ private val asking = listOf("band", "channel-width", "country", "installation", 
 
 // the channels of the band and the width the form holds, beside the field of a frequency; the wireless package tells which
 // of them its radio and country allow
-internal fun channelPicker(session: DeviceSession, path: MenuPath, field: String, form: FormState, element: String?): (@Composable () -> Unit)? {
-    val fields = channelForms[path.toString()]?.get(field) ?: return null
+internal fun channelPicker(session: DeviceSession, path: MenuPath, field: String, names: Set<String>, form: FormState, element: String?): (@Composable () -> Unit)? {
+    val fields = fieldsOf(field, names) ?: return null
     return { ChannelPicker(session, path.toString() == WIRELESS, field, fields, form, element) }
 }
 
@@ -64,7 +64,7 @@ private fun ChannelPicker(session: DeviceSession, wireless: Boolean, field: Stri
     var allowed by remember { mutableStateOf<Set<Int>?>(null) }
     var single by remember { mutableStateOf<Set<Int>?>(null) }
     val band = wifiBand(form.value(fields.band))
-    val width = channelWidth(form.value(fields.width), fields.extension?.let(form::value)) ?: ChannelWidth(20, 0)
+    val width = channelWidth(fields.width?.let(form::value), fields.extension?.let(form::value)) ?: ChannelWidth(20, 0)
     val channels = band?.let(WifiChannels::of) ?: (WifiChannels.of(WifiBand.Ghz2) + WifiChannels.of(WifiBand.Ghz5))
     val asked = asking.mapNotNull { name -> form.value(name)?.takeIf { it.isNotEmpty() }?.let { name to it } }.toMap()
     suspend fun allowedWith(arguments: Map<String, String>) = try {
@@ -99,7 +99,7 @@ private fun ChannelPicker(session: DeviceSession, wireless: Boolean, field: Stri
             WifiChannels.bonded(channel, width.mhz, place)?.all { piece -> single?.contains(piece.mhz) != false } == true
         } ?: return null
         val suffix = (0 until parts).joinToString("") { if (it == other) "C" else "e" }
-        return if (fields.extension != null) suffix else form.value(fields.width).orEmpty().substringBefore("mhz-") + "mhz-" + suffix
+        return if (fields.extension != null) suffix else fields.width?.let(form::value).orEmpty().substringBefore("mhz-") + "mhz-" + suffix
     }
     fun barred(value: String) = byMhz[value]?.let { channel -> taken(channel) == null || allowed?.contains(channel.mhz) == false } == true
     UnstyledDropdownMenu(

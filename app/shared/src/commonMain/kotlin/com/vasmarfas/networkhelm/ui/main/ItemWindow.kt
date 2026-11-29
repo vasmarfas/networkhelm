@@ -355,7 +355,8 @@ fun ItemForm(
     LaunchedEffect(title) { onTitle(title) }
 
     val order = if (fresh && kind != NodeKind.Settings) (spec.prefill.keys + spec.order).toList() else printed
-    val current = schema
+    val limits = rememberWifiLimits(session, spec.path, form.router["name"], form.router["master-interface"])
+    val current = schema?.let { described -> remember(described, limits) { described.sealed(limits) } }
     if (current == null || ordered && order == null) {
         Text(problem?.let { deviceMessage(it) } ?: stringResource(Res.string.window_loading), Modifier.padding(12.dp).testTag(if (problem != null) "problem" else "note"), color = if (problem != null) palette.danger else palette.muted)
         return
@@ -511,7 +512,7 @@ fun ItemForm(
                     fun besideOf(field: String, editable: Boolean = true): (@Composable () -> Unit)? {
                         val own = actions.filter { it.beside == field }
                         val opens = links.filter { it.beside == field }
-                        val channels = channelPicker(session, spec.path, field, form, form.router["name"] ?: id).takeIf { editable && !locked }
+                        val channels = channelPicker(session, spec.path, field, current.arguments.mapTo(HashSet()) { it.name }, form, form.router["name"] ?: id).takeIf { editable && !locked }
                         if (own.isEmpty() && opens.isEmpty()) return channels
                         return {
                             channels?.invoke()
