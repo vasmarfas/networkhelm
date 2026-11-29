@@ -64,9 +64,12 @@ private fun notation(node: Node, text: String): Resolved {
     if (text == UNDOCUMENTED && '6' in node.row.symbol) return Resolved(ValueType.Ip6, false)
     val shape = text.replace(remark, "")
     if (names.matches(shape)) {
-        val referenced = shape.split('|').map { it.trim() }.toSet().flatMap(node::named)
+        val words = shape.split('|').map { it.trim() }.toSet()
+        val referenced = words.flatMap(node::named)
         if (referenced.isNotEmpty()) {
-            val resolved = referenced.map(::resolve)
+            // a word no rule defines is a value of its own, as auto beside a number of MHz
+            val literal = Resolved(ValueType.Enumeration(), true).takeIf { words.any { node.named(it).isEmpty() } }
+            val resolved = referenced.map(::resolve) + listOfNotNull(literal)
             if (resolved.any { it.type is ValueType.Text }) host(resolved.map { it.type }, text)?.let { return Resolved(it, resolved.any { it.choices }) }
             return combine(resolved, text)
         }

@@ -209,4 +209,17 @@ class SyntaxTest {
         assertEquals(listOf(null, null, null, null), listOf("2m", "2ki", "k", "9223372036854775807k").map(type::number))
         assertEquals(null, ValueType.Integer(0, 65535).number("4k"))
     }
+
+    @Test
+    fun aWordBesideANumberIsAChoice() {
+        val number = ValueType.Integer(0, 4294967295, scaled = true)
+        val frequency = syntax(
+            "0|Frequency|FrequencyMhz | FrequencyName", "1|FrequencyMhz|Num", "2|Num|0..4294967295    (integer number)", "1|FrequencyName|", "2||", "2||auto",
+        )
+        assertEquals(number, frequency.type)
+        assertTrue(frequency.choices)
+        val bare = syntax("0|Frequency|Num | auto", "1|Num|0..4294967295    (integer number)")
+        assertEquals(number, bare.type)
+        assertTrue(bare.choices)
+    }
 }

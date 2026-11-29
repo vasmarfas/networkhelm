@@ -255,6 +255,21 @@ class TableDialogParityTest {
     }
 
     @Test
+    fun aValueTheRouterHoldsIsNotMarkedWhateverItsSyntaxTold() = runDesktopComposeUiTest(1200, 800) {
+        Locale.setDefault(Locale.ENGLISH)
+        val held = rules + Item("*5", mapOf("chain" to "forward", "action" to "accept", "src-address" to "auto", "comment" to "held"))
+        val storage = MemoryStorage()
+        val tab = RouterTab(FakeRouter(mapOf(path.toString() to held), schemas = mapOf(path.toString() to schema)), "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}) } }
+        tab.openItem("Firewall", path, "*5")
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("field-src-address")).fetchSemanticsNodes().isNotEmpty() }
+        waitForIdle()
+        assertTrue(onAllNodes(hasTestTag("mismatch-src-address")).fetchSemanticsNodes().isEmpty())
+        field("src-address").performTextReplacement("automatic")
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("mismatch-src-address")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
     fun enterInATextFieldIsOkAndEscapeClosesTheDialogWithoutAsking() = runDesktopComposeUiTest(1200, 800) {
         val router = router()
         newRule(router)
