@@ -49,14 +49,16 @@
 
 ## Скачать
 
+Программа есть и в [Google Play](https://play.google.com/store/apps/details?id=com.vasmarfas.networkhelm), [App Store](https://apps.apple.com/app/id6832219383) и [Microsoft Store](https://apps.microsoft.com/detail/9N9L8MS1M008). Проверка в магазинах идёт несколько дней, поэтому новая версия сначала появляется на странице релизов.
+
 Всё лежит на странице [релизов](https://github.com/vasmarfas/networkhelm/releases). Описание каждого релиза начинается с таблицы: в строках процессор, в столбцах система. Файлов много, вот что брать:
 
 - Windows: установщик (`windows-setup.exe`), переносной EXE (`windows-portable.exe`) или MSI.
 - macOS: DMG для Apple silicon (`macos-arm64`) или для Intel (`macos-x64`).
 - Linux: пакет DEB или RPM, либо AppImage.
 - Android: APK.
-- iOS: пока только проект Xcode в `app/iosApp`. Готового приложения в App Store нет.
-- Браузер: https://vasmarfas.github.io/networkhelm/ открывается без установки, роутеры на ней вымышленные. Страница нужна, чтобы посмотреть, как всё выглядит; свои роутеры в браузере открывают через шлюз, об этом ниже.
+- iOS: [App Store](https://apps.apple.com/app/id6832219383) или проект Xcode в `app/iosApp`.
+- Браузер: https://networkhelm.vasmarfas.com открывается без установки, роутеры на ней вымышленные. Страница нужна, чтобы посмотреть, как всё выглядит; свои роутеры в браузере открывают через шлюз, об этом ниже.
 
 Переносной EXE ставить не нужно. При первом запуске он один раз распаковывается в `%LOCALAPPDATA%\NetworkHelm\portable\<версия>` (около 200 МБ), дальше стартует оттуда, а настройки хранит в папке `NetworkHelm data` рядом с файлом. AppImage запускается через FUSE и ждёт `fusermount` из пакета `fuse3` или `fuse`; без FUSE его запускают с ключом `--appimage-extract-and-run`.
 

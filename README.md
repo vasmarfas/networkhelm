@@ -49,14 +49,16 @@ For MikroTik the program connects over the WinBox port 8291 (it is tried first w
 
 ## Download
 
+The app is also in [Google Play](https://play.google.com/store/apps/details?id=com.vasmarfas.networkhelm), the [App Store](https://apps.apple.com/app/id6832219383) and the [Microsoft Store](https://apps.microsoft.com/detail/9N9L8MS1M008). Store reviews take days, so a new version reaches the releases page first.
+
 Everything is on the [releases](https://github.com/vasmarfas/networkhelm/releases) page. The description of each release opens with a table, processors in the rows and systems in the columns. There are a lot of files, so here is what to take:
 
 - Windows: the installer (`windows-setup.exe`), the portable EXE (`windows-portable.exe`) or an MSI.
 - macOS: a DMG for Apple silicon (`macos-arm64`) or for Intel (`macos-x64`).
 - Linux: a DEB or RPM package, or an AppImage.
 - Android: the APK.
-- iOS: only an Xcode project in `app/iosApp` for now. There is no ready app in the App Store.
-- Browser: https://vasmarfas.github.io/networkhelm/ opens without any install and has made-up routers on it. It is there to show how the program looks; your own routers are opened in a browser through a gateway, see below.
+- iOS: the [App Store](https://apps.apple.com/app/id6832219383), or the Xcode project in `app/iosApp`.
+- Browser: https://networkhelm.vasmarfas.com opens without any install and has made-up routers on it. It is there to show how the program looks; your own routers are opened in a browser through a gateway, see below.
 
 The portable EXE needs no install. On its first start it unpacks itself once into `%LOCALAPPDATA%\NetworkHelm\portable\<version>` (about 200 MB), starts from there afterwards and keeps its settings in the `NetworkHelm data` folder beside the file. The AppImage mounts itself through FUSE and needs `fusermount` from the `fuse3` or `fuse` package; without FUSE, start it with `--appimage-extract-and-run`.
 
