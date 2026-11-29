@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the window and the splash of Android 12 and later take the colour of the workspace, so the start does not flash white -->
+    <style name="NetworkHelm" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/workspace</item>
+    </style>
+</resources>

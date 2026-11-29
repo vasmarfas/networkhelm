@@ -1,7 +1,9 @@
 package com.vasmarfas.networkhelm
 
 import android.Manifest
+import android.app.UiModeManager
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -16,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
@@ -49,6 +52,17 @@ class MainActivity : ComponentActivity() {
             val configuration = LocalConfiguration.current
             val night = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
             val dark = shell.settings.theme.isDark(shell.settings.current.dark, night)
+            // Android 12 and later draw the splash before the app runs, in the night mode they keep for it: the one of the system while
+            // the theme follows it, otherwise the one of the workspace the app draws
+            if (shell.settings.loaded && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val follows = shell.settings.current.dark == null && shell.settings.theme.followsSystem
+                val mode = when {
+                    follows -> UiModeManager.MODE_NIGHT_AUTO
+                    shell.settings.theme.palette(dark).workspace.luminance() < 0.5f -> UiModeManager.MODE_NIGHT_YES
+                    else -> UiModeManager.MODE_NIGHT_NO
+                }
+                LaunchedEffect(mode) { getSystemService(UiModeManager::class.java)?.setApplicationNightMode(mode) }
+            }
             val touch = LocalViewConfiguration.current
             // on a Quest the ray of a controller drifts up to 22 dp while the trigger is held, and a press lasts up to 420 ms
             val pointer = remember(touch, configuration.touchscreen) {
