@@ -241,6 +241,27 @@ begin
   end;
 end;
 
+// Restart Manager cannot close the launcher: it has no window and waits for the copy of itself that runs NetworkHelm. The
+// window of that copy is asked to close as by its cross, both processes end with it, and what still runs after 20 s, as a
+// quit held by safe mode, is left to the dialog of Setup
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+  Dir: String;
+begin
+  Result := '';
+  if Portable then
+    Exit;
+  Dir := AddBackslash(ExpandConstant('{app}'));
+  StringChangeEx(Dir, '''', '''''', True);
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$d = ''' + Dir + '''; ' +
+    '$p = @(Get-Process NetworkHelm -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) }); ' +
+    'foreach ($i in $p) { [void]$i.CloseMainWindow() }; ' +
+    'if ($p.Count -gt 0) { $p | Wait-Process -Timeout 20 -ErrorAction SilentlyContinue }"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if Portable and (CurStep = ssPostInstall) then
