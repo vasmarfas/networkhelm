@@ -681,7 +681,8 @@ internal fun written(field: PackNativeField, value: M2Value, named: Map<Long, St
         "multiintervalrange" -> value.value.toList().chunked(2).joinToString(", ") { pair -> pair.joinToString(field.separator ?: "-") { duration(it) } }
         "multinetwork" -> value.value.toList().chunked(2).joinToString(",") { network(field, it[0], it.getOrNull(1)?.let(M2Value::U32)) }
         "multiipaddr" -> value.value.joinToString(",") { dotted(it) }
-        else -> value.value.joinToString(",") { named?.get(it) ?: field.names[it] ?: it.toString() }
+        // a list of frequencies of CAPsMAN counts kilohertz, and the scale of its element gives megahertz, as the console writes them
+        else -> value.value.joinToString(",") { named?.get(it) ?: field.names[it] ?: scaled(it, field.scale?.takeIf { scale -> scale > 1 }) }
     }
     is M2Value.Address6s -> value.value.takeIf { field.kind == "multiip6addr" }?.joinToString(",") { formatIpv6(it) }
     is M2Value.Bools -> value.value.joinToString(",")

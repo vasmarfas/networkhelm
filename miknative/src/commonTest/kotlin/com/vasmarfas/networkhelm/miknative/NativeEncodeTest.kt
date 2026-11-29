@@ -50,6 +50,7 @@ class NativeEncodeTest {
             Triple(field("kbytes", "u"), "536870912", "536870912"),
             Triple(field("multistring", "S"), "a, b", "a,b"),
             Triple(field("multinumber", "U"), "1, 20", "1,20"),
+            Triple(field("multinumber", "U", scale = 1000), "2412, 2437.5", "2412,2437.5"),
             Triple(field("multiipaddr", "U"), "10.0.0.1,10.0.0.2", "10.0.0.1,10.0.0.2"),
             Triple(field("multiip6addr", "A"), "fe80::1,2001:db8::2", "fe80::1,2001:db8::2"),
         )

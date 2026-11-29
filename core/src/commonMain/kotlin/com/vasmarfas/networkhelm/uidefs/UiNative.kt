@@ -126,7 +126,7 @@ internal fun nativeField(field: UiField, name: String, windows: Map<List<Long>, 
         else -> kind
     }
     return PackNativeField(
-        name, key, shown, if (kind == "numflag") flagLetters(node) else valueNames(values), node.number("scale")?.toInt(), node.text("postfix"), refers, id.take(1), flag, pair,
+        name, key, shown, if (kind == "numflag") flagLetters(node) else valueNames(values), (described.number("scale") ?: node.number("scale"))?.toInt(), node.text("postfix"), refers, id.take(1), flag, pair,
         described.flag("range"), negation, separator = intervals?.text("sep"), writable = editable && shown in writing,
     )
 }

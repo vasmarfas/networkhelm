@@ -211,6 +211,15 @@ class SyntaxTest {
     }
 
     @Test
+    fun aDecimalNumberOfThirtyTwoBitsHasTheScaleOfItsFraction() {
+        assertEquals(1000, decimalScale(syntax("0|Frequency|Num", "1|Num|0..4294967.295    (decimal number)").type))
+        assertEquals(1000, decimalScale(ValueType.Many(ValueType.Decimal(0.0, 4294967.295))))
+        assertEquals(null, decimalScale(ValueType.Decimal(850.0, 75000.0)), "the frequency of wifi is megahertz as it is")
+        assertEquals(null, decimalScale(ValueType.Decimal(0.0, 100.0, "%")))
+        assertEquals(null, decimalScale(ValueType.Integer(0, 4294967295)))
+    }
+
+    @Test
     fun aWordBesideANumberIsAChoice() {
         val number = ValueType.Integer(0, 4294967295, scaled = true)
         val frequency = syntax(

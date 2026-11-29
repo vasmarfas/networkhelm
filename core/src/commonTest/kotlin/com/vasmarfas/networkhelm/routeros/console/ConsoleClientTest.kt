@@ -515,6 +515,16 @@ class ConsoleClientTest {
     }
 
     @Test
+    fun aDecimalNumberSerializedUnderItsScaleIsReadAsTheConsolePrintsIt() = runTest {
+        val client = client { command ->
+            if ("/caps-man/channel/print" in command) """[{".id":"*1","name":"a","frequency":[2437000,2462500],"width":20000}]""" else ""
+        }
+        assertEquals("2437000,2462500", client.call(listOf("/caps-man/channel/print")).rows.single()["frequency"], "the menu is not described yet")
+        client.scale(MenuPath.parse("caps-man/channel"), mapOf("frequency" to 1000, "width" to 1000))
+        assertEquals(mapOf(".id" to "*1", "name" to "a", "frequency" to "2437,2462.5", "width" to "20"), client.call(listOf("/caps-man/channel/print")).rows.single())
+    }
+
+    @Test
     fun eachRefusedBooleanOfOneCommandIsSentAgainAsYesOrNo() = runTest {
         val sent = mutableListOf<String>()
         val client = client { command ->

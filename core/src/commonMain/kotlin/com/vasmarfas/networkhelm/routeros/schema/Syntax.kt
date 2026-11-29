@@ -1,6 +1,7 @@
 package com.vasmarfas.networkhelm.routeros.schema
 
 import com.vasmarfas.networkhelm.model.ValueType
+import kotlin.math.abs
 
 class SyntaxRow(val nested: Int, val definition: Boolean, val symbol: String, val text: String)
 
@@ -51,6 +52,12 @@ private val variants = Regex("""^("[^"]*"|[\w.:/<>-]+)?(\s*\|\s*("[^"]*"|[\w.:/<
 private val variantList = Regex("""^[\w.:-]+(\s*\|\s*[\w.:-]+)+\[,\w+\*?\]$""")
 
 internal const val UNDOCUMENTED = "see documentation"
+
+// a decimal number of the console is an integer of 32 bits under a scale, as 0..4294967.295 is kilohertz written as megahertz
+fun decimalScale(type: ValueType): Int? {
+    val max = ((type as? ValueType.Many)?.element ?: type).let { it as? ValueType.Decimal }?.max ?: return null
+    return listOf(10, 100, 1_000, 10_000, 100_000, 1_000_000).firstOrNull { scale -> listOf(4294967295.0, 2147483647.0).any { abs(max * scale - it) < 0.5 } }
+}
 
 private fun resolve(node: Node): Resolved {
     val text = node.row.text.removePrefix("[!,]").removePrefix("[!]").removePrefix("[+][-]").removePrefix("[-]").trim()

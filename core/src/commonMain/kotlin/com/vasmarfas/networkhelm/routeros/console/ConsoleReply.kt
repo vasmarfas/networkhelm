@@ -119,6 +119,14 @@ private fun text(json: JsonElement): String? = when (json) {
     }
 }
 
+// each number of a list divided by the scale, the fraction without its trailing zeros: 2412500 under 1000 is 2412.5
+internal fun unscaled(value: String, scale: Int): String = value.split(',').joinToString(",") { part ->
+    val number = part.toLongOrNull() ?: return@joinToString part
+    val whole = if (number < 0) -number else number
+    val fraction = (whole % scale).toString().padStart(scale.toString().length - 1, '0').trimEnd('0')
+    (if (number < 0) "-" else "") + (whole / scale) + if (fraction.isEmpty()) "" else ".$fraction"
+}
+
 // :put writes the elements of an array one after another, each starting where a key comes again
 internal fun pairs(text: String): List<Map<String, String>> {
     val rows = ArrayList<Map<String, String>>()

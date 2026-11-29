@@ -626,6 +626,7 @@ class NativeObjectModelTest {
         assertEquals("false", write(PackNativeField("flag", 1, "bool"), M2Value.U8(0)))
         assertEquals("-2", write(PackNativeField("level", 1, "integer"), M2Value.U32(4_294_967_294)))
         assertEquals("1,2", write(PackNativeField("alerts", 1, "multinumber"), M2Value.U32s(longArrayOf(1, 2))))
+        assertEquals("2412,2437", write(PackNativeField("frequency", 1, "multinumber", scale = 1000), M2Value.U32s(longArrayOf(2_412_000, 2_437_000))))
         assertEquals("high,2", write(PackNativeField("alerts", 1, "multinumber", names = mapOf(1L to "high")), M2Value.U32s(longArrayOf(1, 2))))
         assertEquals("cpu,ram", written(PackNativeField("alerts", 1, "multinumber"), M2Value.U32s(longArrayOf(1, 2)), mapOf(1L to "cpu", 2L to "ram")))
         assertEquals("a,b", write(PackNativeField("labels", 1, "multistring"), M2Value.Texts(listOf("a", "b"))))

@@ -495,6 +495,7 @@ class UiPacksTest {
         "{name:'Local AS',type:'as',id:'u13'},{name:'LBT',type:'group',id:'b14',c:[{name:'Listen Time',type:'number',id:'u15'}]}," +
         "{name:'Ranges',type:'multinumberrange',id:'U16',c:[{type:'numberrange',max:599,min:100}]},{name:'Communities',type:'multinumberrange',id:'U17',c:[{type:'community'}]}," +
         "{name:'Pools',type:'multinetwork',id:'U18',min:1,c:[{type:'network',range:1}]},{name:'DNS',type:'multi',id:'Mf',c:[{type:'addr'}]}," +
+        "{name:'Frequency',type:'multinumber',id:'U6008',opt:1,width:100,c:[{type:'fixedpoint',inlinepostfix:1,postfix:'MHz',scale:1000,trimzeros:1}]}," +
         "{name:'Mon',type:'multinumberrange',id:'U1b',c:[{type:'tuple',sep:'-',c:[{type:'interval'},{type:'interval'}]}]}," +
         "{name:'Routes',type:'multi',id:'M93',optid:'b94',c:[{type:'tuple',sep:'dist.',separate:1,c:[{type:'union',c:[{type:'enm',id:'u16',values:{type:'dynamic',path:[167,1]}}," +
         "{type:'enm',id:'u17',values:{type:'static',map:{4294967295:'default'}}}]},{type:'opt',c:[{type:'number',id:'uf'}]}]}]}," +
@@ -511,6 +512,8 @@ class UiPacksTest {
         assertEquals(listOf("multicommunity", "U", 0x17), fields.getValue("communities").let { listOf(it.kind, it.letter, it.key) })
         assertEquals(listOf("multiintervalrange", "-", 0x1b), fields.getValue("mon").let { listOf(it.kind, it.separator, it.key) })
         assertEquals(listOf("multinetwork", true), fields.getValue("pools").let { listOf(it.kind, it.range) })
+        // the channel of CAPsMAN v1 keeps kilohertz, the element of the list says so
+        assertEquals(listOf("multinumber", 1000, null), fields.getValue("frequency").let { listOf(it.kind, it.scale, it.postfix) })
         val dns = fields.getValue("dns")
         assertEquals(listOf("multi", 0xf, "M", "addr", NATIVE_NO_KEY), listOf(dns.kind, dns.key, dns.letter, dns.parts.single().kind, dns.parts.single().key))
         assertEquals(PackNativeRef(listOf(20, 0), listOf(0x10006)), dns.parts.single().refers)

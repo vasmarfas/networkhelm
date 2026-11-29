@@ -67,6 +67,9 @@ class ConsoleClient internal constructor(
 
     private val yesNo = MutableStateFlow(setOf("disabled"))
 
+    // the decimal numbers of each menu by their scale, as the schema of the menu tells them
+    private val scales = MutableStateFlow(emptyMap<String, Map<String, Int>>())
+
     private val refused = MutableStateFlow(emptyMap<String, Set<String>>())
     private val tables = BigTables()
     private val link = MutableStateFlow(LinkState.Up)
@@ -424,7 +427,7 @@ class ConsoleClient internal constructor(
             val rows = parse(text)
             val menu = call.menu
             if (call.heavy && call.plain && menu != null && plainAddsNothing(text)) refused.update { it + (menu to it[menu].orEmpty() + PLAIN) }
-            ApiResult(asked(call, rows), emptyMap())
+            ApiResult(asked(call, unscaled(call.menu, rows)), emptyMap())
         }
         Reply.Records -> {
             val printed = records(text)
@@ -434,6 +437,16 @@ class ConsoleClient internal constructor(
         Reply.Pairs -> ApiResult(pairs(text), emptyMap())
         Reply.Count, Reply.Id, Reply.Text -> ApiResult(emptyList(), if (text.isBlank()) emptyMap() else mapOf("ret" to text.trim()))
         Reply.Nothing -> ApiResult(emptyList(), emptyMap())
+    }
+
+    // :serialize gives a decimal number as the integer under its scale: 2437000 for the 2437 MHz of a channel of CAPsMAN
+    fun scale(menu: MenuPath, fields: Map<String, Int>) {
+        if (fields.isNotEmpty()) scales.update { it + ("/" + menu.segments.joinToString("/") to fields) }
+    }
+
+    private fun unscaled(menu: String?, rows: List<Map<String, String>>): List<Map<String, String>> {
+        val fields = scales.value[menu] ?: return rows
+        return rows.map { row -> row.mapValues { (name, value) -> fields[name]?.let { scale -> unscaled(value, scale) } ?: value } }
     }
 
     private fun asked(call: ConsoleCall, rows: List<Map<String, String>>) =

@@ -94,7 +94,7 @@ private fun scalar(field: PackNativeField, text: String, resolved: Map<Long, Str
     "multistring" -> M2Value.Texts(listed(text))
     "multiip6addr" -> M2Value.Address6s(listed(text).map { ipv6Of(field, it) })
     "multiipaddr" -> M2Value.U32s(listed(text).map { dottedOf(field, it) }.toLongArray())
-    "multinumber" -> M2Value.U32s(listed(text).map { number(field, it, resolved) }.toLongArray())
+    "multinumber" -> M2Value.U32s(listed(text).map { if ((field.scale ?: 1) > 1) named(field, it, resolved) ?: scaled(field, it) else number(field, it, resolved) }.toLongArray())
     "addr" -> M2Value.Message(M2Message(addressOf(field, text, resolved).map { M2Field(it.first, it.second) }))
     else -> wire(field, numberOf(field, text, resolved))
 }

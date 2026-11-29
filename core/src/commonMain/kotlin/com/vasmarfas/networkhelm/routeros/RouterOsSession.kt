@@ -34,6 +34,7 @@ import com.vasmarfas.networkhelm.routeros.schema.InspectSchema
 import com.vasmarfas.networkhelm.routeros.schema.MemorySchemaCache
 import com.vasmarfas.networkhelm.routeros.schema.PrintSchema
 import com.vasmarfas.networkhelm.routeros.schema.SchemaCache
+import com.vasmarfas.networkhelm.routeros.schema.decimalScale
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.NativeSide
 import com.vasmarfas.networkhelm.session.SafeMode
@@ -139,7 +140,10 @@ class RouterOsSession(
     private val touched = MutableStateFlow(emptyMap<String, Int>())
 
     private val printing = PrintSchema(client)
-    private val schema: suspend (MenuPath) -> MenuSchema = inspect?.let { it::describe } ?: printing::describe
+    // a menu described tells the console which of its numbers :serialize gives under a scale
+    private val schema: suspend (MenuPath) -> MenuSchema = inspect?.let { inspect ->
+        { path -> inspect.describe(path).also { described -> (client as? ConsoleClient)?.scale(path, described.arguments.mapNotNull { argument -> decimalScale(argument.type)?.let { argument.name to it } }.toMap()) } }
+    } ?: printing::describe
     private val outlined: suspend (MenuPath) -> MenuSchema = inspect?.let { it::outline } ?: printing::outline
 
     override val safeMode: SafeMode? = client.safeMode?.let(::SafeModeErrors) ?: when {
@@ -672,7 +676,7 @@ class RouterOsSession(
     }
 
     private companion object {
-        const val UI_PACKS = 21
+        const val UI_PACKS = 22
         // the way the windows are checked: the verdicts kept before it changed are made again
         const val UI_VERDICTS = 2
 
