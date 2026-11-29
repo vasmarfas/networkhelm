@@ -41,6 +41,22 @@ class RingTest {
     }
 
     @Test
+    fun ratesAndCountersOfARegistrationTableAreRounded() {
+        assertEquals(listOf("6.0 Mbps", "433.3 Mbps", "21.7 Mbps", "1201.0 Mbps"), listOf("6000000", "433300000", "21700000", "1201000000").map { display("tx-rate", it) })
+        assertEquals("351.0 Mbps", display("rx-rate", "351000000"))
+        assertEquals("130Mbps-20MHz/2S/SGI", display("tx-rate", "130Mbps-20MHz/2S/SGI"))
+        assertEquals("6.0 MiB / 25.8 MiB", display("bytes", "6291456,27053261"))
+        assertEquals("12 345 / 7", display("packets", "12345,7"))
+    }
+
+    @Test
+    fun countersOfHotspotAndPppAreRounded() {
+        assertEquals("25.8 MiB", display("bytes-in", "27053261"))
+        assertEquals("6.0 GiB", display("limit-bytes-total", "6442450944"))
+        assertEquals("1 234 567", display("packets-out", "1234567"))
+    }
+
+    @Test
     fun countersOfPacketsAreGroupedByThousands() {
         assertEquals(
             listOf("0", "947", "1 025", "6 810", "11 306", "1 234 567"),

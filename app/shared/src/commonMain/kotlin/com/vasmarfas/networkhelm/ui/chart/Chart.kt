@@ -127,10 +127,11 @@ fun Legend(series: List<Series>, format: (Double) -> String) {
 }
 
 fun display(property: String, value: String): String = when {
-    property.endsWith("bits-per-second") -> halves(value) { it.toDoubleOrNull()?.let(::bitRate) }
-    property.endsWith("-byte") || property == "bytes" || property.endsWith("-bytes") || property.endsWith("-memory") || property.endsWith("-hdd-space") ->
-        halves(value) { it.toDoubleOrNull()?.let(::byteCount) }
-    property == "packets" || property.endsWith("-packet") || property.endsWith("-packets") || property.endsWith("-packets-per-second") ->
+    // a registration table of the wifi package gives tx-rate and rx-rate in bps, the wireless one as text with the unit, which stays as is
+    property.endsWith("bits-per-second") || property == "tx-rate" || property == "rx-rate" -> halves(value) { it.toDoubleOrNull()?.let(::bitRate) }
+    property.endsWith("-byte") || property == "bytes" || property.endsWith("-bytes") || property.startsWith("bytes-") || property.startsWith("limit-bytes-") ||
+        property.endsWith("-memory") || property.endsWith("-hdd-space") -> halves(value) { it.toDoubleOrNull()?.let(::byteCount) }
+    property == "packets" || property.endsWith("-packet") || property.endsWith("-packets") || property.startsWith("packets-") || property.endsWith("-packets-per-second") ->
         halves(value) { it.toLongOrNull()?.let(::thousands) }
     property == "cpu-frequency" -> value.toLongOrNull()?.let { "$it MHz" } ?: value
     property == "cpu-load" -> value.toLongOrNull()?.let { "$it %" } ?: value
@@ -148,7 +149,8 @@ fun isoDate(value: String): String {
     return if (month == 0) value else "${parts[3]}-${month.toString().padStart(2, '0')}-${parts[2]}${parts[4]}"
 }
 
-fun halves(value: String, format: (String) -> String?): String = value.split('/').map { format(it) ?: return value }.joinToString(" / ")
+// a registration table joins the tx and rx counters with a comma, a queue with a slash
+fun halves(value: String, format: (String) -> String?): String = value.split('/', ',').map { format(it) ?: return value }.joinToString(" / ")
 
 // a table writes the counters of packets in groups of three digits
 private fun thousands(value: Long): String = value.toString().reversed().chunked(3).joinToString(" ").reversed()
