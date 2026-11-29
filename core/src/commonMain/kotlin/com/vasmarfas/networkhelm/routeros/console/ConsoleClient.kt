@@ -165,13 +165,13 @@ class ConsoleClient internal constructor(
         var call = translate(words, portion)
         var answer = run(call, heavy)
         if (CRASHED in answer.text && !call.changes) answer = run(call, heavy)
-        if (!answer.ok) {
+        // the router names one refused flag at a time, and a copy of a wireless security profile sends four
+        while (!answer.ok) {
             val name = BOOLEAN.find(answer.text)?.groupValues?.get(1)
-            if (name != null && words.any { it == "=$name=true" || it == "=$name=false" }) {
-                yesNo.update { it + name }
-                call = translate(words, portion)
-                answer = run(call, heavy)
-            }
+            if (name == null || name in yesNo.value || words.none { it == "=$name=true" || it == "=$name=false" }) break
+            yesNo.update { it + name }
+            call = translate(words, portion)
+            answer = run(call, heavy)
         }
         while (!answer.ok) {
             val last = answer.text.substringAfterLast('\n')

@@ -515,6 +515,28 @@ class ConsoleClientTest {
     }
 
     @Test
+    fun eachRefusedBooleanOfOneCommandIsSentAgainAsYesOrNo() = runTest {
+        val sent = mutableListOf<String>()
+        val client = client { command ->
+            sent += command
+            when {
+                "first=\"false\"" in command -> "!invalid value of first, must be either yes or no"
+                "second=\"false\"" in command -> "!invalid value of second, must be either yes or no"
+                else -> "*1"
+            }
+        }
+        client.call(listOf("/interface/wireless/security-profiles/add", "=name=copy", "=first=false", "=second=false"))
+        assertEquals(
+            listOf(
+                ":put [/interface/wireless/security-profiles/add name=copy first=\"false\" second=\"false\"]",
+                ":put [/interface/wireless/security-profiles/add name=copy first=no second=\"false\"]",
+                ":put [/interface/wireless/security-profiles/add name=copy first=no second=no]",
+            ),
+            sent,
+        )
+    }
+
+    @Test
     fun aCommandThatTakesNoAsValueIsRunPlain() = runTest {
         val sent = mutableListOf<String>()
         val client = client { command ->
