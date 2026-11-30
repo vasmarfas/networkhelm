@@ -1,6 +1,6 @@
 ﻿; The Windows installer of NetworkHelm, built by Inno Setup 6.7 from the app image Compose makes. The task
-; :app:desktopApp:packageInnoSetup passes AppVersion, AppVersionName, AppImage and OutputDir and copies the result under a portable
-; name. The wizard follows the light or dark mode of Windows.
+; :app:desktopApp:packageInnoSetup passes AppVersion, AppVersionName, AppImage and OutputDir. The wizard follows the light or dark
+; mode of Windows.
 ;
 ; The same file also runs NetworkHelm without installing it: chosen on the first page, asked for by /PORTABLE, or named
 ; *portable*.exe. The first start of a version unpacks it once into a folder of its own in the local application data,
@@ -90,14 +90,14 @@ en.ModeTitle=How to start NetworkHelm
 en.ModeDescription=Install it, or run it from this file without installing.
 en.ModeText=Without installing, NetworkHelm unpacks itself once into a folder of its own in the local application data and starts from there at once afterwards. It is not added to the Start menu or to the installed programs; settings and saved routers stay in the folder "NetworkHelm data" beside this file.
 en.ModeInstall=Install on this computer
-en.ModePortable=Run without installing (portable)
+en.ModePortable=Run without installing
 en.Unpacking=Unpacking NetworkHelm
 en.UnpackingText=This happens once for this version; NetworkHelm starts as soon as it is unpacked.
 ru.ModeTitle=Как запустить NetworkHelm
 ru.ModeDescription=Установить или запустить из этого файла без установки.
 ru.ModeText=Без установки NetworkHelm один раз распаковывается в свою папку в локальных данных приложений и дальше запускается из неё сразу. В меню «Пуск» и в списке установленных программ он не появляется; настройки и сохранённые роутеры остаются в папке «NetworkHelm data» рядом с этим файлом.
 ru.ModeInstall=Установить на этот компьютер
-ru.ModePortable=Запустить без установки (портативно)
+ru.ModePortable=Запустить без установки
 ru.Unpacking=Распаковка NetworkHelm
 ru.UnpackingText=Это происходит один раз для этой версии; NetworkHelm запустится, как только распакуется.
 

@@ -119,7 +119,6 @@ kotlin {
     
     sourceSets {
         androidMain.dependencies {
-            implementation(project(":miknative"))
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.termlib)
             implementation(libs.androidx.activity.compose)
@@ -128,14 +127,12 @@ kotlin {
             implementation(libs.androidx.camera.compose)
             implementation(libs.zxing.core)
         }
-        iosMain.dependencies {
-            implementation(project(":miknative"))
-        }
         commonMain {
             kotlin.srcDir(aboutSource.flatMap { it.output })
         }
         commonMain.dependencies {
             api(project(":core"))
+            implementation(project(":miknative"))
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.ui)
@@ -155,7 +152,6 @@ kotlin {
         }
         jvmMain.dependencies {
             implementation(project(":server"))
-            implementation(project(":miknative"))
             implementation("com.risaboss:bossterm-compose:${libs.versions.bossterm.get()}") {
                 exclude(group = "io.modelcontextprotocol")
                 exclude(group = "io.github.jan-tennert.supabase")

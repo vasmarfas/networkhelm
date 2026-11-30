@@ -2,7 +2,6 @@ package com.vasmarfas.networkhelm.app
 
 import com.vasmarfas.networkhelm.discovery.mndpSightings
 import com.vasmarfas.networkhelm.discovery.requestMndpRefresh
-import com.vasmarfas.networkhelm.miknative.WinBoxAddressBook
 import com.vasmarfas.networkhelm.miknative.connectMacTelnetOnInterface
 import com.vasmarfas.networkhelm.miknative.connectNativeHost
 import com.vasmarfas.networkhelm.miknative.macTelnetInterfaces
@@ -14,9 +13,21 @@ import com.vasmarfas.networkhelm.ui.sync.bookmarkedFolder
 import com.vasmarfas.networkhelm.ui.sync.syncLock
 import eu.anifantakis.lib.ksafe.KSafe
 import java.io.File
+import java.io.IOException
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
+import java.time.Instant
+import kotlin.concurrent.thread
 
 fun desktopServices(): Services {
     val directory = applicationDirectory()
+    System.getenv("LOCALAPPDATA")?.let { File(it, "NetworkHelm\\portable") }?.takeIf { it.isDirectory }?.let { copies ->
+        thread(isDaemon = true, priority = Thread.MIN_PRIORITY) { removeUnpackedCopies(copies) }
+    }
     val storage = FileStorage(directory)
     val trust = FileTrustStore(File(directory, "known-routers"))
     val vault = File(directory, "secrets")
@@ -35,7 +46,6 @@ fun desktopServices(): Services {
         networkInterfaces = ::macTelnetInterfaces,
         connectMacTelnet = { mac, user, pass, iface, encoding, scope -> connectMacTelnetOnInterface(mac, user, pass, iface, encoding, scope, schemas) },
         connectTcp8291 = { host, port, user, pass, encoding, scope -> connectNativeHost(host, port, user, pass, encoding, scope, schemas) },
-        readWinBoxBook = WinBoxAddressBook::read,
         // only a Mac App Store build runs in the sandbox, and the store updates it itself
         releases = if (System.getenv("APP_SANDBOX_CONTAINER_ID") == null) ::fetchReleases else null,
         changelog = ::fetchChangelog,
@@ -46,8 +56,59 @@ fun desktopServices(): Services {
 
 private fun webApp(): File? = System.getProperty("compose.application.resources.dir")?.let { File(it, "web") }?.takeIf { File(it, "index.html").isFile }
 
+private const val PORTABLE_DATA = "NetworkHelm data"
+
+// the portable EXE of 1.4 unpacked every version into the local application data and left it there, the data of the user stayed beside the EXE
+internal fun removeUnpackedCopies(root: File) {
+    for (copy in root.listFiles().orEmpty().filter { File(it, ".unpacked").isFile }) {
+        try {
+            // the mark goes last, and a copy that runs now keeps it for a later start
+            for (part in copy.listFiles().orEmpty().filter { it.name != ".unpacked" }) Files.walkFileTree(part.toPath(), Removal)
+            Files.walkFileTree(copy.toPath(), Removal)
+        } catch (e: IOException) {
+            // a copy that runs now keeps its files until a later start
+        }
+    }
+    root.delete()
+}
+
+// a junction inside goes as a link, and what it points to stays
+private object Removal : SimpleFileVisitor<Path>() {
+    override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+        if (!attrs.isOther) return FileVisitResult.CONTINUE
+        Files.delete(dir)
+        return FileVisitResult.SKIP_SUBTREE
+    }
+
+    override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+        Files.delete(file)
+        return FileVisitResult.CONTINUE
+    }
+
+    override fun postVisitDirectory(dir: Path, failed: IOException?): FileVisitResult {
+        if (failed != null) throw failed
+        Files.delete(dir)
+        return FileVisitResult.CONTINUE
+    }
+}
+
+// the class archive of the app is used only by jars with the times it recorded, which an unpacked zip gives in whole seconds
+private fun restoreJarTimes(app: File) {
+    val list = File(app, "jar-times.txt").takeIf { it.isFile } ?: return
+    for (line in list.readLines()) {
+        val jar = File(app, line.substringBefore('\t')).toPath()
+        val time = FileTime.from(Instant.parse(line.substringAfter('\t')))
+        if (Files.isRegularFile(jar) && Files.getLastModifiedTime(jar) != time) Files.setLastModifiedTime(jar, time)
+    }
+}
+
 private fun applicationDirectory(): File {
     System.getenv("NETWORKHELM_HOME")?.takeIf { it.isNotBlank() }?.let { return File(it) }
+    // the portable archive carries this folder beside the launcher, and nothing then goes to the profile of the user
+    System.getProperty("jpackage.app-path")?.let { File(it).parentFile }?.takeIf { File(it, PORTABLE_DATA).isDirectory }?.let { launcher ->
+        restoreJarTimes(File(launcher, "app"))
+        return File(launcher, PORTABLE_DATA)
+    }
     val home = System.getProperty("user.home")
     val os = System.getProperty("os.name").lowercase()
     return when {

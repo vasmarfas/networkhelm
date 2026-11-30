@@ -10,7 +10,7 @@ I tested it mostly on virtual routers (the table below says which ones), so a re
 
 ## Which routers it works with
 
-| Router | What you can do | Checked on |
+| Router | What you can do | Tested on |
 | --- | --- | --- |
 | MikroTik RouterOS 7 | view and change | virtual routers (CHR): a recent one, 7.25 and 7.17.2 |
 | MikroTik RouterOS 6 | view and change | CHR 6.49.23 and 6.42.12 |
@@ -18,13 +18,13 @@ I tested it mostly on virtual routers (the table below says which ones), so a re
 | OPNsense | view and change | 24.7 and 26.7 in virtual machines |
 | pfSense | view and change | CE 2.7.2 in a virtual machine |
 | VyOS 1.4 and later | view and change | rolling 2026.10.23 in a virtual machine |
-| Teltonika RutOS | like OpenWrt, plus an LTE window | not checked |
+| Teltonika RutOS | like OpenWrt, plus an LTE window | not tested |
 | Keenetic, Netcraze (one KeeneticOS) | view and change, the menu of the web interface in the words of the router and by its components: connections to the provider, WireGuard, OpenVPN and IP tunnels, the IPv4 and IPv6 firewall, schedules, LEDs and buttons, firmware updates, SMS and USSD; all settings from its CLI, windows and command line over SSH, comparison of the running-config | Keenetic Launcher (KN-1221) with KeeneticOS 5.1.6 and 5.1.8 |
 | Linux over SSH | view and change: dashboard, interfaces and VLANs, addresses, routes kept in NetworkManager, netplan, systemd-networkd or ifupdown, the firewall (ufw, firewalld, nftables, iptables), storage and SMART, listening ports, packages, services, root through sudo; VPN servers and clients (WireGuard, AmneziaWG, OpenVPN, strongSwan and Libreswan IPsec, L2TP, ocserv and OpenConnect, PPTP, SSTP, Tailscale, ZeroTier) with a panel of the connections; proxies (Squid, tinyproxy, Dante, 3proxy, shadowsocks-libev, sing-box, Xray, the proxy of the system); Docker and Podman: containers, images, volumes, networks and Compose stacks in one window, installed from the overview; a node of Proxmox VE: guests, snapshots, backups and tasks | Debian 12, Ubuntu 24.04, Fedora 44, Rocky Linux 9, Alpine 3.24, Arch Linux, openSUSE Leap 16 in LXC containers; reading on the OpenWrt virtual machines |
 | SNMP | walk the agent to find what it has (a "MIB" group of windows with names from the standard MIBs), view it, change any writable value, create and remove rows of tables with RowStatus | reading on the Wi-Fi router, walking and writing on net-snmp in a virtual machine |
-| UPnP, TR-064 | view only | UPnP on the Wi-Fi router, TR-064 not checked |
+| UPnP, TR-064 | view only | UPnP on the Wi-Fi router, TR-064 not tested |
 
-"Not checked" means the driver passed its tests against answers I built from the vendor's description, and I never had the real device. If you have one, tell me how it went: [SUPPORT.md](SUPPORT.md).
+"Not tested" means I never had the real device, and the driver only runs against answers I built from the vendor's description. If you have one, tell me how it went: [SUPPORT.md](SUPPORT.md).
 
 For MikroTik the program connects over the WinBox port 8291 (it is tried first whenever the port answers), the API (encrypted or not), REST and SSH, and to a router that has no IP address yet over its MAC address. Which of these to turn on at the router itself is in the [guide](GUIDE.md).
 
@@ -53,20 +53,20 @@ The app is also in [Google Play](https://play.google.com/store/apps/details?id=c
 
 Everything is on the [releases](https://github.com/vasmarfas/networkhelm/releases) page. The description of each release opens with a table, processors in the rows and systems in the columns. There are a lot of files, so here is what to take:
 
-- Windows: the installer (`windows-setup.exe`), the portable EXE (`windows-portable.exe`) or an MSI.
+- Windows: the installer (`windows-setup.exe`), the portable archive (`windows-portable.zip`) or an MSI.
 - macOS: a DMG for Apple silicon (`macos-arm64`) or for Intel (`macos-x64`).
 - Linux: a DEB or RPM package, or an AppImage.
 - Android: the APK.
 - iOS: the [App Store](https://apps.apple.com/app/id6832219383), or the Xcode project in `app/iosApp`.
 - Browser: https://networkhelm.vasmarfas.com opens without any install and has made-up routers on it. It is there to show how the program looks; your own routers are opened in a browser through a gateway, see below.
 
-The portable EXE needs no install. On its first start it unpacks itself once into `%LOCALAPPDATA%\NetworkHelm\portable\<version>` (about 200 MB), starts from there afterwards and keeps its settings in the `NetworkHelm data` folder beside the file. The AppImage mounts itself through FUSE and needs `fusermount` from the `fuse3` or `fuse` package; without FUSE, start it with `--appimage-extract-and-run`.
+The portable archive needs no install. Unpack it anywhere, a USB stick included, and start `NetworkHelm.exe` in the `NetworkHelm` folder (about 390 MB unpacked). Settings, routers and passwords stay in the `NetworkHelm data` folder beside it, and the program writes nothing to the user profile or the registry: only Java keeps its temporary files in `%TEMP%`. Saved passwords are encrypted for the Windows account (DPAPI) and open only for the same user on the same computer. To update, unpack the new archive and move the `NetworkHelm data` folder into it. The AppImage mounts itself through FUSE and needs `fusermount` from the `fuse3` or `fuse` package; without FUSE, start it with `--appimage-extract-and-run`.
 
 Files marked `legacy` are built for 64-bit Windows 7 SP1 and 8 (on Java 17) and draw their windows on the processor, without the graphics card; a user has run them on 64-bit Windows 7. Files marked `arm64` are for Windows and Linux on ARM processors; I have not been able to run them on such hardware yet. If you try one, tell me how it went.
 
 ### What you need to run it
 
-Windows 10 or newer, 64-bit (on older Windows the installer and the portable EXE stop with a message about the version of Windows), macOS 12 or newer, Linux on x86_64 or arm64 with glibc 2.28 or newer (Debian 10, Ubuntu 20.04, RHEL 8), Android 8.0 or newer, iOS 15 or newer. Windows XP and Vista are not supported, and neither is 32-bit Windows: Skiko, the library that draws the windows, has no build for it.
+Windows 10 or newer, 64-bit (on older Windows the installer stops with a message about the version of Windows), macOS 12 or newer, Linux on x86_64 or arm64 with glibc 2.28 or newer (Debian 10, Ubuntu 20.04, RHEL 8), Android 8.0 or newer, iOS 15 or newer. Windows XP and Vista are not supported, and neither is 32-bit Windows: Skiko, the library that draws the windows, has no build for it.
 
 In a browser the app runs as WebAssembly where the browser has WebAssembly GC: Chrome and Edge 119, Firefox 120, Safari 18.2 (on an iPhone or iPad that is iOS 18.2). Older browsers get a JavaScript build instead. It is slower and needs a browser of about 2021 or newer (Chrome 85, Firefox 79, Safari 14.1).
 

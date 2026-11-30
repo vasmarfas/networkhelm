@@ -7,6 +7,7 @@ import org.gradle.api.artifacts.type.ArtifactTypeDefinition
 import org.gradle.api.attributes.Attribute
 import org.gradle.api.file.FileSystemLocation
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 import java.util.jar.Attributes
 import java.util.jar.JarFile
@@ -153,7 +154,29 @@ tasks.register<Exec>("packageInnoSetup") {
     if (arm) args("/DArm64=1")
     args(file("installer/NetworkHelm.iss"))
     doFirst { check(compiler != null) { "Inno Setup 6 is not installed: set INNO_SETUP to its ISCC.exe" } }
-    doLast { output.resolve("NetworkHelm-$version$suffix-setup.exe").copyTo(output.resolve("NetworkHelm-$version$suffix-portable.exe"), overwrite = true) }
+}
+
+// the app keeps its data in the folder beside its launcher, so the unpacked archive leaves nothing in the profile of the user
+tasks.register<Zip>("packagePortableZip") {
+    group = "compose desktop"
+    description = "Packs the Windows app image and an empty folder for its data into the portable archive"
+    dependsOn(appCds)
+    val jars = layout.buildDirectory.dir("compose/binaries/main/app/NetworkHelm/app").get().asFile
+    val data = temporaryDir.resolve("data")
+    val times = temporaryDir.resolve("times")
+    archiveFileName.set("NetworkHelm-${rootProject.extra["appVersionName"]}$flavor-portable.zip")
+    destinationDirectory.set(layout.buildDirectory.dir("compose/binaries/main/portable"))
+    from(layout.buildDirectory.dir("compose/binaries/main/app"))
+    from(data) { into("NetworkHelm") }
+    // the class archive checks the time of every jar to a fraction of a millisecond, which a zip keeps as local time in whole seconds:
+    // the app puts these times back, and every start after the first one uses the archive
+    from(times) { into("NetworkHelm/app") }
+    doFirst {
+        data.resolve("NetworkHelm data").mkdirs()
+        times.mkdirs()
+        val listed = jars.listFiles { file -> file.extension == "jar" }.orEmpty().sortedBy { it.name }
+        times.resolve("jar-times.txt").writeText(listed.joinToString("") { "${it.name}\t${Files.getLastModifiedTime(it.toPath())}\n" })
+    }
 }
 
 val webAppResources = tasks.register<Sync>("webAppResources") {

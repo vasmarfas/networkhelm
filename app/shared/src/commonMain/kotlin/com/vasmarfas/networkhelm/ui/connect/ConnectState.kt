@@ -674,6 +674,11 @@ class ConnectState(
 
     suspend fun openFiles(files: List<LocalFile>, onOpened: (DeviceSession, String, RouterOsLogin?) -> Unit) {
         for (file in files) {
+            // an address book of WinBox dropped on the window or opened as a configuration is imported
+            if (file.name.endsWith(".cdb", ignoreCase = true) || file.name.endsWith(".wbx", ignoreCase = true)) {
+                import(listOf(file))
+                continue
+            }
             val bytes = contents(file) ?: continue
             val session = withContext(Dispatchers.Default) { openConfig(file.name, bytes) }
             if (session == null) problem = Problem.NotConfig(file.name) else onOpened(session, file.name, null)
@@ -694,7 +699,7 @@ class ConnectState(
             for (file in files) {
                 val bytes = contents(file) ?: continue
                 val book = try {
-                    services.readWinBoxBook?.invoke(bytes)
+                    services.readWinBoxBook(bytes)
                 } catch (e: WinBoxBookException) {
                     problem = Problem.WinBoxFile
                     continue

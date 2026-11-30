@@ -8,7 +8,6 @@ import android.os.Build
 import com.vasmarfas.networkhelm.discovery.MndpSighting
 import com.vasmarfas.networkhelm.discovery.mndpSightings
 import com.vasmarfas.networkhelm.discovery.requestMndpRefresh
-import com.vasmarfas.networkhelm.miknative.WinBoxAddressBook
 import com.vasmarfas.networkhelm.miknative.connectNativeHost
 import com.vasmarfas.networkhelm.miknative.nativeSide
 import com.vasmarfas.networkhelm.routeros.schema.FileSchemaCache
@@ -32,7 +31,6 @@ fun androidServices(context: Context): Services {
         connectOpenWrt = ::connectOpenWrtWithForms,
         connect = { login, trust, scope -> connectWithSsh(login, trust, scope, schemas, login.nativeSide(scope)) },
         connectTcp8291 = { host, port, user, pass, encoding, scope -> connectNativeHost(host, port, user, pass, encoding, scope, schemas) },
-        readWinBoxBook = WinBoxAddressBook::read,
         releases = ::fetchReleases,
         changelog = ::fetchChangelog,
         localNetwork = { localNetworkAllowed(context) },

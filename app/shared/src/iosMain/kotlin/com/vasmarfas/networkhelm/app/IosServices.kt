@@ -2,7 +2,6 @@ package com.vasmarfas.networkhelm.app
 
 import com.vasmarfas.networkhelm.discovery.mndpSightings
 import com.vasmarfas.networkhelm.discovery.requestMndpRefresh
-import com.vasmarfas.networkhelm.miknative.WinBoxAddressBook
 import com.vasmarfas.networkhelm.miknative.connectMacTelnetFrom
 import com.vasmarfas.networkhelm.miknative.connectNativeHost
 import com.vasmarfas.networkhelm.miknative.nativeSide
@@ -37,7 +36,6 @@ fun iosServices(): Services {
         syncFolder = ::bookmarkedFolder,
         connect = { login, trust, scope -> connectWithSsh(login, trust, scope, native = login.nativeSide(scope)) },
         connectTcp8291 = ::connectNativeHost,
-        readWinBoxBook = WinBoxAddressBook::read,
     )
 }
 

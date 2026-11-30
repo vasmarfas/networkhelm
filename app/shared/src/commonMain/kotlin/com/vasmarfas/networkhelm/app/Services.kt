@@ -3,6 +3,7 @@ package com.vasmarfas.networkhelm.app
 import com.vasmarfas.networkhelm.discovery.Found
 import com.vasmarfas.networkhelm.discovery.MndpSighting
 import com.vasmarfas.networkhelm.discovery.scan as sweep
+import com.vasmarfas.networkhelm.miknative.WinBoxAddressBook
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.openwrt.OpenWrtLogin
@@ -59,7 +60,7 @@ class Services(
     // iOS does not tell apps the MAC of the device, and the router sends its answers of MAC-Telnet to the MAC the client names
     val typedMac: Boolean = false,
     val connectTcp8291: (suspend (host: String, port: Int, user: String, pass: String, encoding: ApiEncoding, scope: CoroutineScope) -> DeviceSession)? = null,
-    val readWinBoxBook: ((ByteArray) -> List<WinBoxSession>?)? = null,
+    val readWinBoxBook: (ByteArray) -> List<WinBoxSession>? = WinBoxAddressBook::read,
     val releases: (suspend () -> String?)? = null,
     val changelog: (suspend (version: String) -> String?)? = null,
     val standalone: Boolean = false,

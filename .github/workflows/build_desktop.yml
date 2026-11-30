@@ -45,19 +45,19 @@ jobs:
           - name: x64
             os: windows-latest
             build: build
-            tasks: ':app:desktopApp:packageInnoSetup :app:desktopApp:packageMsi'
+            tasks: ':app:desktopApp:packageInnoSetup :app:desktopApp:packagePortableZip :app:desktopApp:packageMsi'
           - name: legacy
             os: windows-latest
             build: build/legacy
             flavor: -legacy
             jbr: '17'
-            tasks: '-PlegacyJava=true :app:desktopApp:packageInnoSetup'
+            tasks: '-PlegacyJava=true :app:desktopApp:packageInnoSetup :app:desktopApp:packagePortableZip'
             experimental: true
           - name: arm64
             os: windows-11-arm
             build: build
             flavor: -arm64
-            tasks: ':app:desktopApp:packageInnoSetup'
+            tasks: ':app:desktopApp:packageInnoSetup :app:desktopApp:packagePortableZip'
             experimental: true
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -119,7 +119,7 @@ jobs:
           mkdir -p out
           binaries=app/desktopApp/$BUILD/compose/binaries/main
           cp "$binaries/inno/NetworkHelm-$VERSION$FLAVOR-setup.exe" "out/NetworkHelm-$VERSION-windows$FLAVOR-setup.exe"
-          cp "$binaries/inno/NetworkHelm-$VERSION$FLAVOR-portable.exe" "out/NetworkHelm-$VERSION-windows$FLAVOR-portable.exe"
+          cp "$binaries/portable/NetworkHelm-$VERSION$FLAVOR-portable.zip" "out/NetworkHelm-$VERSION-windows$FLAVOR-portable.zip"
           if [ -z "$FLAVOR" ]; then cp "$binaries"/msi/*.msi "out/NetworkHelm-$VERSION-windows.msi"; fi
 
       - name: Sign installers

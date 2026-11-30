@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
+import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 
@@ -26,6 +27,17 @@ kotlin {
     }
     iosArm64()
     iosSimulatorArm64()
+
+    // a page in a browser reaches no router over 8291, but reads the address book of WinBox. Only the test of the book runs there:
+    // the others log in by EC-SRP5 on numbers of 256 bits, which take minutes in Kotlin/JS, and karma drops a silent browser after 30 s
+    @OptIn(ExperimentalWasmDsl::class)
+    wasmJs {
+        browser { testTask { filter.includeTestsMatching("*WinBoxAddressBookTest*") } }
+    }
+
+    js {
+        browser { testTask { filter.includeTestsMatching("*WinBoxAddressBookTest*") } }
+    }
 
     android {
         namespace = "com.vasmarfas.networkhelm.miknative"

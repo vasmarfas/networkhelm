@@ -279,11 +279,18 @@ class ConnectScreenTest {
         assertEquals("rd-test-stored", runBlocking { secrets.get(passwordKey("192.0.2.25", "rd-test")) })
     }
 
-    private fun SkikoComposeUiTest.pickWinBox(saved: SavedRouters, secrets: MemorySecrets, sessions: List<WinBoxSession>, compact: Boolean = false) {
+    private fun SkikoComposeUiTest.pickWinBox(
+        saved: SavedRouters,
+        secrets: MemorySecrets,
+        sessions: List<WinBoxSession>,
+        compact: Boolean = false,
+        button: String = "import",
+        name: String = "Addresses.cdb",
+    ) {
         val book = byteArrayOf(0x0D, 0xF0.toByte(), 0x1D, 0xC0.toByte())
         val services = Services(MemoryStorage(), MemoryTrustStore(), null, secrets, readWinBoxBook = { bytes -> sessions.takeIf { bytes.contentEquals(book) } }) { _, _, _ -> router }
         val exchange = object : FileExchange {
-            override suspend fun pick() = listOf(LocalFile("Addresses.cdb") { book })
+            override suspend fun pick() = listOf(LocalFile(name) { book })
             override suspend fun save(name: String, bytes: ByteArray) = false
         }
         setContent {
@@ -291,8 +298,15 @@ class ConnectScreenTest {
                 NetworkHelmTheme(dark = true) { ConnectScreen(services, saved, rememberCoroutineScope(), TableLayouts(services.storage)) { _, _, _ -> } }
             }
         }
-        onNodeWithTag("import").apply { if (compact) performScrollTo() }.performClick()
+        onNodeWithTag(button).apply { if (compact) performScrollTo() }.performClick()
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("winbox-import")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun anAddressBookOfWinBoxOpenedAsAConfigurationIsImported() = runDesktopComposeUiTest(1100, 760) {
+        Locale.setDefault(Locale.ENGLISH)
+        pickWinBox(SavedRouters(MemoryStorage()), MemorySecrets(), winBoxSessions, button = "open-file", name = "addresses.WBX")
+        onNodeWithTag("winbox-ok").assertTextEquals("Import (3)")
     }
 
     private val winBoxSessions = listOf(
