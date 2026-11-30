@@ -5,11 +5,14 @@ import androidx.compose.foundation.layout.requiredHeightIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -56,12 +59,15 @@ private fun startApplication() = application {
         ShellTheme(shell, relocalize = false) {
             Frame(shell.settings.current.scale) {
                 val tab = shell.routers.getOrNull(shell.selected)
+                val frame = rememberFrameState(shell.services.storage)
+                val main = remember { mutableStateOf<ComposeWindow?>(null) }
                 DecoratedWindow(
                     onCloseRequest = { shell.quit { quit() } },
-                    state = rememberFrameState(shell.services.storage),
+                    state = frame,
                     title = tab?.let { "${it.session.device.identity} (${it.address}) — NetworkHelm" } ?: "NetworkHelm",
                     icon = appIcon(),
                 ) {
+                    SideEffect { main.value = window }
                     ClearTypeLayer()
                     WorkspaceBackground()
                     TitleBar(Modifier.requiredHeightIn(min = 32.dp).newFullscreenControls()) {
@@ -77,6 +83,12 @@ private fun startApplication() = application {
                 for (window in shell.detached) {
                     key(window) {
                         val name = "${window.spec.title} — ${window.tab.session.device.identity}"
+                        // what a detached window opens goes to the workspace of the main window, which would stay behind it
+                        fun shown() {
+                            shell.routers.indexOf(window.tab).takeIf { it >= 0 }?.let { shell.selected = it }
+                            frame.isMinimized = false
+                            main.value?.toFront()
+                        }
                         DecoratedWindow(
                             onCloseRequest = { shell.attach(window) },
                             state = rememberWindowState(size = window.size),
@@ -92,7 +104,19 @@ private fun startApplication() = application {
                                 MenuLook(shell) {
                                     ResizeEdges {
                                         HintHost {
-                                            PathWindow(window.tab.session, window.spec, shell.tables, window.tab::openItem, window.tab::open) {
+                                            PathWindow(
+                                                window.tab.session,
+                                                window.spec,
+                                                shell.tables,
+                                                { title, path, id, named, prefill, order, listed ->
+                                                    window.tab.openItem(title, path, id, named, prefill, order, listed)
+                                                    shown()
+                                                },
+                                                { entry ->
+                                                    window.tab.open(entry)
+                                                    shown()
+                                                },
+                                            ) {
                                                 shell.detached.remove(window)
                                             }
                                         }

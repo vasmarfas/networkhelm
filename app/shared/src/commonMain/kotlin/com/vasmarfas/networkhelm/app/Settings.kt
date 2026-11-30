@@ -50,6 +50,7 @@ data class Settings(
     val menuBelow: Boolean = false,
     val connectSplit: Float? = null,
     val resourceBar: Boolean = true,
+    val barAbove: Boolean = false,
     val barOrder: List<BarItem> = BarItem.entries,
     val barHidden: Set<BarItem> = emptySet(),
     val barInterface: String = "",
@@ -221,8 +222,8 @@ class AppSettings(private val storage: Storage, clock: HlcClock = HlcClock()) {
         // tables, the confirmations, the hidden passwords and the check for updates go to the other devices, and so does a setting of a
         // newer version
         val DEVICE_SETTINGS = setOf(
-            "scale", "probe", "tablesAsTabs", "rowSpacing", "columnLines", "listsBelow", "menuBelow", "connectSplit", "resourceBar", "barOrder",
-            "barHidden", "barInterface", "terminalLines",
+            "scale", "probe", "tablesAsTabs", "rowSpacing", "columnLines", "listsBelow", "menuBelow", "connectSplit", "resourceBar", "barAbove",
+            "barOrder", "barHidden", "barInterface", "terminalLines",
         )
 
         val json = Json {

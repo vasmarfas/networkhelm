@@ -24,6 +24,8 @@ import com.vasmarfas.networkhelm.routeros.api.ApiTrapException
 import com.vasmarfas.networkhelm.routeros.api.FakeRouterStream
 import com.vasmarfas.networkhelm.routeros.api.RouterOsClient
 import com.vasmarfas.networkhelm.routeros.api.RouterOsLink
+import com.vasmarfas.networkhelm.routeros.console.LINE_LIMIT
+import com.vasmarfas.networkhelm.routeros.console.consoleCall
 import com.vasmarfas.networkhelm.session.SafeMode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -309,6 +311,16 @@ class RouterOsSessionTest {
         val link = Link()
         RouterOsSession(link, device, capabilities).remove(MenuPath.parse("ip/firewall/address-list"), (1..450).map { "*$it" })
         assertEquals(listOf(200, 200, 50), link.sent.filter { it.first().endsWith("/remove") }.map { it[1].split(',').size })
+    }
+
+    @Test
+    fun filesWithLongPathsAreRemovedInLinesThatFitTheConsole() = runTest {
+        val link = Link()
+        val ids = (1..94).map { "**sendMessage?chat_id=-1001953578248&message_thread_id=$it&text=" + "%D0%9F".repeat(25) }
+        RouterOsSession(link, device, capabilities).remove(MenuPath.parse("file"), ids)
+        val lines = link.sent.filter { it.first().endsWith("/remove") }
+        assertEquals(ids, lines.flatMap { it[1].removePrefix("=.id=").split(',') })
+        assertTrue(lines.all { consoleCall(it, emptySet()).line.length <= LINE_LIMIT })
     }
 
     @Test

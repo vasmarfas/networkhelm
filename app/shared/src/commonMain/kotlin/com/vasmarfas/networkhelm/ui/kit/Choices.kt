@@ -6,6 +6,8 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -62,6 +64,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
@@ -378,6 +382,7 @@ fun TabStrip(
     val chosenBox = under ?: palette.raised
     val otherBox = if (titleText != null) palette.surface else palette.line
     var shift by remember { mutableStateOf(false) }
+    val select by rememberUpdatedState(onSelect)
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     // maxValue is Int.MAX_VALUE until the strip is measured
@@ -428,6 +433,13 @@ fun TabStrip(
                             spans[index * 2 + 1] = it.size.width
                         }
                         .bringIntoViewRequester(places[index])
+                        // a mouse picks a tab on the press, as the tabs of WinBox do, a finger on the release, so that it can scroll the strip
+                        .pointerInput(index, onAdd != null) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                if (down.type == PointerType.Mouse && currentEvent.buttons.isPrimaryPressed && !(shift && onAdd != null)) select(index)
+                            }
+                        }
                         .then(if (classic && !active) Modifier.padding(top = 2.dp) else Modifier)
                         .then(if (boxed) Modifier.padding(top = 4.dp).clip(tabShape).background(if (active) chosenBox else otherBox) else Modifier)
                         .selectable(selected = active, interactionSource = null, indication = LocalIndication.current, role = Role.Tab, onClick = {

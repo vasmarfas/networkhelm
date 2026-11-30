@@ -30,6 +30,7 @@ import com.vasmarfas.networkhelm.routeros.api.call
 import com.vasmarfas.networkhelm.routeros.api.gone
 import com.vasmarfas.networkhelm.routeros.console.ConsoleClient
 import com.vasmarfas.networkhelm.routeros.console.Dialect
+import com.vasmarfas.networkhelm.routeros.console.LINE_LIMIT
 import com.vasmarfas.networkhelm.routeros.schema.InspectSchema
 import com.vasmarfas.networkhelm.routeros.schema.MemorySchemaCache
 import com.vasmarfas.networkhelm.routeros.schema.PrintSchema
@@ -302,9 +303,25 @@ class RouterOsSession(
         changing {
             nativeSpec(path)?.let { return@changing nativeWindows.delete(it, ids) }
             inspect?.forgetNames()
-            for (part in ids.chunked(REMOVED_AT_ONCE)) client.call(path.apiCommand("remove"), "=.id=" + part.joinToString(","))
+            for (part in removals(ids)) client.call(path.apiCommand("remove"), "=.id=" + part.joinToString(","))
         }
         touch(path)
+    }
+
+    private fun removals(ids: List<String>): List<List<String>> = buildList {
+        var part = ArrayList<String>()
+        var length = 0
+        for (id in ids) {
+            val cost = id.encodeToByteArray().size * 3 + 1
+            if (part.size == REMOVED_AT_ONCE || part.isNotEmpty() && length + cost > REMOVED_LENGTH) {
+                add(part)
+                part = ArrayList()
+                length = 0
+            }
+            part += id
+            length += cost
+        }
+        if (part.isNotEmpty()) add(part)
     }
 
     override suspend fun move(path: MenuPath, ids: List<String>, before: String?) {
@@ -688,6 +705,8 @@ class RouterOsSession(
 
         // the line of the console of RouterOS 6 ends at 2 500 characters
         const val REMOVED_AT_ONCE = 200
+        // an id of a file printed by its folder is as long as its path, and a byte of it in quotes takes up to three characters of the line
+        const val REMOVED_LENGTH = LINE_LIMIT - 1_000
 
         const val END = "*FFFFFFFF"
         val LOG = MenuPath.parse("log")

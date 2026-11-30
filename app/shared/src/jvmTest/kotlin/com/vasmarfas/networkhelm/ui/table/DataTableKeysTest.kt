@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.ui.table
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SkikoComposeUiTest
@@ -118,6 +119,40 @@ class DataTableKeysTest {
         onNodeWithText("Limit ▼").performClick()
         expect(listOf("1500", "100k", "9M", "10M"))
         assertTrue(onAllNodes(hasText("Limit ▲")).fetchSemanticsNodes().isNotEmpty(), "never back to unsorted")
+    }
+
+    @Test
+    fun aMovableHeaderSortsOnAClickWithAShakyMouseAndMovesOnADrag() = runDesktopComposeUiTest(600, 300) {
+        val state = TableState<String>()
+        val moved = mutableListOf<Pair<String, Int>>()
+        setContent {
+            NetworkHelmTheme {
+                DataTable(
+                    listOf("10M", "100k", "9M", "1500"),
+                    listOf(TableColumn<String>("limit", "Limit", 200.dp) { it }, TableColumn<String>("other", "Other", 200.dp) { it }),
+                    key = { it },
+                    state = state,
+                    onMoveColumn = { key, at -> moved += key to at },
+                )
+            }
+        }
+        onNodeWithText("Limit").performMouseInput {
+            moveTo(center)
+            press()
+            moveBy(Offset(3f, 1f))
+            release()
+        }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Limit ▲")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(moved.isEmpty(), "a shaky click moved the column: $moved")
+        onNodeWithText("Limit ▲").performMouseInput {
+            moveTo(center)
+            press()
+            moveBy(Offset(150f, 0f))
+            release()
+        }
+        waitUntil(timeoutMillis = 5_000) { moved.isNotEmpty() }
+        assertEquals(listOf("limit" to 1), moved)
+        assertTrue(onAllNodes(hasText("Limit ▲")).fetchSemanticsNodes().isNotEmpty(), "the drag sorted as well")
     }
 
     @Test

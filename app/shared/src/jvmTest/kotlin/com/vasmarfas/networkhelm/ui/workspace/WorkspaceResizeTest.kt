@@ -1,14 +1,21 @@
 package com.vasmarfas.networkhelm.ui.workspace
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SkikoComposeUiTest
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -77,5 +84,34 @@ class WorkspaceResizeTest {
         drag(Offset(200f, 115f), Offset(60f, 40f))
         assertTrue(window.position.x > 100.dp && window.position.y > 100.dp, "the window stayed at ${window.position}")
         assertEquals(DpSize(300.dp, 200.dp), window.size)
+    }
+
+    @Test
+    fun aTabInTheTitleIsPickedOnThePressAndAShakingMouseDoesNotMoveTheWindow() = runDesktopComposeUiTest(900, 600) {
+        val workspace = WorkspaceState()
+        val window = workspace.open("rd-test-window", DpOffset(100.dp, 100.dp), DpSize(400.dp, 200.dp))
+        var picked = 0
+        setContent {
+            NetworkHelmTheme {
+                Workspace(workspace, inTitle = { _, colour ->
+                    var selected by remember { mutableIntStateOf(0) }
+                    TabStrip(listOf("rd-first", "rd-second"), selected, { selected = it; picked = it }, titleText = colour)
+                }) { }
+            }
+        }
+        waitForIdle()
+        onNodeWithText("rd-second").performMouseInput {
+            moveTo(center)
+            press()
+        }
+        waitForIdle()
+        assertEquals(1, picked)
+        onNodeWithText("rd-second").performMouseInput {
+            moveBy(Offset(3f, 1f))
+            release()
+        }
+        waitForIdle()
+        assertEquals(1, picked)
+        assertEquals(DpOffset(100.dp, 100.dp), window.position)
     }
 }

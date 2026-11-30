@@ -86,6 +86,7 @@ import networkhelm.app.shared.generated.resources.list_comments_above
 import networkhelm.app.shared.generated.resources.list_comments_column
 import networkhelm.app.shared.generated.resources.list_comments_hidden
 import networkhelm.app.shared.generated.resources.settings_accent
+import networkhelm.app.shared.generated.resources.settings_bar_above
 import networkhelm.app.shared.generated.resources.settings_bar_clock
 import networkhelm.app.shared.generated.resources.settings_bar_cpu
 import networkhelm.app.shared.generated.resources.settings_bar_disk
@@ -295,6 +296,7 @@ fun SettingsDialog(
                         }
                     }
                     Column(Modifier.padding(start = 24.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Toggle(current.barAbove, stringResource(Res.string.settings_bar_above), null, "bar-above") { on -> act { settings.change { it.copy(barAbove = on) } } }
                         current.barOrder.forEachIndexed { index, item ->
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Box(Modifier.weight(1f)) {

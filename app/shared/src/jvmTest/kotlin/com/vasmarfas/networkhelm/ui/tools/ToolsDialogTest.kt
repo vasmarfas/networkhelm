@@ -61,6 +61,15 @@ class ToolsDialogTest {
     private fun ComposeUiTest.shown(tag: String, text: String) = onAllNodes(hasTestTag(tag) and hasText(text)).fetchSemanticsNodes().isNotEmpty()
 
     @Test
+    fun aBrowserListsEveryToolAndMarksThoseOfTheApp() {
+        assertEquals(NetTool.entries, listed(null, null, tcp = false))
+        val ofTheApp = listOf(NetTool.Ping, NetTool.Traceroute, NetTool.Ports, NetTool.LanScan, NetTool.Dns, NetTool.Whois, NetTool.IpInfo, NetTool.Speed, NetTool.Wake)
+        assertEquals(ofTheApp, NetTool.entries.filterNot { runs(it, null, null, tcp = false) })
+        assertTrue(NetTool.Traceroute !in listed(null, null, tcp = true))
+        assertTrue(NetTool.Ports in listed(null, null, tcp = true))
+    }
+
+    @Test
     fun theConnectScreenOpensTheToolsAndTheCalculatorAnswersAsTheNetworkIsTyped() = runDesktopComposeUiTest(1000, 800) {
         Locale.setDefault(Locale.ENGLISH)
         val shell = Shell(Services(MemoryStorage(), MemoryTrustStore(), neighbors = null), TestScope())

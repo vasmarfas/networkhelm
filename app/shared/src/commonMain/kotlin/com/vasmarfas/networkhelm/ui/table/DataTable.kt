@@ -6,7 +6,6 @@ import androidx.compose.foundation.draganddrop.dragAndDropSource
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.gestures.scrollBy
@@ -679,15 +678,34 @@ private fun <T> Header(column: TableColumn<T>, width: Dp, state: TableState<*>, 
                 }
                 .pointerInput(column.key, onDrop != null) {
                     if (onDrop == null) return@pointerInput
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            drop?.invoke(with(density) { dragged.toDp() })
+                    // a mouse starts a drag after a pixel, and the drag cancels the click that sorts: the column moves after the slop of a finger
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var travel = 0f
+                        while (true) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                            if (change == null || !change.pressed) return@awaitEachGesture
+                            travel += change.positionChange().x
+                            if (abs(travel) > viewConfiguration.touchSlop) {
+                                change.consume()
+                                break
+                            }
+                        }
+                        dragged = travel
+                        // the pointer leaves a narrow header at once, and the drag goes on to the release
+                        try {
+                            while (true) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    drop?.invoke(with(density) { dragged.toDp() })
+                                    break
+                                }
+                                dragged += change.positionChange().x
+                                change.consume()
+                            }
+                        } finally {
                             dragged = 0f
-                        },
-                        onDragCancel = { dragged = 0f },
-                    ) { change, amount ->
-                        change.consume()
-                        dragged += amount
+                        }
                     }
                 }
                 .clickable { state.toggle(column.key, shift) }

@@ -264,6 +264,7 @@ import networkhelm.app.shared.generated.resources.error_native_lines_endless
 import networkhelm.app.shared.generated.resources.error_native_list_endless
 import networkhelm.app.shared.generated.resources.error_native_message_size
 import networkhelm.app.shared.generated.resources.error_native_no_answer
+import networkhelm.app.shared.generated.resources.error_native_console_radius
 import networkhelm.app.shared.generated.resources.error_native_no_console
 import networkhelm.app.shared.generated.resources.error_native_no_exec
 import networkhelm.app.shared.generated.resources.error_native_no_field
@@ -297,6 +298,7 @@ import networkhelm.app.shared.generated.resources.error_netplan_no_route
 import networkhelm.app.shared.generated.resources.error_netplan_no_route_via
 import networkhelm.app.shared.generated.resources.error_no_chain
 import networkhelm.app.shared.generated.resources.error_no_interface_to
+import networkhelm.app.shared.generated.resources.error_no_local_user
 import networkhelm.app.shared.generated.resources.error_no_log_follow
 import networkhelm.app.shared.generated.resources.error_no_package_manager
 import networkhelm.app.shared.generated.resources.error_no_rule
@@ -975,6 +977,7 @@ internal val errorTemplates: List<Pair<String, StringResource>> = listOf(
     "the router sent a key that gives no shared secret" to Res.string.error_ecsrp5_key,
     "the router does not speak EC-SRP5" to Res.string.error_ecsrp5_unsupported,
     "wrong user name or password" to Res.string.error_wrong_login,
+    "the router has no local user %1\$s. If it is a RADIUS account, tick RADIUS account for the connection" to Res.string.error_no_local_user,
     "the router closed the connection during login" to Res.string.error_login_dropped,
     "a frame of the router is longer than %1\$s bytes" to Res.string.error_native_frame_size,
     "a message of %1\$s bytes does not fit one frame" to Res.string.error_native_message_size,
@@ -1033,6 +1036,7 @@ internal val errorTemplates: List<Pair<String, StringResource>> = listOf(
     "the native channel has no processes" to Res.string.error_native_no_processes,
     "the native channel has no tunnels" to Res.string.error_native_no_tunnels,
     "the router refused to open a console" to Res.string.error_native_no_console,
+    "the console did not open%1\$s. Over TCP 8291 the console logs in once more, and a RADIUS server that allows the account one session refuses that login. Allow the account two sessions or connect over the API or SSH" to Res.string.error_native_console_radius,
     "%1\$s cannot be taken off" to Res.string.error_field_unset,
     "%1\$s does not take %2\$s: out of range" to Res.string.error_field_out_of_range,
     "%1\$s does not take \"%2\$s\"" to Res.string.error_field_value,

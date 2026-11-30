@@ -154,6 +154,7 @@ import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
 import networkhelm.app.shared.generated.resources.apply_held
 import networkhelm.app.shared.generated.resources.compare_file
+import networkhelm.app.shared.generated.resources.compare_hint
 import networkhelm.app.shared.generated.resources.compare_platforms
 import networkhelm.app.shared.generated.resources.compare_title
 import networkhelm.app.shared.generated.resources.compare_window
@@ -167,6 +168,7 @@ import networkhelm.app.shared.generated.resources.main_close_all
 import networkhelm.app.shared.generated.resources.main_close_all_windows
 import networkhelm.app.shared.generated.resources.main_disconnect
 import networkhelm.app.shared.generated.resources.main_journal
+import networkhelm.app.shared.generated.resources.main_journal_hint
 import networkhelm.app.shared.generated.resources.main_more
 import networkhelm.app.shared.generated.resources.main_offline
 import networkhelm.app.shared.generated.resources.main_redo
@@ -182,6 +184,7 @@ import networkhelm.app.shared.generated.resources.main_view_routeros_hint
 import networkhelm.app.shared.generated.resources.main_view_winbox
 import networkhelm.app.shared.generated.resources.main_view_winbox_hint
 import networkhelm.app.shared.generated.resources.main_windows
+import networkhelm.app.shared.generated.resources.main_windows_hint
 import networkhelm.app.shared.generated.resources.menu_locked_device_mode
 import networkhelm.app.shared.generated.resources.menu_locked_policy
 import networkhelm.app.shared.generated.resources.prepare_title
@@ -312,6 +315,9 @@ fun MainScreen(
     ) {
         Column(Modifier.fillMaxSize().background(palette.workspace)) {
             Toolbar(tab, problem, { problem = it }, onAbout, onSettings, onTools, onSearch, others, release, ::compare, { naming = it to TextFieldState(if (it == Naming.Rename) tab.workspaceName else "") }) { if (safe) leaving = true else onDisconnect() }
+            val bar = LocalSettings.current.resourceBar
+            val barAbove = LocalSettings.current.barAbove
+            if (bar && barAbove) ResourceBar(tab)
             safeMode?.let { held -> Stranded(held) { problem = it } }
             DockerGroupNotice(tab)
             if (LocalCompact.current) {
@@ -343,7 +349,7 @@ fun MainScreen(
                     color = palette.on(palette.danger),
                 )
             }
-            if (LocalSettings.current.resourceBar && WindowInsets.ime.getBottom(LocalDensity.current) == 0) ResourceBar(tab)
+            if (bar && !barAbove && WindowInsets.ime.getBottom(LocalDensity.current) == 0) ResourceBar(tab)
         }
         if (leaving) {
             Confirm(
@@ -543,7 +549,9 @@ private fun Toolbar(
             anchor = {
                 val count = tab.workspace.windows.size
                 val named = tab.workspaceName.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
-                ToolbarButton(if (compact) "$count" else "${stringResource(Res.string.main_windows)} $count$named", Lucide.AppWindow, { windows = true }, Modifier.testTag("windows"))
+                Hint(stringResource(Res.string.main_windows_hint)) {
+                    ToolbarButton(if (compact) "$count" else "${stringResource(Res.string.main_windows)} $count$named", Lucide.AppWindow, { windows = true }, Modifier.testTag("windows"))
+                }
             },
         )
         // the button keeps its place when the last window goes: a second tap there would otherwise land on Undo, which the router takes at once
@@ -586,8 +594,10 @@ private fun Toolbar(
         val compare = stringResource(Res.string.compare_title)
         val file = stringResource(Res.string.compare_file)
         if (!compact) {
-            ToolbarButton(journal, Lucide.History, { tab.openJournal(journal) })
-            if (tab.session.capabilities.export) ActionsMenu(compare, Lucide.GitCompare, others + null, { true }, { it?.title ?: file }, Modifier.testTag("compare"), onRun = onCompare)
+            Hint(stringResource(Res.string.main_journal_hint)) { ToolbarButton(journal, Lucide.History, { tab.openJournal(journal) }) }
+            if (tab.session.capabilities.export) {
+                Hint(stringResource(Res.string.compare_hint)) { ActionsMenu(compare, Lucide.GitCompare, others + null, { true }, { it?.title ?: file }, Modifier.testTag("compare"), onRun = onCompare) }
+            }
         }
         if (!tab.session.capabilities.encrypted) {
             val prepare = stringResource(Res.string.prepare_title)

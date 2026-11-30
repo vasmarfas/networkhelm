@@ -52,12 +52,15 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
+import networkhelm.app.shared.generated.resources.tools_app_only
+import networkhelm.app.shared.generated.resources.tools_app_only_hint
 import networkhelm.app.shared.generated.resources.tools_close
 import networkhelm.app.shared.generated.resources.tools_dns
 import networkhelm.app.shared.generated.resources.tools_hex
 import networkhelm.app.shared.generated.resources.tools_ip_info
 import networkhelm.app.shared.generated.resources.tools_lan_scan
 import networkhelm.app.shared.generated.resources.tools_mac
+import networkhelm.app.shared.generated.resources.tools_password
 import networkhelm.app.shared.generated.resources.tools_ping
 import networkhelm.app.shared.generated.resources.tools_ports
 import networkhelm.app.shared.generated.resources.tools_ports_ref
@@ -96,6 +99,7 @@ enum class NetTool(val title: StringResource) {
     WifiCountries(Res.string.tools_wifi_countries),
     Mac(Res.string.tools_mac),
     Hex(Res.string.tools_hex),
+    Password(Res.string.tools_password),
 }
 
 suspend fun bundledVendors(): MacRegistry = withContext(Dispatchers.Default) {
@@ -103,26 +107,31 @@ suspend fun bundledVendors(): MacRegistry = withContext(Dispatchers.Default) {
 }
 
 // traceroute and Wake-on-LAN need the system of this device, the socket tools need TCP and UDP, which a browser has not,
-// the tools that ask a service of the internet need HTTPS with the certificate check of the system. The router is the one of
-// the window the tools were opened from, if its rules of WiFi can be read
+// the tools that ask a service of the internet need HTTPS with the certificate check of the system
+internal fun runs(tool: NetTool, ops: HostOps?, http: PublicHttp?, tcp: Boolean): Boolean = when (tool) {
+    NetTool.Ping, NetTool.LanScan -> ops != null || tcp
+    NetTool.Traceroute -> ops != null
+    NetTool.Wake -> ops?.broadcasts == true
+    NetTool.Ports, NetTool.Dns -> tcp
+    NetTool.Whois -> http != null || tcp
+    NetTool.IpInfo, NetTool.Speed -> http != null
+    NetTool.Subnet, NetTool.Split, NetTool.TransferTime, NetTool.PortsRef, NetTool.Wifi, NetTool.WifiCountries, NetTool.Mac, NetTool.Hex, NetTool.Password -> true
+}
+
+// a browser lists every tool and marks those of the app, an app leaves out what its system cannot do
+internal fun listed(ops: HostOps?, http: PublicHttp?, tcp: Boolean): List<NetTool> = NetTool.entries.filter { !tcp || runs(it, ops, http, tcp) }
+
+// the router is the one of the window the tools were opened from, if its rules of WiFi can be read
 @Composable
 fun ToolsDialog(vendors: suspend () -> MacRegistry = ::bundledVendors, router: DeviceSession? = null, onClose: () -> Unit) {
     val palette = Theme.palette
     val shape = RoundedCornerShape(Theme.metrics.radius)
     val ops = remember { hostOps() }
     val http = remember { publicHttp("NetworkHelm/$appVersion") }
-    val tools = NetTool.entries.filter {
-        when (it) {
-            NetTool.Ping, NetTool.LanScan -> ops != null || tcpListening
-            NetTool.Traceroute -> ops != null
-            NetTool.Wake -> ops?.broadcasts == true
-            NetTool.Ports, NetTool.Dns -> tcpListening
-            NetTool.Whois -> http != null || tcpListening
-            NetTool.IpInfo, NetTool.Speed -> http != null
-            NetTool.Subnet, NetTool.Split, NetTool.TransferTime, NetTool.PortsRef, NetTool.Wifi, NetTool.WifiCountries, NetTool.Mac, NetTool.Hex -> true
-        }
-    }
-    var chosen by remember { mutableStateOf(tools.first()) }
+    val tools = listed(ops, http, tcpListening)
+    val usable = { tool: NetTool -> runs(tool, ops, http, tcpListening) }
+    val appOnly = stringResource(Res.string.tools_app_only)
+    var chosen by remember { mutableStateOf(tools.first(usable)) }
     val compact = LocalCompact.current
     BoxWithConstraints(Modifier.fillMaxSize().scrim(palette.workspace.copy(alpha = 0.6f), onClose), contentAlignment = Alignment.Center) {
         Column(
@@ -134,23 +143,24 @@ fun ToolsDialog(vendors: suspend () -> MacRegistry = ::bundledVendors, router: D
                 IconButton(Lucide.X, stringResource(Res.string.tools_close), onClose, Modifier.testTag("tools-cross"))
             }
             if (compact) {
-                Select(chosen, tools, { stringResource(it.title) }, { chosen = it }, Modifier.fillMaxWidth().testTag("tool-choice"))
-                Pane(chosen, ops, http, vendors, router, Modifier.weight(1f))
+                Select(chosen, tools, { stringResource(it.title) + if (usable(it)) "" else " ($appOnly)" }, { chosen = it }, Modifier.fillMaxWidth().testTag("tool-choice"))
+                Pane(chosen, usable(chosen), ops, http, vendors, router, Modifier.weight(1f))
             } else {
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Column(Modifier.width(180.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         for (tool in tools) {
                             DisableSelection {
-                                Text(
-                                    stringResource(tool.title),
+                                Column(
                                     Modifier.fillMaxWidth().clip(shape).background(if (tool == chosen) palette.selection else palette.surface)
                                         .clickable { chosen = tool }.hand().padding(horizontal = 10.dp, vertical = 6.dp).testTag("tool-${tool.name}"),
-                                    maxLines = 1,
-                                )
+                                ) {
+                                    Text(stringResource(tool.title), maxLines = 1)
+                                    if (!usable(tool)) Text(appOnly, color = palette.muted, style = Theme.type.small, maxLines = 1)
+                                }
                             }
                         }
                     }
-                    Pane(chosen, ops, http, vendors, router, Modifier.weight(1f))
+                    Pane(chosen, usable(chosen), ops, http, vendors, router, Modifier.weight(1f))
                 }
             }
             Row(Modifier.align(Alignment.End)) { Button(stringResource(Res.string.tools_close), onClose, Modifier.testTag("tools-close"), primary = true) }
@@ -159,10 +169,12 @@ fun ToolsDialog(vendors: suspend () -> MacRegistry = ::bundledVendors, router: D
 }
 
 @Composable
-private fun Pane(tool: NetTool, ops: HostOps?, http: PublicHttp?, vendors: suspend () -> MacRegistry, router: DeviceSession?, modifier: Modifier) {
+private fun Pane(tool: NetTool, usable: Boolean, ops: HostOps?, http: PublicHttp?, vendors: suspend () -> MacRegistry, router: DeviceSession?, modifier: Modifier) {
     ScrollArea(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         key(tool) {
-            when (tool) {
+            if (!usable) {
+                Text(stringResource(Res.string.tools_app_only_hint), Modifier.testTag("tool-app-only"), color = Theme.palette.muted)
+            } else when (tool) {
                 NetTool.Ping -> PingPane(ops)
                 NetTool.Traceroute -> ops?.let { TraceroutePane(it) }
                 NetTool.Ports -> PortsPane()
@@ -180,6 +192,7 @@ private fun Pane(tool: NetTool, ops: HostOps?, http: PublicHttp?, vendors: suspe
                 NetTool.WifiCountries -> WifiCountriesPane(router)
                 NetTool.Mac -> MacPane(vendors)
                 NetTool.Hex -> HexPane()
+                NetTool.Password -> PasswordPane()
             }
         }
     }

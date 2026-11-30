@@ -15,6 +15,7 @@
     <string name="connect_community">Community</string>
     <string name="connect_remember">Remember the password</string>
     <string name="connect_remember_community">Remember the community</string>
+    <string name="connect_radius">RADIUS account</string>
     <string name="connect_protocol">Protocol</string>
     <string name="connect_platform">Platform</string>
     <string name="connect_platform_found">recognized</string>
@@ -105,6 +106,7 @@
     <string name="main_redo">Redo</string>
     <string name="main_safe_mode">Safe Mode</string>
     <string name="main_journal">Journal</string>
+    <string name="main_journal_hint">Changes made from the program in this session, as commands of the console</string>
     <string name="main_more">More</string>
     <string name="safe_keep">Keep changes</string>
     <string name="safe_rollback">Roll back changes</string>
@@ -211,6 +213,7 @@
     <string name="about_summary">Source-available under the PolyForm Noncommercial License 1.0.0. Not affiliated with MikroTik or the OpenWrt project; MikroTik, RouterOS, WinBox and OpenWrt are trademarks of their owners.</string>
     <string name="main_disconnect">Disconnect</string>
     <string name="main_windows">Windows</string>
+    <string name="main_windows_hint">The open windows of the router and its workspaces</string>
     <string name="main_close_all">Close all</string>
     <string name="main_close_all_windows">Close all windows</string>
     <string name="workspace_main">Main workspace</string>
@@ -230,6 +233,7 @@
     <string name="update_router_update">Update</string>
     <string name="update_router_changes">Show the list of changes</string>
     <string name="compare_title">Compare</string>
+    <string name="compare_hint">Compare the configuration of the router with another open router or an export file</string>
     <string name="compare_file">A file…</string>
     <string name="compare_window">Compare %1$s → %2$s</string>
     <string name="compare_reading">Reading both configurations…</string>
@@ -305,6 +309,8 @@
     <string name="files_upload">Upload</string>
     <string name="files_upload_folder">Upload a folder</string>
     <string name="files_up">Up a folder</string>
+    <string name="files_home">Home folder</string>
+    <string name="files_tmp">Temporary files, /tmp</string>
     <string name="files_download_folder">Download to a folder</string>
     <string name="files_download">Download</string>
     <string name="files_export">Export</string>
@@ -411,6 +417,8 @@
     <string name="settings_title">Settings</string>
     <string name="tools_title">Network tools</string>
     <string name="tools_close">Close</string>
+    <string name="tools_app_only">only in the app</string>
+    <string name="tools_app_only_hint">This tool needs what a page in a browser does not have: TCP and UDP sockets, commands of the system or requests to services of the internet. It works in the app for Windows, macOS, Linux, Android and iOS.</string>
     <string name="tools_ping">Ping</string>
     <string name="tools_traceroute">Traceroute</string>
     <string name="tools_ports">Port scanner</string>
@@ -428,6 +436,31 @@
     <string name="tools_wifi">WiFi channels</string>
     <string name="tools_wifi_countries">WiFi by country</string>
     <string name="tools_hex">IP ↔ HEX</string>
+    <string name="tools_password">Password generator</string>
+    <string name="tools_password_length">Length</string>
+    <string name="tools_password_lower">Lowercase a-z</string>
+    <string name="tools_password_upper">Uppercase A-Z</string>
+    <string name="tools_password_digits">Digits 0-9</string>
+    <string name="tools_password_symbols">Symbols %1$s</string>
+    <string name="tools_password_left_out">Without %1$s and the space, which the RouterOS console and scripts read in their own way</string>
+    <string name="tools_password_value">Password</string>
+    <string name="tools_password_strength">Strength</string>
+    <plurals name="tools_password_bits">
+        <item quantity="one">%1$d bit</item>
+        <item quantity="other">%1$d bits</item>
+    </plurals>
+    <string name="tools_password_again">Another</string>
+    <string name="tools_password_copy">Copy</string>
+    <string name="stage_connecting">opening the connection</string>
+    <string name="stage_login">logging in</string>
+    <string name="stage_console">opening the console</string>
+    <string name="stage_device">reading the device</string>
+    <string name="stage_took">%1$s %2$d ms</string>
+    <string name="stage_menu">Reading the menu</string>
+    <string name="stage_checking">Menu sections %1$d of %2$d</string>
+    <string name="stage_descriptions">Window descriptions %1$d of %2$d KB</string>
+    <string name="stage_building">Windows from descriptions %1$d of %2$d</string>
+    <string name="stage_warming">Warming windows %1$d of %2$d</string>
     <string name="tools_start">Start</string>
     <string name="tools_stop">Stop</string>
     <string name="tools_host">Host</string>
@@ -525,7 +558,8 @@
     <string name="settings_tables_as_tabs_hint">IP › DNS then shows Static, Cache, Adlist and Forwarders as tabs beside the settings instead of a window of their own; so do SNMP, NTP, UPnP, NAT-PMP, RoMON and Accounting of RouterOS 6. Windows opened before the change stay as they are.</string>
     <string name="settings_menu_below">Open the groups of the left menu downward</string>
     <string name="settings_menu_below_hint">A group of the menu lists its windows under its name, as the web interface of Keenetic does, instead of a panel beside the menu. A narrow window always does so.</string>
-    <string name="settings_resource_bar">Bar of the resources of the router at the foot of the window</string>
+    <string name="settings_resource_bar">Bar of the resources of the router</string>
+    <string name="settings_bar_above">At the top of the window</string>
     <string name="settings_bar_router">Router: name, address and version</string>
     <string name="settings_bar_cpu">Processor load</string>
     <string name="settings_bar_memory">Memory</string>
@@ -543,6 +577,8 @@
     <string name="settings_probe_hint">The client opens a TCP connection to each port, reads the greeting of SSH and asks the web server for its first page, without logging in. A router that guards against password guessing may still count that as an attempt and block the address.</string>
     <string name="settings_check_updates">Check for new versions of NetworkHelm</string>
     <string name="settings_check_updates_hint">At start the client asks GitHub (api.github.com) for the latest release of the project and shows a button when it is newer than this one. The request carries the version of the program and your IP address, as any request to the network does. With the setting off there is no request.</string>
+    <string name="settings_software_rendering">Draw without the graphics card</string>
+    <string name="settings_software_rendering_hint">The processor draws the windows in memory. With ten windows open the program took 170 MB less memory and none on the graphics card, and a third more processor time. Applies after a restart of the program.</string>
     <string name="query_risky">%1$s changes data or settings of the router and cannot be undone. Start it?</string>
     <string name="settings_close">Close</string>
     <string name="settings_not_theme">%1$s is not a theme: %2$s</string>
@@ -1496,6 +1532,7 @@
     <string name="error_ecsrp5_key">the router sent a key that gives no shared secret</string>
     <string name="error_ecsrp5_unsupported">the router does not speak EC-SRP5</string>
     <string name="error_wrong_login">wrong user name or password</string>
+    <string name="error_no_local_user">the router has no local user %1$s. If it is a RADIUS account, tick RADIUS account for the connection</string>
     <string name="error_login_dropped">the router closed the connection during login</string>
     <string name="error_native_frame_size">a frame of the router is longer than %1$s bytes</string>
     <string name="error_native_message_size">a message of %1$s bytes does not fit one frame</string>
@@ -1554,6 +1591,7 @@
     <string name="error_native_no_processes">the native channel has no processes</string>
     <string name="error_native_no_tunnels">the native channel has no tunnels</string>
     <string name="error_native_no_console">the router refused to open a console</string>
+    <string name="error_native_console_radius">the console did not open%1$s. Over TCP 8291 the console logs in once more, and a RADIUS server that allows the account one session refuses that login. Allow the account two sessions or connect over the API or SSH</string>
     <string name="error_field_unset">%1$s cannot be taken off</string>
     <string name="error_field_out_of_range">%1$s does not take %2$s: out of range</string>
     <string name="error_field_value">%1$s does not take "%2$s"</string>

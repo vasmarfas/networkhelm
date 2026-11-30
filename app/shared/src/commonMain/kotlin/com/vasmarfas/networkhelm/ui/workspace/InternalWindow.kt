@@ -5,8 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,12 +34,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
@@ -118,11 +123,22 @@ internal fun InternalWindow(
                             detectTapGestures(onDoubleTap = { window.maximized = !window.maximized })
                         }
                         .pointerInput(window) {
-                            detectDragGestures { change, drag ->
-                                if (window.maximized) return@detectDragGestures
+                            fun move(change: PointerInputChange, drag: Offset) {
+                                if (window.maximized) return
                                 change.consume()
                                 val moved = window.position + with(density) { DpOffset(drag.x.toDp(), drag.y.toDp()) }
                                 window.position = DpOffset(moved.x.coerceAtLeast(0.dp), moved.y.coerceAtLeast(0.dp))
+                            }
+                            // only a press nothing in the title took moves the window: a mouse starts a drag after a pixel, and the drag would cancel the click of a tab
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                var over = Offset.Zero
+                                val start = awaitTouchSlopOrCancellation(down.id) { change, slop ->
+                                    change.consume()
+                                    over = slop
+                                } ?: return@awaitEachGesture
+                                move(start, over)
+                                drag(start.id) { move(it, it.positionChange()) }
                             }
                         }
                         .padding(start = if (material) 12.dp else 10.dp),
