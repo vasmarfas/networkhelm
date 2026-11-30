@@ -1,5 +1,7 @@
 package com.vasmarfas.networkhelm.ssh
 
+import com.vasmarfas.networkhelm.session.Stage
+import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.transport.TrustKind
 import com.vasmarfas.networkhelm.transport.TrustPolicy
 import com.vasmarfas.networkhelm.transport.rejected
@@ -15,6 +17,7 @@ expect suspend fun connectSsh(
 ): SshSession
 
 suspend fun connectSshTrusted(host: String, port: Int, user: String, auth: SshAuth, policy: TrustPolicy): SshSession {
+    stage(Stage.LoggingIn)
     val known = policy.known(host, port, TrustKind.Ssh)
     return try {
         connectSsh(host, port, user, auth, acceptHostKey = { it.fingerprint == known })

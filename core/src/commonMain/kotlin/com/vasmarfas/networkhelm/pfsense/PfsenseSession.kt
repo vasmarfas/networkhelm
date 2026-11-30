@@ -19,7 +19,9 @@ import com.vasmarfas.networkhelm.model.matches
 import com.vasmarfas.networkhelm.model.syslogLine
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.SafeMode
+import com.vasmarfas.networkhelm.session.Stage
 import com.vasmarfas.networkhelm.session.polled
+import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.TrustPolicy
 import com.vasmarfas.networkhelm.transport.openTlsTrusted
@@ -323,6 +325,7 @@ private fun uptime(text: String): String = Regex("""(\d+) (Day|Hour|Minute|Secon
 class PfsenseLogin(val host: String, val user: String, val secret: String, val port: Int = 443)
 
 suspend fun connectPfsense(login: PfsenseLogin, trust: TrustPolicy): PfsenseSession {
+    stage(Stage.LoggingIn)
     val api = HttpsPfsense(login.host, login.user, login.secret) { openTlsTrusted(login.host, login.port, trust) }
     val hostname = api.call("GET", "system/hostname", emptyMap(), null) as? JsonObject
     val version = api.call("GET", "system/version", emptyMap(), null) as? JsonObject

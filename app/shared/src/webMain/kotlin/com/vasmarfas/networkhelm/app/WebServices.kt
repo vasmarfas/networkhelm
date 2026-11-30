@@ -143,15 +143,10 @@ private suspend fun standaloneServices(): Services {
     browserHttp = true
     val storage = BrowserStorage()
     val saved = SavedRouters(storage).also { it.load() }
-    if (saved.failure == null && storage.read(DEMO_SEEDED) == null) {
-        demoRouters().forEach { saved.save(it) }
-        storage.write(DEMO_SEEDED, "yes")
-    }
+    if (saved.failure == null) seedDemoRouters(storage, saved)
     // passwords and the keys of synchronisation lie in localStorage under a WebCrypto key that never leaves IndexedDB
     return Services(storage, BrowserTrust(), neighbors = null, secrets = KSafeSecrets(KSafe(fileName = "routers")), scan = null, standalone = true).withDemo()
 }
-
-private const val DEMO_SEEDED = "demo-seeded"
 
 private class BrowserStorage : Storage {
     override suspend fun read(name: String): String? = localStorage.getItem("networkhelm.$name")

@@ -114,6 +114,8 @@ val appCds = tasks.register("appCds") {
     onlyIf { System.getProperty("os.name").startsWith("Windows") }
     val image = layout.buildDirectory.dir("compose/binaries/main/app/NetworkHelm").get().asFile
     val home = temporaryDir
+    // Java names the base archive after the object headers it was written with
+    val base = image.resolve(if (legacy) "runtime/bin/server/classes.jsa" else "runtime/bin/server/classes_coh.jsa")
     doLast {
         val config = image.resolve("app/NetworkHelm.cfg")
         val plain = config.readText()
@@ -130,7 +132,7 @@ val appCds = tasks.register("appCds") {
         } finally {
             config.writeText(plain)
         }
-        check(image.resolve("runtime/bin/server/classes.jsa").isFile && image.resolve("app/networkhelm.jsa").isFile) { "no class data archive was written" }
+        check(base.isFile && image.resolve("app/networkhelm.jsa").isFile) { "no class data archive was written" }
         check("jdk.accessibility" in image.resolve("runtime/release").readText()) { "the runtime lacks jdk.accessibility, and Windows with the Java Access Bridge enabled would not start the app" }
         config.writeText(options("-XX:SharedArchiveFile=\$APPDIR\\networkhelm.jsa"))
     }
@@ -217,8 +219,15 @@ compose.desktop {
     application {
         mainClass = "com.vasmarfas.networkhelm.MainKt"
         javaHome = javaToolchains.launcherFor(jetBrainsRuntime).get().metadata.installationPath.asFile.absolutePath
-        // --enable-native-access: JDK 25 warns at the first native call of each library, JNA and Skia among them
-        jvmArgs("-Xmx1g", "-XX:ParallelGCThreads=4", "-XX:ConcGCThreads=1", "-XX:G1PeriodicGCInterval=15000", "-XX:MaxHeapFreeRatio=30", "-XX:MinHeapFreeRatio=10", "--enable-native-access=ALL-UNNAMED")
+        // --enable-native-access: JDK 25 warns at the first native call of each library, JNA and Skia among them. -Xms: Java commits the whole
+        // -Xmx at the start on a machine with much memory, and a small start keeps the young generation and its pages small
+        jvmArgs("-Xms32m", "-Xmx1g", "-XX:ParallelGCThreads=4", "-XX:ConcGCThreads=1", "-XX:G1PeriodicGCInterval=15000", "-XX:MaxHeapFreeRatio=30", "-XX:MinHeapFreeRatio=10", "--enable-native-access=ALL-UNNAMED")
+        // Skia keeps up to 256 MB of textures on the graphics card when nothing limits it
+        jvmArgs("-Dskiko.gpu.resourceCacheLimit=128M")
+        // the first compiler alone: with ten windows open 50-60 MB less memory and half the processor time up to the start, the same in idle
+        jvmArgs("-XX:TieredStopAtLevel=1")
+        // object headers of 8 bytes instead of 12. Java 17 of the legacy build has no such option, and appCds writes its archives with the same options
+        if (!legacy) jvmArgs("-XX:+UseCompactObjectHeaders")
         // Windows 7 and 8 have no Direct3D 12; Skia draws in memory and Java2D puts the picture on the window, no OpenGL driver involved
         if (legacy) jvmArgs("-Dskiko.renderApi=SOFTWARE_COMPAT")
         if (macAppStore) {

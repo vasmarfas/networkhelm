@@ -1,13 +1,17 @@
 package com.vasmarfas.networkhelm.uidefs
 
 import com.vasmarfas.networkhelm.offline.gunzip
+import com.vasmarfas.networkhelm.session.Stage
+import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.transport.ByteStream
 import com.vasmarfas.networkhelm.transport.httpRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 
 class UiFile(val name: String, val unique: String, val crc: Long, val size: Int)
@@ -69,11 +73,19 @@ fun uiState(files: List<UiFile>): String = files.joinToString(",") { "${it.name}
 
 suspend fun loadUiEntries(files: UiFiles, list: List<UiFile>): List<UiNode> {
     val limit = Semaphore(4)
+    val total = list.sumOf { it.size.toLong() }
+    var loaded = 0L
+    val counted = Mutex()
     return coroutineScope {
         list.sortedBy { it.name != MAIN_FILE }.map { file ->
             async {
                 limit.withPermit {
-                    val body = files(file.unique) ?: return@withPermit emptyList()
+                    val body = files(file.unique)
+                    counted.withLock {
+                        loaded += file.size
+                        stage(Stage.Descriptions(loaded, total))
+                    }
+                    if (body == null) return@withPermit emptyList()
                     try {
                         uiNodes(parseJg(body.decodeToString()))
                     } catch (e: IllegalArgumentException) {

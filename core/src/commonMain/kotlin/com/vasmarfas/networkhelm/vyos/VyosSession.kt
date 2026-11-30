@@ -15,7 +15,9 @@ import com.vasmarfas.networkhelm.model.SafeModeKind
 import com.vasmarfas.networkhelm.model.matches
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.SafeMode
+import com.vasmarfas.networkhelm.session.Stage
 import com.vasmarfas.networkhelm.session.polled
+import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.ByteStream
 import com.vasmarfas.networkhelm.transport.TrustPolicy
@@ -251,6 +253,7 @@ private suspend fun exists(api: VyosCall, path: List<String>) = (api.call("retri
 class VyosLogin(val host: String, val key: String, val port: Int = 443)
 
 suspend fun connectVyos(login: VyosLogin, trust: TrustPolicy, open: suspend () -> ByteStream = { openTlsTrusted(login.host, login.port, trust) }): VyosSession {
+    stage(Stage.LoggingIn)
     val api = HttpsVyos(login.host, login.key, open)
     val named = exists(api, listOf("system", "host-name"))
     val info = try {

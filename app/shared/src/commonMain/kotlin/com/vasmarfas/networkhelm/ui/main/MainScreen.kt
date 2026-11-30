@@ -759,8 +759,10 @@ private fun LeftMenu(tab: RouterTab, search: FocusRequester, modifier: Modifier)
                 placeholder = stringResource(Res.string.main_search) + if (LocalCompact.current) "" else "  Alt+F",
             )
             Spacer(Modifier.height(6.dp))
+            val stage = tab.stage
             if (menu == null) {
-                Text(stringResource(Res.string.window_loading), Modifier.padding(horizontal = 12.dp), color = palette.muted, style = Theme.type.small)
+                Text(stage?.let { stageText(it) } ?: stringResource(Res.string.window_loading), Modifier.padding(horizontal = 12.dp).testTag("stage"), color = palette.muted, style = Theme.type.small)
+                stage?.let(::stageShare)?.let { Meter(it, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) }
                 return@Column
             }
             ScrollArea(Modifier.weight(1f)) {
@@ -771,6 +773,10 @@ private fun LeftMenu(tab: RouterTab, search: FocusRequester, modifier: Modifier)
                 } else {
                     for (entry in menu) MenuItem(entry, tab.session.device, open)
                 }
+            }
+            if (stage != null) {
+                Text(stageText(stage), Modifier.padding(horizontal = 12.dp).padding(top = 4.dp).testTag("stage"), color = palette.muted, style = Theme.type.small, maxLines = 1)
+                stageShare(stage)?.let { Meter(it, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) }
             }
         }
     }

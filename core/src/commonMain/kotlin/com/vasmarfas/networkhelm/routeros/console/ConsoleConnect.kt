@@ -12,6 +12,8 @@ import com.vasmarfas.networkhelm.routeros.readDevice
 import com.vasmarfas.networkhelm.routeros.schema.MemorySchemaCache
 import com.vasmarfas.networkhelm.routeros.schema.SchemaCache
 import com.vasmarfas.networkhelm.session.NativeSide
+import com.vasmarfas.networkhelm.session.Stage
+import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.ssh.ShellChannel
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.uidefs.WebAccess
@@ -33,11 +35,13 @@ suspend fun connectRouterOsConsole(
     web: WebAccess? = null,
     native: NativeSide? = null,
 ): RouterOsSession? {
+    stage(Stage.Console)
     val open: suspend () -> ShellChannel = { ssh.shell("xterm-256color", CONSOLE_COLUMNS, CONSOLE_ROWS) }
     for (dialect in dialects) {
         val client = ConsoleClient(dialect = dialect, encoding = encoding, alive = { ssh.connected }, open = open)
         val session = try {
             if (understood(client, dialect)) {
+                stage(Stage.Device)
                 client.warm(scope)
                 val device = readDevice(client, user)
                 RouterOsSession(client, device, capabilities(device, dialect), ConsoleFilesSsh(ssh, ConsoleFiles(client, dialect, encoding)), schemaCache, scope = scope, web = web, native = native)

@@ -18,7 +18,9 @@ import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.model.matches
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.SafeMode
+import com.vasmarfas.networkhelm.session.Stage
 import com.vasmarfas.networkhelm.session.polled
+import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.TrustPolicy
 import com.vasmarfas.networkhelm.transport.openTlsTrusted
@@ -523,6 +525,7 @@ private fun body(grid: Grid, values: Map<String, String?>) = JsonObject(mapOf(gr
 class OpnsenseLogin(val host: String, val key: String, val secret: String, val port: Int = 443)
 
 suspend fun connectOpnsense(login: OpnsenseLogin, trust: TrustPolicy): OpnsenseSession {
+    stage(Stage.LoggingIn)
     val api = HttpsOpnsense(login.host, login.key, login.secret) { openTlsTrusted(login.host, login.port, trust) }
     val information = api.call("GET", "diagnostics/system/system_information", null) as? JsonObject
         ?: throw DeviceException(ErrorCategory.Api, "System Information of OPNsense answered no object")

@@ -1,5 +1,7 @@
 package com.vasmarfas.networkhelm.openwrt
 
+import com.vasmarfas.networkhelm.session.Stage
+import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.Base64Bytes
 import com.vasmarfas.networkhelm.transport.TrustPolicy
@@ -27,6 +29,7 @@ class OpenWrtLogin(
 )
 
 suspend fun connectOpenWrt(ssh: SshSession, forms: ((Ubus) -> LuciForms)? = null): OpenWrtSession = try {
+    stage(Stage.Device)
     val ubus = SshUbus(ssh)
     val uci = if ("uci" in ubus.objects()) RpcdUci(ubus) { uciSession(ubus) } else ShellUci(ssh)
     OpenWrtSession(ubus, uci, readFacts(ubus, ssh), ssh, encrypted = true, forms?.invoke(SshUbus(ssh)))
@@ -35,6 +38,7 @@ suspend fun connectOpenWrt(ssh: SshSession, forms: ((Ubus) -> LuciForms)? = null
 }
 
 suspend fun connectOpenWrt(login: OpenWrtLogin, trust: TrustPolicy, ssh: SshSession? = null, forms: ((Ubus) -> LuciForms)? = null): OpenWrtSession = try {
+    stage(Stage.LoggingIn)
     val tls = login.protocol.encrypted
     val ubus = HttpUbus(login.host, login.user, login.password) { if (tls) openTlsTrusted(login.host, login.port, trust) else openTcp(login.host, login.port) }
     OpenWrtSession(ubus, RpcdUci(ubus), readFacts(ubus, null), ssh, encrypted = tls, forms?.invoke(ubus))
@@ -43,6 +47,7 @@ suspend fun connectOpenWrt(login: OpenWrtLogin, trust: TrustPolicy, ssh: SshSess
 }
 
 suspend fun connectOpenWrt(user: String, password: String, web: UbusWeb, encrypted: Boolean): OpenWrtSession = try {
+    stage(Stage.LoggingIn)
     val ubus = HttpUbus(user, password, web)
     OpenWrtSession(ubus, RpcdUci(ubus), readFacts(ubus, null), null, encrypted, null)
 } catch (e: Exception) {

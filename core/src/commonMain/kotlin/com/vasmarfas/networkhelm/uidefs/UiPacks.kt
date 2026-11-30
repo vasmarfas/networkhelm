@@ -24,6 +24,8 @@ import com.vasmarfas.networkhelm.packs.PackTab
 import com.vasmarfas.networkhelm.packs.PackWindow
 import com.vasmarfas.networkhelm.routeros.schema.label
 import com.vasmarfas.networkhelm.session.RouterFacts
+import com.vasmarfas.networkhelm.session.Stage
+import com.vasmarfas.networkhelm.session.stage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -85,6 +87,8 @@ suspend fun uiPacks(entries: List<UiNode>, schema: UiSchema, known: Map<String, 
     val resolver = UiResolver(schema, known, bundled)
     val limit = Semaphore(6)
     val handled = if (natively) handlers(entries.flatMap { entry -> entry.children.filter { it.kind == "map" } }) else emptyMap()
+    var done = 0
+    val counted = Mutex()
     val made = entries.map { entry ->
         async {
             limit.withPermit {
@@ -97,7 +101,7 @@ suspend fun uiPacks(entries: List<UiNode>, schema: UiSchema, known: Map<String, 
                 } catch (e: Exception) {
                     null
                 }
-            }
+            }.also { counted.withLock { stage(Stage.Building(++done, entries.size)) } }
         }
     }.awaitAll().filterNotNull()
     val windows = made.associate { it.name to it.pack.window.tabs.first().path }

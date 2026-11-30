@@ -31,3 +31,14 @@ fun demoRouters(): List<SavedRouter> = demoHosts.map { (platform, host) ->
 }
 
 const val DEMO_GROUP = "Demo"
+
+private const val DEMO_SEEDED = "demo-seeded"
+
+// the page keeps the addresses of the demo routers it put in: one a later version adds comes to a browser that has the first ones,
+// one the user removed stays away. The yes of an older page names none of them
+suspend fun seedDemoRouters(storage: Storage, saved: SavedRouters) {
+    val seeded = storage.read(DEMO_SEEDED)?.split(',').orEmpty().toSet()
+    val demos = demoRouters()
+    demos.filter { demo -> demo.address !in seeded && saved.routers.value.none { it.address == demo.address } }.forEach { saved.save(it) }
+    storage.write(DEMO_SEEDED, demos.joinToString(",") { it.address })
+}

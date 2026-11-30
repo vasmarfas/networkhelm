@@ -23,9 +23,11 @@ import com.vasmarfas.networkhelm.packs.PackWindow
 import com.vasmarfas.networkhelm.packs.packName
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.SafeMode
+import com.vasmarfas.networkhelm.session.Stage
 import com.vasmarfas.networkhelm.session.TextStore
 import com.vasmarfas.networkhelm.session.keep
 import com.vasmarfas.networkhelm.session.polled
+import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.ssh.LazySsh
 import com.vasmarfas.networkhelm.ssh.SshAuth
 import com.vasmarfas.networkhelm.ssh.SshSession
@@ -462,6 +464,7 @@ suspend fun connectKeenetic(
     trust: TrustPolicy,
     open: suspend () -> ByteStream = { if (login.tls) openTlsTrusted(login.host, login.port, trust) else openTcp(login.host, login.port) },
 ): KeeneticSession {
+    stage(Stage.LoggingIn)
     if (login.tunnel) return tunnelled(login, trust)
     val shell = login.sshHost.takeIf { it.isNotEmpty() && login.user.isNotEmpty() }?.let { host ->
         LazySsh { connectSshTrusted(host, login.sshPort, login.user, SshAuth.of(login.secret, null, false, null), trust) }

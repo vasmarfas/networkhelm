@@ -1,7 +1,10 @@
 package com.vasmarfas.networkhelm.uidefs
 
+import com.vasmarfas.networkhelm.session.Stage
+import com.vasmarfas.networkhelm.session.Stages
 import com.vasmarfas.networkhelm.transport.ByteStream
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -93,5 +96,15 @@ class UiLoaderTest {
         val entries = loadUiEntries(files, assertNotNull(loadUiList(files)))
         assertEquals(listOf("Main"), entries.map { it.name })
         assertEquals(listOf("list", "roteros-aa.jg.gz"), asked.take(2))
+    }
+
+    @Test
+    fun theDescriptionsCountTheirBytesToTheStagesOfTheContext() = runTest {
+        val seen = mutableListOf<Stage>()
+        val files: UiFiles = { name -> if (name == "missing.jg") null else "{}".encodeToByteArray() }
+        val list = listOf(UiFile("roteros.jg", "roteros.jg", 1, 300), UiFile("missing.jg", "missing.jg", 2, 200), UiFile("ip.jg", "ip.jg", 3, 524))
+        withContext(Stages { seen += it }) { loadUiEntries(files, list) }
+        assertEquals(3, seen.size)
+        assertEquals(Stage.Descriptions(1024, 1024), seen.last())
     }
 }

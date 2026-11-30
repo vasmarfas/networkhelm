@@ -101,6 +101,7 @@ import com.vasmarfas.networkhelm.ui.kit.hand
 import com.vasmarfas.networkhelm.ui.kit.scrim
 import com.vasmarfas.networkhelm.ui.main.deviceMessage
 import com.vasmarfas.networkhelm.ui.main.deviceText
+import com.vasmarfas.networkhelm.ui.main.stageText
 import com.vasmarfas.networkhelm.ui.sync.SyncMark
 import com.vasmarfas.networkhelm.ui.table.DataTable
 import com.vasmarfas.networkhelm.ui.table.TableColumn
@@ -280,6 +281,7 @@ import networkhelm.app.shared.generated.resources.protocol_upnp
 import networkhelm.app.shared.generated.resources.protocol_vyos
 import networkhelm.app.shared.generated.resources.protocol_ssh
 import networkhelm.app.shared.generated.resources.settings_title
+import networkhelm.app.shared.generated.resources.stage_took
 import networkhelm.app.shared.generated.resources.tools_title
 import networkhelm.app.shared.generated.resources.trust_accept
 import networkhelm.app.shared.generated.resources.trust_changed_ssh
@@ -480,7 +482,12 @@ private val portDigits = InputTransformation { if (length > 5 || asCharSequence(
 private fun Status(state: ConnectState) {
     val connecting = state.connecting
     when {
-        connecting != null -> Text(stringResource(Res.string.connect_connecting, connecting), color = Theme.palette.muted)
+        connecting != null -> Column {
+            Text(stringResource(Res.string.connect_connecting, connecting), color = Theme.palette.muted)
+            val steps = state.stagesDone.map { (stage, millis) -> stringResource(Res.string.stage_took, stageText(stage), millis) } +
+                listOfNotNull(state.stage?.let { stageText(it) + "..." })
+            if (steps.isNotEmpty()) Text(steps.joinToString(", "), Modifier.testTag("stage"), color = Theme.palette.muted, style = Theme.type.small)
+        }
         else -> state.problem?.let { Text(problemText(it), Modifier.testTag("problem"), color = Theme.palette.danger) }
     }
 }

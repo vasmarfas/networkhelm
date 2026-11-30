@@ -16,6 +16,8 @@ import com.vasmarfas.networkhelm.routeros.rest.RestClient
 import com.vasmarfas.networkhelm.routeros.schema.MemorySchemaCache
 import com.vasmarfas.networkhelm.routeros.schema.SchemaCache
 import com.vasmarfas.networkhelm.session.NativeSide
+import com.vasmarfas.networkhelm.session.Stage
+import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.ssh.Jump
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.Base64Bytes
@@ -69,6 +71,7 @@ suspend fun connectRouterOs(
     suspend fun open(): ApiConnection {
         val connection = ApiConnection(stream(), login.encoding, scope)
         try {
+            stage(Stage.LoggingIn)
             withTimeoutOrNull(LOGIN_MILLIS) { connection.login(login.user, login.password) } ?: throw LoginTimeoutException()
         } catch (e: Exception) {
             connection.close()
@@ -80,6 +83,7 @@ suspend fun connectRouterOs(
     val client: RouterOsClient =
         if (login.protocol.rest) RestClient(login.host, login.user, login.password) { stream() } else ApiClient(open(), scope) { open() }
     return try {
+        stage(Stage.Device)
         val device = readDevice(client, login.user)
         val web = when {
             login.host != Jump.LOOPBACK -> WebAccess(login.host) { port -> openTcp(login.host, port) }

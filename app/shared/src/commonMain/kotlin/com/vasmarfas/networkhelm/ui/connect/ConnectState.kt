@@ -41,6 +41,8 @@ import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
 import com.vasmarfas.networkhelm.routeros.api.ApiTrapException
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.Login
+import com.vasmarfas.networkhelm.session.Stage
+import com.vasmarfas.networkhelm.session.Stages
 import com.vasmarfas.networkhelm.session.keep
 import com.vasmarfas.networkhelm.session.keeneticCloud
 import com.vasmarfas.networkhelm.session.recognize
@@ -80,6 +82,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlin.io.encoding.Base64
+import kotlin.time.TimeSource
 import org.jetbrains.compose.resources.getString
 import networkhelm.app.shared.generated.resources.Res
 import networkhelm.app.shared.generated.resources.connect_file_too_big
@@ -229,6 +232,20 @@ class ConnectState(
     var remember by mutableStateOf(false)
     var connecting by mutableStateOf<String?>(null)
         private set
+
+    // how far the login is, under the address being connected to: the stages done with their milliseconds, then the one going on
+    var stage by mutableStateOf<Stage?>(null)
+        private set
+    var stagesDone by mutableStateOf<List<Pair<Stage, Long>>>(emptyList())
+        private set
+    private var stageStarted = TimeSource.Monotonic.markNow()
+
+    private fun enter(next: Stage?) {
+        if (next == stage) return
+        stage?.let { stagesDone = stagesDone + (it to stageStarted.elapsedNow().inWholeMilliseconds) }
+        stage = next
+        stageStarted = TimeSource.Monotonic.markNow()
+    }
     var renewing by mutableStateOf<Renewal?>(null)
         private set
     var problem by mutableStateOf<Problem?>(null)
@@ -474,9 +491,14 @@ class ConnectState(
         val snmp = SnmpUser(name, snmpAuth.takeIf { secret.isNotEmpty() }, secret, snmpPriv.takeIf { hidden != null }, hidden.orEmpty())
         problem = null
         declined = false
-        connecting = typed
+        // the attempt before ends here, so that its completion leaves the state of this one alone
         attempt?.cancel()
-        val job = scope.launch {
+        attempt = null
+        connecting = typed
+        stagesDone = emptyList()
+        stage = null
+        enter(Stage.Connecting)
+        val job = scope.launch(Stages(::enter)) {
             var jump: Jump? = null
             try {
                 if ((access == Access.Snmp || access == Access.Snmp3) && through.isNotEmpty()) throw ThroughFailure(Problem.SnmpThrough)
@@ -540,7 +562,13 @@ class ConnectState(
             }
         }
         attempt = job
-        job.invokeOnCompletion { if (attempt === job) connecting = null }
+        job.invokeOnCompletion {
+            if (attempt === job) {
+                connecting = null
+                stage = null
+                stagesDone = emptyList()
+            }
+        }
     }
 
     private suspend fun renew(session: DeviceSession, old: String): String? {
@@ -570,6 +598,8 @@ class ConnectState(
         attempt?.cancel()
         attempt = null
         connecting = null
+        stage = null
+        stagesDone = emptyList()
     }
 
     private suspend fun hops(via: String): List<Hop> {

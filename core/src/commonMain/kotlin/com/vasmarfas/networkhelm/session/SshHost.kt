@@ -195,6 +195,7 @@ class SshHostSession(
 // the password of the login, given with a key as well, is what sudo asks for
 suspend fun connectSshHost(host: String, port: Int, user: String, auth: SshAuth, trust: TrustPolicy, password: String? = (auth as? SshAuth.Password)?.password): SshHostSession {
     val ssh = connectSshTrusted(host, port, user, auth, trust)
+    stage(Stage.Device)
     val uname = try {
         ssh.exec("uname -snrm").takeIf { it.exitStatus == 0 }?.output?.trim()?.split(' ').orEmpty()
     } catch (e: Exception) {

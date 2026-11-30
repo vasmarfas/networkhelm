@@ -15,6 +15,7 @@ import com.vasmarfas.networkhelm.app.MemoryStorage
 import com.vasmarfas.networkhelm.app.SavedRouters
 import com.vasmarfas.networkhelm.app.Services
 import com.vasmarfas.networkhelm.app.demoRouters
+import com.vasmarfas.networkhelm.app.seedDemoRouters
 import com.vasmarfas.networkhelm.app.withDemo
 import com.vasmarfas.networkhelm.transport.BrowserTrust
 import kotlinx.coroutines.runBlocking
@@ -22,9 +23,26 @@ import java.io.File
 import java.util.Locale
 import javax.imageio.ImageIO
 import kotlin.test.Test
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class DemoWebTest {
+
+    @Test
+    fun aDemoRouterOfALaterVersionComesInAndOneTheUserRemovedStaysAway() {
+        runBlocking {
+            val storage = MemoryStorage()
+            storage.write("demo-seeded", "yes")
+            val saved = SavedRouters(storage).also { it.load() }
+            val later = demoRouters().last()
+            demoRouters().dropLast(1).forEach { saved.save(it) }
+            seedDemoRouters(storage, saved)
+            assertTrue(saved.routers.value.any { it.address == later.address }, "the demo router of the later version did not come")
+            saved.remove(saved.routers.value.first { it.address == later.address })
+            seedDemoRouters(storage, saved)
+            assertTrue(saved.routers.value.none { it.address == later.address }, "the removed demo router came back")
+        }
+    }
 
     private fun SkikoComposeUiTest.picture(name: String) {
         val directory = File("build/screenshots").also { it.mkdirs() }

@@ -18,7 +18,9 @@ import com.vasmarfas.networkhelm.model.duration
 import com.vasmarfas.networkhelm.model.matches
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.SafeMode
+import com.vasmarfas.networkhelm.session.Stage
 import com.vasmarfas.networkhelm.session.polled
+import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.ByteStream
 import com.vasmarfas.networkhelm.transport.openTcp
@@ -36,6 +38,7 @@ import kotlin.time.TimeSource
 class UpnpLogin(val host: String, val port: Int = 1900, val user: String = "", val password: String = "")
 
 suspend fun connectUpnp(login: UpnpLogin, open: suspend (String, Int) -> ByteStream = { host, port -> openTcp(host, port) }): UpnpSession {
+    stage(Stage.LoggingIn)
     val (port, paths) = if (login.port == SSDP) located(login.host) else login.port to DESCRIPTIONS
     val client = UpnpClient(login.host, port, open, login.user, login.password)
     var missing: DeviceException? = null

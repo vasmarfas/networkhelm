@@ -42,7 +42,10 @@ import com.vasmarfas.networkhelm.routeros.RouterOsLogin
 import com.vasmarfas.networkhelm.routeros.RouterOsVersion
 import com.vasmarfas.networkhelm.routeros.schema.label
 import com.vasmarfas.networkhelm.session.DeviceSession
+import com.vasmarfas.networkhelm.session.Stage
+import com.vasmarfas.networkhelm.session.Stages
 import com.vasmarfas.networkhelm.session.keep
+import com.vasmarfas.networkhelm.session.stage as reportStage
 import com.vasmarfas.networkhelm.session.watchSettings
 import com.vasmarfas.networkhelm.ui.files.FILE_WINDOW
 import com.vasmarfas.networkhelm.ui.files.FileSpec
@@ -65,6 +68,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
@@ -211,6 +217,10 @@ class RouterTab(
     var view by mutableStateOf(MenuView.WinBox)
         private set
     var viewProblem by mutableStateOf<String?>(null)
+        private set
+
+    // what the tab reads after the login, shown under the menu
+    var stage by mutableStateOf<Stage?>(null)
         private set
     var journalWindow by mutableStateOf<Long?>(null)
     var prepareWindow by mutableStateOf<Long?>(null)
@@ -758,6 +768,15 @@ class RouterTab(
     }
 
     suspend fun loadMenu() {
+        stage = Stage.Menu
+        try {
+            withContext(Stages { stage = it }) { readMenu() }
+        } finally {
+            stage = null
+        }
+    }
+
+    private suspend fun readMenu() {
         recall.clear()
         view = storage.read(viewFile)?.let { name -> MenuView.entries.firstOrNull { it.name == name } } ?: MenuView.WinBox
         viewProblem = null
@@ -856,6 +875,8 @@ class RouterTab(
         hidden = source.hidden
         val paths = flatten(entries).mapNotNull { it.path?.let(MenuPath::parse) }
         val parents = if (session.capabilities.menuContents) paths.mapNotNull { it.parent }.distinct() else emptyList()
+        val counted = Mutex()
+        var checked = 0
         val known = coroutineScope {
             parents.map { parent ->
                 async {
@@ -864,6 +885,7 @@ class RouterTab(
                     } catch (e: DeviceException) {
                         if (e.category == ErrorCategory.MissingItem) emptySet() else null
                     }
+                    counted.withLock { reportStage(Stage.Checking(++checked, parents.size)) }
                     parent to found
                 }
             }.awaitAll().toMap()
