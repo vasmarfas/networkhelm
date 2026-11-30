@@ -18,7 +18,8 @@ fun TextMenus(dark: Boolean, content: @Composable () -> Unit) {
         object : ContextMenuRepresentation {
             @Composable
             override fun Representation(state: ContextMenuState, items: () -> List<ContextMenuItem>) {
-                DisableSelection { look.Representation(state, items) }
+                // items that cannot run, as Copy with nothing selected, are left out, and a menu left empty does not open
+                DisableSelection { look.Representation(state) { items().filter { it.enabled } } }
             }
         }
     }

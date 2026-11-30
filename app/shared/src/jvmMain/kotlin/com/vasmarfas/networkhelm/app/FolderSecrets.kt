@@ -13,10 +13,12 @@ import java.io.File
 // folder changed since this copy last read or wrote it
 class FolderSecrets(private val folder: File, private val open: () -> KSafe) : Secrets {
     private val lock = Mutex()
-    private var store = open()
-    private var seen = stamp()
 
-    override val protection: KSafeProtectionInfo get() = store.protectionInfo
+    // opened on first use, so that KSafe with its key under DPAPI does not hold back the first window of the app
+    private var store: KSafe? = null
+    private var seen = emptyList<String>()
+
+    override val protection: KSafeProtectionInfo get() = opened().protectionInfo
 
     override suspend fun get(key: String): String? = held { it.get<String?>(key, null) }
 
@@ -33,13 +35,17 @@ class FolderSecrets(private val folder: File, private val open: () -> KSafe) : S
     private suspend fun <T> held(use: suspend (KSafe) -> T): T = lock.withLock {
         withContext(Dispatchers.IO) {
             val now = stamp()
-            if (now != seen) {
-                store.close()
-                store = open()
-                seen = now
+            store?.takeIf { now != seen }?.let {
+                it.close()
+                store = null
             }
-            use(store)
+            use(opened())
         }
+    }
+
+    private fun opened(): KSafe = store ?: open().also {
+        store = it
+        seen = stamp()
     }
 
     private fun stamp(): List<String> = folder.walkTopDown().filter { it.isFile }.map { "${it.path} ${it.length()} ${it.lastModified()}" }.sorted().toList()

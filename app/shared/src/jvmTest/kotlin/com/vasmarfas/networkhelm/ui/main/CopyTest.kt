@@ -245,7 +245,7 @@ class CopyTest {
     }
 
     @Test
-    fun theMenuOfNestedSelectionStaysInItsOwnLayout() = runDesktopComposeUiTest(500, 200) {
+    fun aRightClickInNestedSelectionOpensNoGreyMenu() = runDesktopComposeUiTest(500, 200) {
         setContent {
             NetworkHelmTheme(dark = true) {
                 TextMenus(dark = true) {
@@ -256,9 +256,8 @@ class CopyTest {
         val copy = hasText("Copy") or hasText("Копировать")
         onNodeWithTag("said").performMouseInput { doubleClick(Offset(width - 4f, height / 2f)) }
         onNodeWithTag("said").performMouseInput { rightClick(Offset(width - 4f, height / 2f)) }
-        waitUntil(timeoutMillis = 5_000) { onAllNodes(copy).fetchSemanticsNodes().isNotEmpty() }
-        onNode(copy).performMouseInput { moveTo(center) }
         waitForIdle()
+        assertTrue(onAllNodes(copy).fetchSemanticsNodes().isEmpty(), "the outer selection, which holds nothing, offered a grey Copy")
         onNodeWithTag("said").assertExists()
     }
 

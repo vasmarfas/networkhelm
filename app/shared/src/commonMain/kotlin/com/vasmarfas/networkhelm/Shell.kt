@@ -82,7 +82,8 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
     var leaving by mutableStateOf<RouterTab?>(null)
         private set
     private var exit: (() -> Unit)? = null
-    private val packs = bundledPacks().values
+    // the packs are parsed by the first connection, not before the first window of the app
+    private val packs by lazy { bundledPacks().values }
 
     suspend fun checkRelease() {
         release = if (settings.current.checkUpdates) services.releases?.invoke()?.let { newerRelease(it, appVersion) } else null
