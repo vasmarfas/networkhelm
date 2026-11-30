@@ -11,6 +11,7 @@ import com.vasmarfas.networkhelm.model.MenuSchema
 import com.vasmarfas.networkhelm.model.NodeKind
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.model.matches
+import com.vasmarfas.networkhelm.model.naturalOrder
 import com.vasmarfas.networkhelm.packs.NATIVE_PATHS
 import com.vasmarfas.networkhelm.packs.Pack
 import com.vasmarfas.networkhelm.packs.PackNative
@@ -254,7 +255,7 @@ internal class NativeWindows(
             val rows = if (lists) listsOf(query.request) else null
             return MenuSchema(
                 path, NodeKind.Command, emptyList(), emptyList(),
-                query.request.map { argument(it, true, rows?.get(it.name).orEmpty(), rows != null).copy(optional = it.flag != null || it.name in query.optional) },
+                query.request.map { argument(it, true, rows?.get(it.name), rows != null).copy(optional = it.flag != null || it.name in query.optional) },
                 listens = false,
             )
         }
@@ -262,26 +263,48 @@ internal class NativeWindows(
         return MenuSchema(path, if (spec.single) NodeKind.Settings else NodeKind.List, emptyList(), commands, spec.fields.map { argument(it, spec.edit) }, listens = false)
     }
 
-    // the dropdowns of a request: the rows of the table a field refers to, read once when the window opens; a table that cannot be read leaves the field a line of text
-    private suspend fun listsOf(fields: List<PackNativeField>): Map<String, Map<Long, String>> {
+    // the dropdowns of a request: the names of the rows of the table a field refers to, read once when the window opens, with their comments where the console
+    // mirrors the table. A table that cannot be read leaves the field a line of text
+    private suspend fun listsOf(fields: List<PackNativeField>): Map<String, Named> {
         val refs = fields.associate { field ->
             field.name to (if (field.kind == "addr") null else (if (field.kind == "multi") field.parts else listOf(field) + field.members).firstNotNullOfOrNull { it.refers })
         }
-        val read = HashMap<PackNativeRef, Map<Long, String>>()
+        val read = HashMap<PackNativeRef, Named>()
         for (ref in refs.values.filterNotNull().distinct()) {
             read[ref] = try {
-                written { it.names(ref) }
+                written { objects -> commented(objects, ref) ?: Named(objects.names(ref).values) }
             } catch (e: DeviceException) {
-                emptyMap()
+                Named(emptyList())
             }
         }
-        return refs.mapNotNull { (name, ref) -> ref?.let { read[it] }?.takeIf { it.isNotEmpty() }?.let { name to it } }.toMap()
+        return refs.mapNotNull { (name, ref) -> ref?.let { read[it] }?.takeIf { it.names.isNotEmpty() }?.let { name to it } }.toMap()
     }
 
-    private fun argument(field: PackNativeField, edit: Boolean, rows: Map<Long, String> = emptyMap(), asked: Boolean = false): Argument {
+    // the mirror of the table names its rows by the key the field refers to them by, and gives their comments as well
+    private suspend fun commented(objects: NativeObjects, ref: PackNativeRef): Named? {
+        val key = ref.keys.singleOrNull() ?: return null
+        val table = (mirrors.values + inherited.values).firstOrNull { mirror ->
+            mirror.handler == ref.handler && mirror.only.isEmpty() && mirror.fields.any { it.name == "name" && it.key == key } && mirror.fields.any { it.name == "comment" }
+        } ?: return null
+        val rows = objects.read(table) ?: return null
+        return Named(rows.mapNotNull { it["name"] }, rows.mapNotNull { row -> row["comment"]?.takeIf { it.isNotEmpty() }?.let { comment -> row["name"]?.let { it to comment } } }.toMap())
+    }
+
+    // in the order WinBox shows them, vlan5 before vlan10, and not in the order the rows were made
+    private class Named(names: Collection<String>, val notes: Map<String, String> = emptyMap()) {
+        val names = names.filter { it.isNotEmpty() }.distinct().sortedWith(naturalOrder)
+    }
+
+    // the kinds of a list of values the router describes and the element of each, a multi field names its element itself
+    private val manyOf = mapOf(
+        "multistring" to ValueType.Text(), "multinumber" to ValueType.Integer(), "multibignumber" to ValueType.Integer(),
+        "multiipaddr" to ValueType.Ip4, "multiip6addr" to ValueType.Ip6,
+    )
+
+    private fun argument(field: PackNativeField, edit: Boolean, listed: Named? = null, asked: Boolean = false): Argument {
         val shape = if (field.kind == "union") field.members.first() else if (asked && field.kind == "multi") field.parts.single() else field
         // a name of nothing is the state of a field the router has not set, no choice to make
-        val choices = (shape.names.entries.sortedBy { it.key }.map { it.value } + rows.entries.sortedBy { it.key }.map { it.value }).filter { it.isNotEmpty() }.distinct()
+        val choices = (shape.names.entries.sortedBy { it.key }.map { it.value } + listed?.names.orEmpty()).filter { it.isNotEmpty() }.distinct()
         val type = when {
             asked && (field.kind == "multi" || field.kind == "multinumber") && choices.isNotEmpty() -> ValueType.Enumeration(multiple = true, closed = true)
             field.kind == "union" && choices.isNotEmpty() -> ValueType.Enumeration()
@@ -294,10 +317,14 @@ internal class NativeWindows(
             field.kind == "macaddr" -> ValueType.Mac
             field.kind == "number" || field.kind == "integer" || field.kind == "bignumber" || field.kind == "bytes" || field.kind == "bigbytes" || field.kind == "kbytes" -> ValueType.Integer()
             field.kind == "fixedpoint" || field.kind == "decimal" || field.kind == "bigdecimal" -> ValueType.Decimal()
+            // a list of a form is one line for each value, as WinBox shows it, and goes to the router as before, the values joined
+            field.kind == "multi" -> ValueType.Many(argument(field.parts.single(), edit).type, separator = ", ")
+            field.kind in manyOf -> ValueType.Many(if (choices.isEmpty()) manyOf.getValue(field.kind) else ValueType.Enumeration())
             else -> ValueType.Text()
         }
         val numbered = field.kind == "union" && type is ValueType.Enumeration && field.members.size > 1 && field.members.drop(1).all { it.kind == "number" || it.kind == "integer" }
-        return Argument(field.name, type, choices = if (type is ValueType.Enumeration) choices else emptyList(), readOnly = !edit || !field.writable, negatable = field.negation != null, optional = field.flag != null, depends = field.depends, editable = numbered, labels = rows.values.associateWith { it })
+        val offered = if (field.kind == "multi") argument(field.parts.single(), edit).choices else choices
+        return Argument(field.name, type, choices = if (type is ValueType.Enumeration || type is ValueType.Many) offered else emptyList(), readOnly = !edit || !field.writable, negatable = field.negation != null, optional = field.flag != null, depends = field.depends, editable = numbered, labels = listed?.names.orEmpty().associateWith { it }, notes = listed?.notes.orEmpty())
     }
 
     suspend fun change(spec: PackNative, id: String?, values: Map<String, String?>) = written { it.change(spec, id, values) }

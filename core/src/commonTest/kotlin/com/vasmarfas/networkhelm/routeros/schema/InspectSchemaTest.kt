@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class InspectSchemaTest {
@@ -273,6 +274,11 @@ class InspectSchemaTest {
                 "child:interface,dot1x,client,add" to child("self cmd add", "child arg eap-methods"),
                 "syntax:interface,dot1x,client,add,eap-methods" to syntax("0||"),
                 "completion:interface,dot1x,client,add,eap-methods" to completion("eap-mschapv2", "eap-peap", "eap-tls", "eap-ttls"),
+                "child:interface,list" to child("self dir list", "child cmd add", "child cmd print"),
+                "child:interface,list,print" to child("self cmd print", "child arg count-only"),
+                "child:interface,list,add" to child("self cmd add", "child arg include"),
+                "syntax:interface,list,add,include" to syntax("0|IncludeList|", "1||all | none | dynamic | static", "2e|all|contains all interfaces", "2e|none|contains no interfaces"),
+                "completion:interface,list,add,include" to completion("all", "dynamic", "lan.DOM", "WG") + unnamed,
             ),
         )
         val schema = InspectSchema(router, MemorySchemaCache(), "7.25 x86_64 routeros")
@@ -296,6 +302,9 @@ class InspectSchemaTest {
         val methods = schema.describe(MenuPath.parse("interface/dot1x/client")).argument("eap-methods")
         assertEquals(ValueType.Many(ValueType.Enumeration(closed = true)), methods?.type)
         assertEquals(listOf("eap-mschapv2", "eap-peap", "eap-tls", "eap-ttls"), methods?.choices)
+        val include = schema.describe(MenuPath.parse("interface/list")).argument("include")
+        assertIs<ValueType.Many>(include?.type)
+        assertEquals(listOf("all", "dynamic", "lan.DOM", "WG"), include?.choices)
     }
 
     @Test
@@ -571,5 +580,66 @@ class InspectSchemaTest {
         schema.describe(MenuPath.parse("interface/vlan"))
         schema.flush()
         assertEquals(1, saved.size, "nothing new to write")
+    }
+
+    @Test
+    fun namesOfObjectsStandAsWinBoxShowsThemWithWhatTheConsoleSaysOfThem() = runTest {
+        fun named(name: String, text: String) = mapOf("completion" to name, "style" to "none", "show" to "true", "text" to text)
+        val router = Router(
+            mapOf(
+                "child:tool,ping" to child("self cmd ping", "child arg interface"),
+                "syntax:tool,ping,interface" to syntax("0||"),
+                "completion:tool,ping,interface" to listOf(named("bridge-local", "lan"), named("vlan100", ""), named("vlan12", "guest wifi"), named("vlan5", "cameras"), mapOf("completion" to "<value>", "show" to "false")),
+            ),
+        )
+        val ping = InspectSchema(router, MemorySchemaCache(), "7.25 x86_64 routeros").describe(MenuPath.parse("tool/ping")).argument("interface")
+        assertEquals(listOf("bridge-local", "vlan5", "vlan12", "vlan100"), ping?.choices)
+        assertEquals(mapOf("bridge-local" to "lan", "vlan12" to "guest wifi", "vlan5" to "cameras"), ping?.notes)
+    }
+
+    @Test
+    fun listsTheConsoleShowsAsOneValueAreLists() = runTest {
+        val router = Router(
+            mapOf(
+                "child:ip,ssh" to child("self dir ssh", "child cmd print", "child cmd set"),
+                "child:ip,ssh,print" to child("self cmd print"),
+                "child:ip,ssh,set" to child("self cmd set", "child arg ciphers"),
+                "syntax:ip,ssh,set,ciphers" to syntax("0||"),
+                "completion:ip,ssh,set,ciphers" to completion("aes-cbc", "aes-ctr", "aes-gcm"),
+                "child:interface,wireguard,peers" to child("self dir peers", "child cmd add", "child cmd print"),
+                "child:interface,wireguard,peers,print" to child("self cmd print", "child arg count-only"),
+                "child:interface,wireguard,peers,add" to child("self cmd add", "child arg allowed-address"),
+                "syntax:interface,wireguard,peers,add,allowed-address" to syntax("0|AllowedAddress|string value"),
+            ),
+        )
+        val schema = InspectSchema(router, MemorySchemaCache(), "7.25 x86_64 routeros")
+        val ciphers = schema.describe(MenuPath.parse("ip/ssh")).argument("ciphers")
+        assertEquals(ValueType.Enumeration(multiple = true), ciphers?.type)
+        assertEquals(listOf("aes-cbc", "aes-ctr", "aes-gcm"), ciphers?.choices)
+        assertEquals(ValueType.Many(ValueType.Text()), schema.describe(MenuPath.parse("interface/wireguard/peers")).argument("allowed-address")?.type)
+    }
+
+    @Test
+    fun aNameThatMeansAListInOneMenuIsAListThereAndAFilterOfTheSnifferNegatesEachValue() = runTest {
+        val router = Router(
+            mapOf(
+                "child:ip,dhcp-server,network" to child("self dir network", "child cmd add", "child cmd print"),
+                "child:ip,dhcp-server,network,print" to child("self cmd print", "child arg count-only"),
+                "child:ip,dhcp-server,network,add" to child("self cmd add", "child arg gateway"),
+                "syntax:ip,dhcp-server,network,add,gateway" to syntax("0|Gateway|string value"),
+                "child:ip,route" to child("self dir route", "child cmd add", "child cmd print"),
+                "child:ip,route,print" to child("self cmd print", "child arg count-only"),
+                "child:ip,route,add" to child("self cmd add", "child arg gateway"),
+                "syntax:ip,route,add,gateway" to syntax("0|Gateway|string value"),
+                "child:tool,sniffer" to child("self dir sniffer", "child cmd print", "child cmd set"),
+                "child:tool,sniffer,print" to child("self cmd print"),
+                "child:tool,sniffer,set" to child("self cmd set", "child arg filter-ip-address"),
+                "syntax:tool,sniffer,set,filter-ip-address" to syntax("0|Filter|string value"),
+            ),
+        )
+        val schema = InspectSchema(router, MemorySchemaCache(), "7.25 x86_64 routeros")
+        assertEquals(ValueType.Many(ValueType.Text()), schema.describe(MenuPath.parse("ip/dhcp-server/network")).argument("gateway")?.type)
+        assertFalse(schema.describe(MenuPath.parse("ip/route")).argument("gateway")?.type is ValueType.Many, "the gateway of a route is one value")
+        assertEquals(ValueType.Many(ValueType.Text(), negatable = true), schema.describe(MenuPath.parse("tool/sniffer")).argument("filter-ip-address")?.type)
     }
 }

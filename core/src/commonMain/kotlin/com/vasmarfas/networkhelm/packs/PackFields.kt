@@ -8,6 +8,7 @@ import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.MenuSchema
 import com.vasmarfas.networkhelm.model.NodeKind
 import com.vasmarfas.networkhelm.model.ValueType
+import com.vasmarfas.networkhelm.model.naturalOrder
 import com.vasmarfas.networkhelm.routeros.RouterOsVersion
 import com.vasmarfas.networkhelm.routeros.absentNames
 import com.vasmarfas.networkhelm.routeros.knownArguments
@@ -67,8 +68,9 @@ class PackFieldsSession(private val delegate: DeviceSession, packs: Collection<P
         return MenuSchema(schema.path, schema.kind, schema.children, commands, arguments, lacks = lacking)
     }
 
+    // in the order WinBox shows them, vlan5 before vlan10
     private suspend fun names(path: MenuPath): List<String> = try {
-        delegate.watch(path, properties = listOf("name")).filterIsInstance<ListEvent.Snapshot>().first().items.mapNotNull { it["name"] }
+        delegate.watch(path, properties = listOf("name")).filterIsInstance<ListEvent.Snapshot>().first().items.mapNotNull { it["name"] }.sortedWith(naturalOrder)
     } catch (e: DeviceException) {
         if (e.category == ErrorCategory.ConnectionLost) throw e
         emptyList()

@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.ui.table
 
+import com.vasmarfas.networkhelm.model.naturalOrder
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

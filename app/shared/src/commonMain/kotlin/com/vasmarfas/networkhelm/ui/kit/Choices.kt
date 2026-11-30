@@ -252,6 +252,7 @@ fun <T> Select(
     dimmed: (T) -> Boolean = { false },
     hint: @Composable (T) -> String? = { null },
     apart: (T) -> Boolean = { false },
+    aside: (T) -> String? = { null },
 ) {
     var expanded by remember { mutableStateOf(false) }
     val palette = Theme.palette
@@ -269,7 +270,7 @@ fun <T> Select(
             ChoiceList(choices, value, label, { choice ->
                 onSelect(choice)
                 expanded = false
-            }, dimmed, hint, apart)
+            }, dimmed, hint, apart, aside)
         },
         anchor = {
             UnstyledButton(
@@ -298,6 +299,7 @@ fun <T> DropdownMenuScope.ChoiceList(
     dimmed: (T) -> Boolean = { false },
     hint: @Composable (T) -> String? = { null },
     apart: (T) -> Boolean = { false },
+    aside: (T) -> String? = { null },
     minWidth: Dp = 0.dp,
 ) {
     val palette = Theme.palette
@@ -305,7 +307,7 @@ fun <T> DropdownMenuScope.ChoiceList(
     val long = choices.size > 15
     val typed = remember { TextFieldState() }
     val text = typed.text.toString().trim()
-    val shown = choices.indices.filter { text.isEmpty() || labels[it].contains(text, ignoreCase = true) }
+    val shown = choices.indices.filter { text.isEmpty() || labels[it].contains(text, ignoreCase = true) || aside(choices[it])?.contains(text, ignoreCase = true) == true }
     val start = choices.indexOf(current)
     var marked by remember(text) { mutableIntStateOf(if (text.isEmpty()) start else 0) }
     val places = remember(shown.size) { List(shown.size) { BringIntoViewRequester() } }
@@ -351,7 +353,14 @@ fun <T> DropdownMenuScope.ChoiceList(
             )
             DropdownItem({ onPick(choice) }, place, selected = if (long) position == marked else index == start) {
                 val note = hint(choice)
-                if (note == null) {
+                val side = aside(choice)
+                if (note == null && side != null) {
+                    // the comment of a row stands to the right of its name, as in WinBox
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(labels[index], color = if (dimmed(choice)) palette.faint else palette.text)
+                        Text(side, Modifier.padding(start = 16.dp).widthIn(max = 240.dp), color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                } else if (note == null) {
                     Text(labels[index], color = if (dimmed(choice)) palette.faint else palette.text)
                 } else {
                     Column {

@@ -395,11 +395,11 @@ private fun WindowContent(tab: RouterTab, window: WindowState, onSecure: (suspen
     tab.specs[window.id]?.let { spec ->
         LaunchedEffect(spec) { tab.expand(spec) }
         CompositionLocalProvider(LocalLogWindows provides tab.logWindows, LocalTransfers provides tab.transfers) {
-            PathWindow(tab.session, spec, tab.tables, tab::openItem, tab::open, tabsInTitle = !Theme.classic && !LocalCompact.current, onFit = { tab.workspace.fit(window, it) }, onClose = close)
+            PathWindow(tab.session, spec, tab.tables, tab::openItem, tab::open, tabsInTitle = !Theme.classic && !LocalCompact.current, onShown = { window.shown = true }, onFit = { tab.workspace.fit(window, it) }, onClose = close)
         }
     }
     tab.items[window.id]?.let { item ->
-        ItemForm(tab.session, item, { window.title = it }, close, { values -> tab.openItem(item.title, item.path, null, prefill = values) }, tab::open) {
+        ItemForm(tab.session, item, { window.title = it }, close, { values -> tab.openItem(item.title, item.path, null, prefill = values) }, tab::open, { window.shown = true }) {
             tab.workspace.fit(window, it)
         }
     }

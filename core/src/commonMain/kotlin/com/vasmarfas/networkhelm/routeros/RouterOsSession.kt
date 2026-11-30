@@ -154,7 +154,7 @@ class RouterOsSession(
         else -> null
     }
 
-    override suspend fun describe(path: MenuPath): MenuSchema = deviceErrors { nativeSchema(path, lists = true) ?: schema(path) }
+    override suspend fun describe(path: MenuPath): MenuSchema = deviceErrors { nativeSchema(path, lists = true) ?: listedBy(nativeWindows.mirror(path), schema(path)) }
 
     override suspend fun outline(path: MenuPath): MenuSchema = deviceErrors { nativeSchema(path, lists = false) ?: outlined(path) }
 

@@ -7,6 +7,7 @@ import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.MenuSchema
 import com.vasmarfas.networkhelm.model.NodeKind
 import com.vasmarfas.networkhelm.model.ValueType
+import com.vasmarfas.networkhelm.model.naturalOrder
 import com.vasmarfas.networkhelm.routeros.api.RouterOsLink
 import com.vasmarfas.networkhelm.routeros.api.call
 import kotlinx.coroutines.CoroutineScope
@@ -48,11 +49,41 @@ private val leading = listOf("name", "enabled", "interface")
 
 private val commandOnly = setOf("numbers", "copy-from", "place-before")
 
-private val ticked = setOf("days", "dhcp-options", "policy", "slaves", "trap-generators")
+private val ticked = setOf("ciphers", "days", "dhcp-options", "policy", "security.eap-methods", "slaves", "supported-bands", "trap-generators")
+// besides the names WinBox shows as lists over its port and the console as one value, where the name means the same in every menu (audit of 30.11.2026)
 private val lined = setOf(
     "address-lists", "arp-ip-targets", "communities", "default-route-tables", "discovery-interfaces", "dns-servers", "eap-methods", "export-route-targets",
     "export.route-targets", "import-route-targets", "import.route-targets", "downstream-interfaces", "interfaces", "mdns-repeat-ifaces",
     "mvrp-forbidden", "networks", "pppoe-over-vlan-range", "ranges", "servers", "tagged", "topics", "trap-interfaces", "untagged", "vlan-ids", "vlan-mapping",
+    "address-ranges", "allowed-address", "allowed-number", "alternative-subnets", "areas", "broadcast-addresses", "caps-man-addresses",
+    "caps-man-certificate-common-names", "caps-man-names", "caps-manager", "client-address", "client-allowed-address", "client-dns", "denied-oids",
+    "dhcp-option", "doh-servers", "exclude-groups", "ip-addresses", "prefix-address-lists", "slave-configurations", "split-dns", "split-include",
+    "static-dns", "transport-addresses", "trap-target", "wins-server",
+)
+
+// lists under names that mean one value in other menus, by the menu
+private val linedIn = mapOf(
+    "interface/bridge/mdb" to setOf("interface"),
+    "interface/list" to setOf("include", "exclude"),
+    "ip/dhcp-relay" to setOf("dhcp-server"),
+    "ip/dhcp-server/network" to setOf("gateway"),
+    "ip/ipsec/policy" to setOf("peer"),
+    "ip/proxy" to setOf("port", "src-address"),
+    "ipv6/dhcp-relay" to setOf("dhcp-server"),
+    "ipv6/nd" to setOf("dns", "pref64"),
+    "ppp/profile" to setOf("address-list"),
+    "routing/bfd/configuration" to setOf("addresses"),
+    "routing/gmp" to setOf("groups", "sources"),
+    "snmp/community" to setOf("addresses"),
+    "system/leds" to setOf("interface", "leds"),
+)
+
+// lists whose every value takes a ! of its own
+private val negatedIn = listOf("filter", "mangle", "nat", "raw").associate { "ip/firewall/$it" to setOf("hotspot") } + mapOf(
+    "tool/sniffer" to setOf(
+        "filter-ip-address", "filter-dst-ip-address", "filter-src-ip-address", "filter-ipv6-address", "filter-dst-ipv6-address", "filter-src-ipv6-address",
+        "filter-mac-address", "filter-dst-mac-address", "filter-src-mac-address", "filter-dst-port", "filter-src-port", "filter-ip-protocol", "filter-mac-protocol",
+    ),
 )
 
 private val ported = setOf("ports", "to-ports")
@@ -175,16 +206,20 @@ class InspectSchema(
         val offered = if (syntax.choices) completion(command + name) else emptyList()
         val single = (syntax.type as? ValueType.Enumeration)?.multiple == false
         if (single && syntax.choices && offered.isEmpty()) return Argument(name, ValueType.Switch, optional = optional)
-        val choices = offered.filter { it["show"] == "true" && it["style"] != "syntax-meta" }.mapNotNull { it["completion"]?.removeSurrounding("\"") }
+        val shown = offered.filter { it["show"] == "true" && it["style"] != "syntax-meta" }
+        // names of objects, which a field takes besides any other value, come from the console with vlan100 before vlan5 and stand as WinBox shows them
+        val named = offered.any { it["completion"] == "<value>" }
+        val choices = shown.mapNotNull { it["completion"]?.removeSurrounding("\"") }.let { if (named) it.sortedWith(naturalOrder) else it }
+        val notes = shown.mapNotNull { row -> row["text"]?.takeIf { it.isNotEmpty() }?.let { text -> row["completion"]?.removeSurrounding("\"")?.let { it to text } } }.toMap()
         if (name == "subject-alt-name") return Argument(name, ValueType.Many(ValueType.Text()), choices.map { "$it:" }, optional = optional)
         if (name == "dst-limit") return Argument(name, ValueType.Rate(flows, perFlow = true), optional = optional)
         if (name in adjusted) return Argument(name, adjustment, optional = optional)
         if (name == "connection-bytes" && syntax.type is ValueType.Integer) return Argument(name, ValueType.Span(syntax.type, listOf("from", "to"), open = true), optional = optional)
         if (name == "signal-range" && syntax.type is ValueType.Integer) return Argument(name, ValueType.Span(syntax.type, listOf("min", "max"), open = true, separator = ".."), optional = optional)
         if (command.take(2) == listOf("ip", "kid-control") && syntax.type == ValueType.Time) return Argument(name, ValueType.TimeWindow(emptyList()), optional = optional)
-        if (single && name in ticked) return Argument(name, ValueType.Enumeration(multiple = true), choices, optional = optional)
+        if (single && name in ticked) return Argument(name, ValueType.Enumeration(multiple = true), choices, optional = optional, notes = notes)
         val lone = choices.size == 1 && offered.none { it["completion"] == "<value>" }
-        if (syntax.type == ValueType.Enumeration(closed = true) && lone) return Argument(name, ValueType.Text(), choices, negatable = syntax.negatable, optional = optional)
+        if (syntax.type == ValueType.Enumeration(closed = true) && lone) return Argument(name, ValueType.Text(), choices, negatable = syntax.negatable, optional = optional, notes = notes)
         val yesNo = single && choices.toSet() == setOf("yes", "no")
         val ipv6 = syntax.type == ValueType.Unparsed(UNDOCUMENTED) && (command.firstOrNull() == "ipv6" || command.getOrNull(1)?.endsWith("6") == true)
         val type = when {
@@ -197,9 +232,12 @@ class InspectSchema(
             name in ported && syntax.type is ValueType.Integer -> ValueType.PortList
             else -> syntax.type
         }
-        val several = name in lined || name == "target" && command.firstOrNull() == "queue"
-        if (several && type !is ValueType.Many) return Argument(name, ValueType.Many(type), choices, optional = optional)
-        return Argument(name, type, choices, negatable = syntax.negatable, optional = optional)
+        // lists the syntax of the console shows as one value, as the lists a list of interfaces takes in and leaves out
+        val menu = command.dropLast(1).joinToString("/")
+        val negated = name in negatedIn[menu].orEmpty()
+        val several = name in lined || name in linedIn[menu].orEmpty() || negated || name == "target" && command.firstOrNull() == "queue"
+        if (several && type !is ValueType.Many) return Argument(name, ValueType.Many(type, negatable = negated), choices, optional = optional, notes = notes)
+        return Argument(name, type, choices, negatable = syntax.negatable, optional = optional, notes = notes)
     }
 
     private suspend fun completion(path: List<String>): List<Map<String, String>> {

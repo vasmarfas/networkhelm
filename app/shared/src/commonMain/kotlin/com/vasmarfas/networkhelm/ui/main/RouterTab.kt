@@ -67,6 +67,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
 class Recall {
@@ -138,6 +140,9 @@ class SavedWorkspaces(val current: String = "", val layouts: Map<String, List<Sa
 
 @Serializable
 data class SavedTunnel(val localPort: Int, val host: String, val port: Int)
+
+@Serializable
+data class SavedSize(val width: Float, val height: Float)
 
 enum class MenuView { WinBox, Native, RouterOs }
 
@@ -228,6 +233,11 @@ class RouterTab(
     private val workspacesFile get() = if (view == MenuView.RouterOs) "workspaces-$router-routeros.json" else "workspaces-$router.json"
     private val viewFile = "view-$router.txt"
     private val tunnelsFile = "tunnels-$router.json"
+    private val sizesFile = "window-sizes-$router.json"
+
+    // the size the user gave a window, by its title and first tab, for the next time it opens, as WinBox keeps it
+    private var sizes = emptyMap<String, SavedSize>()
+    private var keptSizes = emptyMap<String, SavedSize>()
     private var restored = false
     private var switching = false
     private var loads = 0
@@ -326,7 +336,8 @@ class RouterTab(
         val columns = spec.tabs.getOrNull(spec.selected)?.shown?.columns?.size ?: 0
         val strip = if (spec.selector) 0 else (spec.tabs.sumOf { it.title.length * 7 + 26 } + title.length * 9 + 150).coerceAtMost(1100)
         val height = if (spec.tabs.getOrNull(spec.selected)?.shown?.log == true) 560.dp else 440.dp
-        place(spec, DpOffset((16 + shift).dp, (16 + shift).dp), DpSize(maxOf(760, columns * 120 + 60, strip).dp, height))
+        val kept = sizes[sizeKey(spec)]?.let { DpSize(it.width.dp, it.height.dp) }
+        place(spec, DpOffset((16 + shift).dp, (16 + shift).dp), kept ?: DpSize(maxOf(760, columns * 120 + 60, strip).dp, height)).sized = kept != null
     }
 
     private fun packSpec(pack: Pack, path: MenuPath, arguments: Map<String, String>, start: Boolean = false): WindowSpec {
@@ -456,7 +467,10 @@ class RouterTab(
         }
         val tab = windowTab(title, path.toString())
         val shift = (workspace.windows.size % 8) * 24
-        val window = workspace.open(title, DpOffset((80 + shift).dp, (40 + shift).dp), DpSize(720.dp, 540.dp))
+        val kept = sizes["item|$path"]?.let { DpSize(it.width.dp, it.height.dp) }
+        val window = workspace.open(title, DpOffset((80 + shift).dp, (40 + shift).dp), kept ?: DpSize(720.dp, 540.dp))
+        window.sized = kept != null
+        window.shown = false
         items[window.id] = ItemSpec(title, path, id, tab.shown, tab.form, tab.labels, name, prefill, order, listed)
     }
 
@@ -552,21 +566,46 @@ class RouterTab(
     }
 
     fun place(spec: WindowSpec, position: DpOffset, size: DpSize): WindowState =
-        workspace.open(spec.title, position, size).also { specs[it.id] = spec }
+        workspace.open(spec.title, position, size).also {
+            specs[it.id] = spec
+            it.shown = false
+        }
 
     suspend fun keepLayout() {
         if (!restored) {
             routerFiles.opened(router)
+            sizes = readSizes()
+            keptSizes = sizes
             snapshotFlow { menu }.first { it != null }
             readWorkspaces()
             restoreLayout()
             restored = true
         }
-        snapshotFlow { layout() }.drop(1).collectLatest { layout ->
+        snapshotFlow { layout() to resized() }.drop(1).collectLatest { (layout, given) ->
+            // a window closed before the wait is over leaves its size all the same
+            sizes = sizes + given
             delay(500)
             if (!switching) saveLayout(layout)
+            if (sizes != keptSizes) {
+                keptSizes = sizes
+                storage.keep(sizesFile, json.encodeToString(sizesSerializer, sizes))
+            }
         }
     }
+
+    private fun sizeKey(spec: WindowSpec) = "${spec.title}|${spec.tabs.firstOrNull()?.path}"
+
+    private fun resized(): Map<String, SavedSize> = workspace.windows.filter { it.sized }.mapNotNull { window ->
+        (specs[window.id]?.let(::sizeKey) ?: items[window.id]?.let { "item|${it.path}" })?.let { it to SavedSize(window.size.width.value, window.size.height.value) }
+    }.toMap()
+
+    private suspend fun readSizes(): Map<String, SavedSize> = storage.read(sizesFile)?.let { text ->
+        try {
+            json.decodeFromString(sizesSerializer, text)
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }.orEmpty()
 
     suspend fun showWorkspace(name: String) {
         if (name == workspaceName) return
@@ -820,11 +859,12 @@ class RouterTab(
         val known = coroutineScope {
             parents.map { parent ->
                 async {
-                    parent to try {
+                    val found = try {
                         session.outline(parent).let { (it.children + it.commands).toSet() }
                     } catch (e: DeviceException) {
                         if (e.category == ErrorCategory.MissingItem) emptySet() else null
                     }
+                    parent to found
                 }
             }.awaitAll().toMap()
         }
@@ -990,6 +1030,7 @@ class RouterTab(
         const val LOG_ENTRY_WINDOWS = 8
         val layoutSerializer = ListSerializer(SavedWindow.serializer())
         val tunnelsSerializer = ListSerializer(SavedTunnel.serializer())
+        val sizesSerializer = MapSerializer(String.serializer(), SavedSize.serializer())
         val json = Json { ignoreUnknownKeys = true }
     }
 }

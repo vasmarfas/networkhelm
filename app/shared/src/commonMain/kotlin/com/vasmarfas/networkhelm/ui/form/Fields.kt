@@ -113,9 +113,9 @@ fun FieldEditor(argument: Argument, value: String, onChange: (String) -> Unit, m
                 }
             }
             if (type.closed && choices.size in 2..4 && choices.sumOf { named(it).length } <= 32) Segments(shown, choices, { named(it) }, onChange, modifier)
-            else Select(shown, choices, { argument.labels[it] ?: it.ifEmpty { none } }, onChange, modifier, apart = { it in argument.apart })
+            else Select(shown, choices, { argument.labels[it] ?: it.ifEmpty { none } }, onChange, modifier, apart = { it in argument.apart }, aside = { argument.notes[it] })
         }
-        type is ValueType.Many -> Lines(type, value, onChange, modifier, argument.choices, hidden = hide && type.element == ValueType.Secret)
+        type is ValueType.Many -> Lines(type, value, onChange, modifier, argument.choices, hidden = hide && type.element == ValueType.Secret, notes = argument.notes)
         type is ValueType.TimeWindow -> TimeWindowField(type, value, onChange, modifier)
         type is ValueType.Rate -> RateField(type, value, onChange, modifier)
         type is ValueType.ConnectionLimit -> ConnectionLimitField(type, value, onChange, modifier)
@@ -129,6 +129,7 @@ fun FieldEditor(argument: Argument, value: String, onChange: (String) -> Unit, m
         else -> Line(
             type, value, onChange, modifier, argument.choices,
             argument.default?.takeIf { it.isNotEmpty() } ?: argument.placeholder ?: hint(type).takeUnless { type is ValueType.Integer && argument.choices.isNotEmpty() },
+            argument.notes,
         )
     }
 }
@@ -176,7 +177,7 @@ fun NegationToggle(on: Boolean, onToggle: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun Line(type: ValueType, value: String, onChange: (String) -> Unit, modifier: Modifier, choices: List<String> = emptyList(), placeholder: String? = hint(type)) {
+private fun Line(type: ValueType, value: String, onChange: (String) -> Unit, modifier: Modifier, choices: List<String> = emptyList(), placeholder: String? = hint(type), notes: Map<String, String> = emptyMap()) {
     val state = synced(value, onChange)
     val mono = type is ValueType.Ip4 || type is ValueType.Ip4Prefix || type is ValueType.Ip4Range || type is ValueType.Ip6 ||
         type is ValueType.Ip6Prefix || type is ValueType.Ip || type is ValueType.Mac || type is ValueType.PortList || type is ValueType.Host || type == ValueType.Hex ||
@@ -186,7 +187,7 @@ private fun Line(type: ValueType, value: String, onChange: (String) -> Unit, mod
         if (choices.isEmpty()) {
             TextField(state, Modifier.weight(1f), placeholder = placeholder, mono = mono, error = invalid)
         } else {
-            Offered(choices, value, Modifier.weight(1f), { state.setTextAndPlaceCursorAtEnd(it) }) { opener ->
+            Offered(choices, value, Modifier.weight(1f), notes, { state.setTextAndPlaceCursorAtEnd(it) }) { opener ->
                 TextField(state, Modifier.fillMaxWidth(), placeholder = placeholder, mono = mono, error = invalid, trailing = opener)
             }
         }
@@ -301,7 +302,7 @@ private fun Suggestions(choices: List<String>, current: String, named: (String) 
 // a combo box as in WinBox: the field takes any text, and the arrow inside it opens the choices under the whole field.
 // The menu lies behind the field, as its anchor takes Enter, the space and the arrows that the field needs
 @Composable
-private fun Offered(choices: List<String>, current: String, modifier: Modifier, onPick: (String) -> Unit, field: @Composable (opener: @Composable () -> Unit) -> Unit) {
+private fun Offered(choices: List<String>, current: String, modifier: Modifier, notes: Map<String, String>, onPick: (String) -> Unit, field: @Composable (opener: @Composable () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     var width by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
@@ -315,7 +316,7 @@ private fun Offered(choices: List<String>, current: String, modifier: Modifier, 
                 ChoiceList(choices, current, { it }, { choice ->
                     onPick(choice)
                     open = false
-                }, minWidth = width)
+                }, aside = { notes[it] }, minWidth = width)
             },
             anchor = { Box(Modifier.fillMaxSize()) },
         )
@@ -342,7 +343,7 @@ private fun Flags(choices: List<String>, value: String, onChange: (String) -> Un
 }
 
 @Composable
-private fun Lines(type: ValueType.Many, value: String, onChange: (String) -> Unit, modifier: Modifier, choices: List<String>, hidden: Boolean) {
+private fun Lines(type: ValueType.Many, value: String, onChange: (String) -> Unit, modifier: Modifier, choices: List<String>, hidden: Boolean, notes: Map<String, String>) {
     val separator = type.separator
     val lines = value.split(separator)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -359,7 +360,7 @@ private fun Lines(type: ValueType.Many, value: String, onChange: (String) -> Uni
                         Spacer(Modifier.width(4.dp))
                     }
                     Box(Modifier.weight(1f)) {
-                        if (hidden) SecretField(synced(text, write), Modifier.fillMaxWidth()) else Line(type.element, text, write, Modifier.fillMaxWidth(), choices)
+                        if (hidden) SecretField(synced(text, write), Modifier.fillMaxWidth()) else Line(type.element, text, write, Modifier.fillMaxWidth(), choices, notes = notes)
                     }
                     IconButton(Lucide.ChevronDown, stringResource(Res.string.form_add_line), {
                         onChange(lines.toMutableList().also { it.add(index + 1, "") }.joinToString(separator))

@@ -26,12 +26,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -65,8 +67,10 @@ import com.composeunstyled.UnstyledIcon
 import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.hand
 import com.vasmarfas.networkhelm.ui.theme.Theme
+import kotlinx.coroutines.delay
 
 private val ResizeGrip = 6.dp
+private const val REVEAL_MILLIS = 150L
 
 @Composable
 internal fun InternalWindow(
@@ -89,8 +93,16 @@ internal fun InternalWindow(
     val titleColor = if ((!material || palette.title == null) && (active || inactiveTitle != null)) palette.onAccent else palette.text
     val size = if (window.maximized) viewport else window.size
     var holding by remember { mutableStateOf(false) }
+    // a router that answers slowly shows the window as it is filled in after a while
+    LaunchedEffect(window) {
+        if (!window.shown) {
+            delay(REVEAL_MILLIS)
+            window.shown = true
+        }
+    }
     Box(
         Modifier
+            .alpha(if (window.shown) 1f else 0f)
             .offset {
                 if (window.maximized) {
                     val (x, y) = scroll()

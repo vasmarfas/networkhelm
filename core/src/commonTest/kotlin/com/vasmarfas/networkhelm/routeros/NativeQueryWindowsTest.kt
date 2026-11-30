@@ -72,10 +72,11 @@ class NativeQueryWindowsTest {
     private class Objects(private val calls: MutableList<String>, private val run: NativeRun? = null, private val answers: Boolean = true, private val refusal: DeviceException? = null) : NativeObjects {
         var values: Map<String, String>? = null
         var rows: Map<Long, String> = emptyMap()
+        var table: List<Item> = emptyList()
 
         override suspend fun names(ref: PackNativeRef): Map<Long, String> = rows
 
-        override suspend fun read(spec: PackNative, limit: Int?): List<Item>? = emptyList()
+        override suspend fun read(spec: PackNative, limit: Int?): List<Item>? = table
 
         override suspend fun answers(spec: PackNative) = answers
 
@@ -231,10 +232,10 @@ class NativeQueryWindowsTest {
         val query = PackQuery(false, request, 0xFE000F, 0xFE0011, 0xFE0004)
         val windows = windows(Objects(ArrayList()).also { it.rows = mapOf(2L to "ether1", 1L to "lo") })
         val schema = windows.schema(MenuPath.parse("native/22/q1"), PackNative(listOf(22), emptyList(), query = query), lists = true)
-        assertEquals(listOf("all", "lo", "ether1"), schema.argument("interface")?.choices)
+        assertEquals(listOf("all", "ether1", "lo"), schema.argument("interface")?.choices)
         assertEquals(ValueType.Enumeration(closed = true), schema.argument("interface")?.type)
         assertEquals(mapOf("lo" to "lo", "ether1" to "ether1"), schema.argument("interface")?.labels)
-        assertEquals(listOf("lo", "ether1"), schema.argument("several")?.choices)
+        assertEquals(listOf("ether1", "lo"), schema.argument("several")?.choices)
         assertEquals(ValueType.Enumeration(multiple = true, closed = true), schema.argument("several")?.type)
         assertTrue(schema.argument("address")?.choices.orEmpty().isEmpty())
         assertTrue(schema.argument("count")?.choices.orEmpty().isEmpty())
@@ -355,5 +356,24 @@ class NativeQueryWindowsTest {
         val alive = windows(Objects(ArrayList(), answers = true)).alive(listOf(packOf("native/22/q1")))
         assertEquals(1, alive.size)
         assertTrue(windows(Objects(ArrayList(), answers = false)).alive(listOf(packOf("native/22/q1"))).isEmpty())
+    }
+
+    @Test
+    fun theNamesOfADropdownStandAsWinBoxShowsThemWithTheCommentsTheMirrorOfTheirTableGives() = runTest {
+        val interfaces = PackNativeRef(listOf(20, 0), listOf(0x10006))
+        val query = PackQuery(false, listOf(PackNativeField("interface", 1, "enm", letter = "u", refers = interfaces, writable = true)), 0xFE000F, 0xFE0011, 0xFE0004)
+        val objects = Objects(ArrayList()).also {
+            it.rows = mapOf(1L to "lo", 2L to "vlan10", 3L to "vlan5")
+            it.table = listOf(Item("*1", mapOf("name" to "lo")), Item("*2", mapOf("name" to "vlan10", "comment" to "office")), Item("*3", mapOf("name" to "vlan5", "comment" to "")))
+        }
+        val windows = windows(objects)
+        val path = MenuPath.parse("native/22/q1")
+        val asked = PackNative(listOf(22), emptyList(), query = query)
+        assertEquals(listOf("lo", "vlan5", "vlan10"), windows.schema(path, asked, lists = true).argument("interface")?.choices)
+        val mirror = PackNative(listOf(20, 0), listOf(PackNativeField("name", 0x10006, "string"), PackNativeField("comment", 0xFE0009, "string")))
+        windows.keep(listOf(Pack(menu = listOf("Interfaces"), window = PackWindow("Interfaces", listOf(PackTab("Interfaces", "interface"))), paths = mapOf("interface" to PackPath(mirror = mirror)))))
+        val noted = windows.schema(path, asked, lists = true).argument("interface")
+        assertEquals(listOf("lo", "vlan5", "vlan10"), noted?.choices)
+        assertEquals(mapOf("vlan10" to "office"), noted?.notes)
     }
 }

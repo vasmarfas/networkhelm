@@ -1,7 +1,7 @@
 package com.vasmarfas.networkhelm.ui.files
 
+import com.vasmarfas.networkhelm.model.naturalOrder
 import com.vasmarfas.networkhelm.ui.table.SortKey
-import com.vasmarfas.networkhelm.ui.table.naturalOrder
 
 class TreeRow(val entry: Entry, val depth: Int, val open: Boolean, val count: Int?, val size: Long?)
 

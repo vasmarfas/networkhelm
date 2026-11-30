@@ -44,6 +44,8 @@ data class Argument(
     // the choices stand as radio buttons in a row; editable: besides the choices the field takes a number that is typed
     val radio: Boolean = false,
     val editable: Boolean = false,
+    // what the router says of each choice, as the comment of an interface, shown beside it
+    val notes: Map<String, String> = emptyMap(),
 ) {
     fun word(on: Boolean): String = when {
         type != ValueType.Flag -> if (on) "yes" else "no"

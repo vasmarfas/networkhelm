@@ -7,6 +7,7 @@ import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.ListEvent
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.NodeKind
+import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.packs.Pack
 import com.vasmarfas.networkhelm.packs.PackNative
 import com.vasmarfas.networkhelm.packs.PackNativeField
@@ -139,6 +140,21 @@ class NativeWindowsTest {
     fun anEnumerationOffersTheNamesTheRouterGivesAndNotTheBlankOfAFieldNotSet() = runTest {
         val mode = PackNative(listOf(120, 6), listOf(PackNativeField("mode", 0x1, "enm", names = mapOf(0L to "", 1L to "Router", 2L to "Bridge"))), single = true, edit = true)
         assertEquals(listOf("Router", "Bridge"), native(Side()).schema(MenuPath.parse("native/120/6"), mode).arguments.single().choices)
+    }
+
+    @Test
+    fun aListOfAFormIsALineForEachValueWithTheChoicesOfItsElement() = runTest {
+        val days = PackNativeField("day", 0x2, "enm", names = mapOf(1L to "mon", 2L to "tue"))
+        val form = PackNative(
+            listOf(120, 7),
+            listOf(PackNativeField("days", 0x1, "multi", parts = listOf(days)), PackNativeField("servers", 0x3, "multiipaddr")),
+            single = true,
+            edit = true,
+        )
+        val (each, servers) = native(Side()).schema(MenuPath.parse("native/120/7"), form).arguments
+        assertEquals(ValueType.Many(ValueType.Enumeration(closed = true), separator = ", "), each.type)
+        assertEquals(listOf("mon", "tue"), each.choices)
+        assertEquals(ValueType.Many(ValueType.Ip4), servers.type)
     }
 
     @Test

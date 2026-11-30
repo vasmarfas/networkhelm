@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.dp
 import com.vasmarfas.networkhelm.FakeRouter
 import com.vasmarfas.networkhelm.app.MemoryStorage
 import com.vasmarfas.networkhelm.model.Argument
@@ -243,5 +244,24 @@ class UpdateWindowTest {
         waitForIdle()
         onNodeWithTag("changelog").assertExists()
         onAllNodesWithTag("problem").assertCountEquals(0)
+    }
+
+    @Test
+    fun theListOfChangesGrowsWithTheWindowAndTheWindowOpensAgainAtTheSizeItWasGiven() = runDesktopComposeUiTest(1100, 800) {
+        val tab = opened(UpdateRouter())
+        val window = tab.workspace.windows.single()
+        fun box() = onNodeWithTag("changelog").fetchSemanticsNode().size.height
+        waitForIdle()
+        val before = box()
+        // a window opens no taller than the room below it, so the test keeps within it
+        runOnIdle { window.resize(0, 1, 0.dp, 100.dp) }
+        waitForIdle()
+        assertTrue(box() >= before + 80, "the list of changes was $before high and is ${box()} now")
+        val size = window.size
+        runOnIdle { tab.workspace.close(window) }
+        waitForIdle()
+        runOnIdle { tab.open(MenuEntry("Check For Updates", update.toString())) }
+        waitForIdle()
+        assertEquals(size, tab.workspace.windows.single().size)
     }
 }

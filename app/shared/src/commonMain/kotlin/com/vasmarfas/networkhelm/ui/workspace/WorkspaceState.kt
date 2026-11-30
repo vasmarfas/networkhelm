@@ -23,10 +23,13 @@ class WindowState internal constructor(val id: Long, title: String, position: Dp
     var minimized by mutableStateOf(false)
     var maximized by mutableStateOf(false)
 
+    // a window of a router shows once its content stands at its size, not while the router fills it in
+    var shown by mutableStateOf(true)
+
     var closeGuard: (() -> Boolean)? = null
 
     var sized = false
-        private set
+        internal set
 
     // x: -1 for the left edge, 1 for the right; y: -1 for the top edge, 1 for the bottom; 0 leaves that size alone. The left and the
     // top edge stop at the edge of the workspace

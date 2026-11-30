@@ -116,6 +116,7 @@ import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.model.closedBy
 import com.vasmarfas.networkhelm.model.lacks
+import com.vasmarfas.networkhelm.model.naturalOrder
 import com.vasmarfas.networkhelm.model.sensitive
 import com.vasmarfas.networkhelm.offline.addsOf
 import com.vasmarfas.networkhelm.packs.MenuEntry
@@ -178,7 +179,6 @@ import com.vasmarfas.networkhelm.ui.table.TableColumn
 import com.vasmarfas.networkhelm.ui.table.TableLayout
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.table.TableState
-import com.vasmarfas.networkhelm.ui.table.naturalOrder
 import com.vasmarfas.networkhelm.ui.table.rowsAsCsv
 import com.vasmarfas.networkhelm.ui.table.rowsAsJson
 import com.vasmarfas.networkhelm.ui.table.rowsAsTabs
@@ -270,6 +270,7 @@ fun PathWindow(
     onOpenItem: (String, MenuPath, String?, String?, Map<String, String>, List<String>, Map<String, String>) -> Unit,
     onOpenWindow: (MenuEntry) -> Unit,
     tabsInTitle: Boolean = false,
+    onShown: () -> Unit = {},
     onFit: (Dp) -> Unit = {},
     onClose: () -> Unit,
 ) {
@@ -283,6 +284,10 @@ fun PathWindow(
             }
         }
     }
+    var filled by remember(spec) { mutableStateOf(false) }
+    // a window of settings also waits for the kinds of its tabs, which fit it to its form
+    val ready = filled && (!settings || kinds.isNotEmpty())
+    LaunchedEffect(ready) { if (ready) onShown() }
     // settings that share the window with tables only make it taller: the tables keep the room
     val grow = remember(onFit) { { more: Dp -> if (more > 0.dp) onFit(more) } }
     val fit = when {
@@ -294,7 +299,7 @@ fun PathWindow(
         if (spec.selector && !tabsInTitle) Row(Modifier.fillMaxWidth().background(Theme.palette.raised).padding(horizontal = 8.dp, vertical = 4.dp)) { ModeSelect(spec) }
         else if (spec.tabs.size > 1 && !tabsInTitle) TabStrip(spec.tabs.map { it.title }, spec.selected, { spec.selected = it }, Modifier.fillMaxWidth().background(Theme.palette.raised))
         val shown = spec.tabs[spec.selected]
-        key(shown.path) { PathView(session, shown, tables, onOpenItem, onOpenWindow, onClose, { settings = true }, fit) }
+        key(shown.path) { PathView(session, shown, tables, onOpenItem, onOpenWindow, onClose, { settings = true }, fit, onFilled = { filled = true }) }
     }
 }
 
@@ -322,6 +327,7 @@ private fun PathView(
     onClose: () -> Unit,
     onSettings: () -> Unit,
     onFit: (Dp) -> Unit,
+    onFilled: () -> Unit,
 ) {
     val path = tab.path
     session.device.closedBy(path)?.let { property ->
@@ -345,6 +351,9 @@ private fun PathView(
     val result = described
     val schema = result?.schema
     val lacking = session.device.lacks(path)
+    // a form tells the window when its values are in. A table stands once the menu is described and takes its rows open, as the tables of WinBox do
+    val waits = schema?.kind == NodeKind.Settings
+    LaunchedEffect(result != null && !waits) { if (result != null && !waits) onFilled() }
     when {
         result == null -> Note(stringResource(Res.string.window_loading))
         lacking.isNotEmpty() && (result.missing || schema?.kind == NodeKind.Command) ->
@@ -357,7 +366,7 @@ private fun PathView(
         schema?.kind == NodeKind.Settings -> {
             val spec = remember(tab) { ItemSpec(tab.title, path, null, tab.shown, tab.form, tab.labels) }
             LaunchedEffect(Unit) { onSettings() }
-            ItemForm(session, spec, onTitle = {}, onClose = onClose, onCopy = {}, onOpenWindow = onOpenWindow, onFit = onFit)
+            ItemForm(session, spec, onTitle = {}, onClose = onClose, onCopy = {}, onOpenWindow = onOpenWindow, onShown = onFilled, onFit = onFit)
         }
         schema?.kind == NodeKind.Command -> CommandView(session, tab, schema, onClose)
         else -> Note(stringResource(Res.string.window_not_ready))

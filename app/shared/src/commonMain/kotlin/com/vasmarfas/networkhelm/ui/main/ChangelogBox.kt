@@ -16,6 +16,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.composeunstyled.Text
 import com.vasmarfas.networkhelm.ui.kit.Selectable
@@ -25,7 +26,7 @@ import com.vasmarfas.networkhelm.ui.theme.Theme
 val LocalChangelog = staticCompositionLocalOf<(suspend (String) -> String?)?> { null }
 
 @Composable
-internal fun ChangelogBox(own: String?, version: String?, fetchable: Boolean) {
+internal fun ChangelogBox(own: String?, version: String?, fetchable: Boolean, extra: Dp = 0.dp) {
     val fetch = LocalChangelog.current
     val fetched by produceState<String?>(null, own == null, fetchable, version) {
         value = null
@@ -33,7 +34,7 @@ internal fun ChangelogBox(own: String?, version: String?, fetchable: Boolean) {
     }
     val palette = Theme.palette
     val shape = RoundedCornerShape(Theme.metrics.radius)
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(240.dp).clip(shape).background(palette.surface).border(1.dp, palette.line, shape).testTag("changelog")) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(240.dp + extra).clip(shape).background(palette.surface).border(1.dp, palette.line, shape).testTag("changelog")) {
         Selectable {
             Text((own ?: fetched).orEmpty().trimEnd(), Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp), style = Theme.type.mono)
         }

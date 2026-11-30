@@ -114,7 +114,7 @@ class PackFieldsTest {
         val session = PackFieldsSession(PrintedSession(), emptyList())
         val port = session.describe(MenuPath.parse("interface/bridge/port"))
         assertEquals(ValueType.Text(), port.argument("interface")?.type)
-        assertEquals(listOf("ether1", "bridge1"), port.argument("interface")?.choices)
+        assertEquals(listOf("bridge1", "ether1"), port.argument("interface")?.choices)
         assertEquals(listOf("bridge1"), port.argument("bridge")?.choices)
         val filter = session.describe(MenuPath.parse("ip/firewall/filter"))
         assertEquals(listOf("all", "LAN"), filter.argument("in-interface-list")?.choices)

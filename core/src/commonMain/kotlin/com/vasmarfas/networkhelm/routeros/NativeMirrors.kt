@@ -1,6 +1,9 @@
 package com.vasmarfas.networkhelm.routeros
 
+import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.Item
+import com.vasmarfas.networkhelm.model.MenuSchema
+import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.model.duration
 import com.vasmarfas.networkhelm.packs.MIRROR_TIME
 import com.vasmarfas.networkhelm.packs.NATIVE_NO_KEY
@@ -108,6 +111,29 @@ internal fun stamp(seconds: Long): String {
     val year = yearOfEra + era * 400 + if (calendarMonth <= 2) 1 else 0
     val time = seconds - days * DAY
     return "$year-${two(calendarMonth)}-${two(day)} ${two(time / 3_600)}:${two(time % 3_600 / 60)}:${two(time % 60)}"
+}
+
+// the kinds of the descriptions of the router that hold a list of values, multi naming its element in a part. A text of several lines is one value
+private val LIST_KINDS = setOf("multi", "multistring", "multinumber", "multibignumber", "multiipaddr", "multiip6addr", "multinetwork", "multiraw", "multinumberrange", "multitristate")
+
+// the console shows as one value what the window of the WinBox port holds as a list, as the allowed addresses of a WireGuard peer or the options of a
+// network of DHCP: such a field takes a line for each value, or a mark for each word of a closed enumeration, as WinBox shows it
+internal fun listedBy(mirror: PackNative?, schema: MenuSchema): MenuSchema {
+    val kinds = mirror?.fields.orEmpty().filter { it.kind in LIST_KINDS }.associate { it.name to it.kind }
+    if (kinds.isEmpty()) return schema
+    val arguments = schema.arguments.map { argument -> kinds[argument.name]?.let { argument.listed(it) } ?: argument }
+    return MenuSchema(schema.path, schema.kind, schema.children, schema.commands, arguments, schema.listens, schema.prefill, schema.lacks)
+}
+
+private fun Argument.listed(kind: String): Argument {
+    val shape = type
+    return when {
+        shape is ValueType.Many || shape is ValueType.TimeWindow || shape == ValueType.PortList || shape == ValueType.YesNo || shape == ValueType.Flag || shape == ValueType.Switch -> this
+        shape is ValueType.Enumeration && shape.multiple -> this
+        shape is ValueType.Enumeration && shape.closed && kind != "multitristate" && !negatable -> copy(type = ValueType.Enumeration(multiple = true, closed = true))
+        // the ! of the console goes to each value: a word of the hotspot of a rule, an address of a filter of the sniffer
+        else -> copy(type = ValueType.Many(shape, negatable = negatable || kind == "multitristate"), negatable = false)
+    }
 }
 
 private fun field(name: String, key: Int, kind: String, letter: String) = PackNativeField(name, key, kind, letter = letter)

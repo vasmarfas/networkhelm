@@ -184,6 +184,7 @@ fun ItemForm(
     onClose: () -> Unit,
     onCopy: (Map<String, String>) -> Unit,
     onOpenWindow: (MenuEntry) -> Unit,
+    onShown: () -> Unit = {},
     onFit: (Dp) -> Unit = {},
 ) {
     val palette = Theme.palette
@@ -204,6 +205,9 @@ fun ItemForm(
     val copier = rememberCopier()
     var have by remember { mutableIntStateOf(0) }
     var need by remember { mutableIntStateOf(0) }
+    // the list of changes of the update window takes the height the window has beyond its fields
+    var stretch by remember { mutableIntStateOf(0) }
+    LaunchedEffect(have, need) { if (have > 0) stretch = maxOf(0, have - need + stretch) }
     var buttons by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     LaunchedEffect(have, need, buttons, onFit) {
@@ -253,6 +257,9 @@ fun ItemForm(
     var printed by remember(spec) { mutableStateOf(spec.listed.keys.toList().takeIf { it.isNotEmpty() }) }
     // kept over a watch that starts again: a row that went while the link was down closes the dialog as well
     var seen by remember(spec) { mutableStateOf(spec.listed.isNotEmpty()) }
+    // the fields with their values and the size fitted to them come in one frame
+    val ready = schema != null && (seen || fresh && kind != NodeKind.Settings) && have > 0 || problem != null
+    LaunchedEffect(ready) { if (ready) onShown() }
     LaunchedEffect(session, spec.path, id, kind == NodeKind.Settings, linked) {
         val updates = when {
             !linked -> return@LaunchedEffect
@@ -593,7 +600,7 @@ fun ItemForm(
                                         if (above && line) GroupLine()
                                         above = true
                                         line = false
-                                        ChangelogBox(owner.value(field), owner.value("latest-version"), fetchable = !native)
+                                        ChangelogBox(owner.value(field), owner.value("latest-version"), fetchable = !native, extra = with(density) { stretch.toDp() })
                                         continue
                                     }
                                     val argument = described?.argument(field)

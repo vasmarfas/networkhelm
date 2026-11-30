@@ -1,15 +1,7 @@
 package com.vasmarfas.networkhelm.ui.table
 
+import com.vasmarfas.networkhelm.model.naturalOrder
 import kotlin.math.pow
-
-val naturalOrder: Comparator<String> = Comparator { a, b ->
-    when {
-        a.isEmpty() && b.isEmpty() -> 0
-        a.isEmpty() -> 1
-        b.isEmpty() -> -1
-        else -> compareRuns(a, b)
-    }
-}
 
 // empty cells first, then values that read as a number, an interval or a date by magnitude, then text in natural order
 internal class CellKey(private val rank: Int, private val magnitude: Double, private val text: String) : Comparable<CellKey> {
@@ -70,48 +62,6 @@ private fun magnitude(text: String): Double? {
 
 private fun stamp(year: Int, month: Int, day: Int, hour: String, minute: String, second: String) =
     ((year * 12L + month) * 31 + day) * 86400.0 + (hour.toIntOrNull() ?: 0) * 3600 + (minute.toIntOrNull() ?: 0) * 60 + (second.toIntOrNull() ?: 0)
-
-private fun compareRuns(a: String, b: String): Int {
-    var i = 0
-    var j = 0
-    while (i < a.length && j < b.length) {
-        if (a[i].isDigit() && b[j].isDigit()) {
-            val endA = digitsEnd(a, i)
-            val endB = digitsEnd(b, j)
-            val result = compareNumbers(a, i, endA, b, j, endB)
-            if (result != 0) return result
-            i = endA
-            j = endB
-        } else {
-            val result = a[i].lowercaseChar().compareTo(b[j].lowercaseChar())
-            if (result != 0) return result
-            i++
-            j++
-        }
-    }
-    return (a.length - i) - (b.length - j)
-}
-
-private fun digitsEnd(text: String, from: Int): Int {
-    var at = from
-    while (at < text.length && text[at].isDigit()) at++
-    return at
-}
-
-// the runs are compared where they stand: leading zeros skipped, the longer number the greater, then digit by digit
-private fun compareNumbers(a: String, fromA: Int, endA: Int, b: String, fromB: Int, endB: Int): Int {
-    var i = fromA
-    var j = fromB
-    while (i < endA && a[i] == '0') i++
-    while (j < endB && b[j] == '0') j++
-    if (endA - i != endB - j) return (endA - i) - (endB - j)
-    while (i < endA) {
-        if (a[i] != b[j]) return a[i].compareTo(b[j])
-        i++
-        j++
-    }
-    return 0
-}
 
 fun <K> select(selected: Set<K>, anchor: K?, clicked: K, order: List<K>, ctrl: Boolean, shift: Boolean): Pair<Set<K>, K?> {
     if (shift && anchor != null) {
