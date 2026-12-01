@@ -53,13 +53,19 @@ private val asking = listOf("band", "channel-width", "country", "installation", 
 
 // the channels of the band and the width the form holds, beside the field of a frequency; the wireless package tells which
 // of them its radio and country allow
-internal fun channelPicker(session: DeviceSession, path: MenuPath, field: String, names: Set<String>, form: FormState, element: String?): (@Composable () -> Unit)? {
+internal fun channelPicker(session: DeviceSession, path: MenuPath, field: String, names: Set<String>, form: FormState, element: String?, separator: String? = null): (@Composable () -> Unit)? {
     val fields = fieldsOf(field, names) ?: return null
-    return { ChannelPicker(session, path.toString() == WIRELESS, field, fields, form, element) }
+    return { ChannelPicker(session, path.toString() == WIRELESS, field, fields, form, element, separator) }
+}
+
+// the frequencies of wifi are a list: a channel picked goes into it, or out of it where it stands there
+internal fun toggled(list: String, value: String, separator: String): String {
+    val values = list.split(',').map(String::trim).filter(String::isNotEmpty)
+    return (if (value in values) values - value else values + value).joinToString(separator)
 }
 
 @Composable
-private fun ChannelPicker(session: DeviceSession, wireless: Boolean, field: String, fields: ChannelFields, form: FormState, element: String?) {
+private fun ChannelPicker(session: DeviceSession, wireless: Boolean, field: String, fields: ChannelFields, form: FormState, element: String?, separator: String?) {
     var open by remember { mutableStateOf(false) }
     var allowed by remember { mutableStateOf<Set<Int>?>(null) }
     var single by remember { mutableStateOf<Set<Int>?>(null) }
@@ -110,7 +116,7 @@ private fun ChannelPicker(session: DeviceSession, wireless: Boolean, field: Stri
                 choices, form.value(field),
                 { value -> byMhz[value]?.let { stringResource(Res.string.wifi_choice, it.mhz, it.number) } ?: value },
                 { value ->
-                    form.edit(field, value)
+                    form.edit(field, separator?.let { toggled(form.value(field).orEmpty(), value, it) } ?: value)
                     open = false
                 },
                 dimmed = { barred(it) },

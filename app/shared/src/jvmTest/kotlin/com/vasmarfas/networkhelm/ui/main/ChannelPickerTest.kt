@@ -75,7 +75,50 @@ class ChannelPickerTest {
         ),
     )
 
+    // a channel of wifi takes a list of frequencies
+    private val wifiPath = MenuPath.parse("interface/wifi/channel")
+
+    private val wifi = FakeRouter(
+        mapOf(wifiPath.toString() to listOf(Item("*1", mapOf("name" to "ch1", "band" to "2ghz-ax", "width" to "20mhz", "frequency" to "2412,2437")))),
+        schemas = mapOf(
+            wifiPath.toString() to MenuSchema(
+                wifiPath, NodeKind.List, emptyList(), listOf("add", "print", "remove", "set"),
+                listOf(
+                    Argument("name", ValueType.Text()),
+                    Argument("band", ValueType.Enumeration(closed = true), choices = listOf("2ghz-ax", "5ghz-ax")),
+                    Argument("width", ValueType.Enumeration(closed = true), choices = listOf("20mhz", "20/40mhz")),
+                    Argument("frequency", ValueType.Many(ValueType.Text())),
+                ),
+            ),
+        ),
+    )
+
     private fun SkikoComposeUiTest.shown(text: String) = onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun SkikoComposeUiTest.typed(text: String) =
+        onAllNodes(hasSetTextAction() and hasAnyAncestor(hasTestTag("field-frequency")) and hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun aChannelPickedForAListOfFrequenciesGoesIntoTheList() = runDesktopComposeUiTest(1200, 900) {
+        Locale.setDefault(Locale.ENGLISH)
+        val storage = MemoryStorage()
+        val tab = RouterTab(wifi, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}) } }
+        tab.openItem("Channel", wifiPath, "*1")
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("channels-frequency")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("channels-frequency").performClick()
+        waitUntil(timeoutMillis = 5_000) { shown("2462 (channel 11)") }
+        onNodeWithText("2462 (channel 11)").performClick()
+        waitUntil(timeoutMillis = 5_000) { typed("2462") }
+        assertEquals(true, typed("2412") && typed("2437"), "the frequencies before stay")
+    }
+
+    @Test
+    fun aChannelAlreadyInTheListLeavesIt() {
+        assertEquals("2412,2437,2462", toggled("2412,2437", "2462", ","))
+        assertEquals("2412, 2462", toggled("2412, 2437, 2462", "2437", ", "))
+        assertEquals("2412", toggled("", "2412", ","))
+    }
 
     @Test
     fun theChannelsOfTheBandAndWidthOfTheFormAreOfferedAsTheRouterAllowsThem() = runDesktopComposeUiTest(1200, 900) {

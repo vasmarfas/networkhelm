@@ -49,7 +49,10 @@ private val leading = listOf("name", "enabled", "interface")
 
 private val commandOnly = setOf("numbers", "copy-from", "place-before")
 
-private val ticked = setOf("ciphers", "days", "dhcp-options", "policy", "security.eap-methods", "slaves", "supported-bands", "trap-generators")
+private val ticked = setOf(
+    "ad-structures", "authentication-types", "ciphers", "days", "dhcp-options", "header-stack", "interworking.authentication-types", "ipv6-next-header",
+    "policy", "secondary-paths", "security.eap-methods", "slaves", "supported-bands", "supported-hw-caps", "trap-generators",
+)
 // besides the names WinBox shows as lists over its port and the console as one value, where the name means the same in every menu (audit of 30.11.2026)
 private val lined = setOf(
     "address-lists", "arp-ip-targets", "communities", "default-route-tables", "discovery-interfaces", "dns-servers", "eap-methods", "export-route-targets",
@@ -59,23 +62,52 @@ private val lined = setOf(
     "caps-man-certificate-common-names", "caps-man-names", "caps-manager", "client-address", "client-allowed-address", "client-dns", "denied-oids",
     "dhcp-option", "doh-servers", "exclude-groups", "ip-addresses", "prefix-address-lists", "slave-configurations", "split-dns", "split-include",
     "static-dns", "transport-addresses", "trap-target", "wins-server",
+    "allowed-function-codes", "container-command-lines", "down-flood-thresholds", "extra-mounts", "firewall-redirects", "http-codes",
+    "interworking.3gpp-info", "interworking.connection-capabilities", "interworking.domain-names", "interworking.operational-classes",
+    "interworking.operator-names", "interworking.realms", "interworking.realms-raw", "interworking.roaming-ois", "interworking.venue-names",
+    "required-hw-devices", "required-mounts", "source-addresses", "steering.neighbor-group", "up-flood-thresholds",
 )
 
 // lists under names that mean one value in other menus, by the menu
 private val linedIn = mapOf(
+    "app" to setOf("environment"),
     "interface/bridge/mdb" to setOf("interface"),
     "interface/list" to setOf("include", "exclude"),
+    "interface/wifi" to setOf("channel.secondary-frequency"),
+    "interface/wifi/channel" to setOf("secondary-frequency"),
+    "interface/wifi/configuration" to setOf("channel.secondary-frequency"),
+    "interface/wifi/interworking" to setOf(
+        "3gpp-info", "connection-capabilities", "domain-names", "operational-classes", "operator-names", "realms", "realms-raw", "roaming-ois", "venue-names",
+    ),
+    "interface/wifi/steering" to setOf("neighbor-group"),
     "ip/dhcp-relay" to setOf("dhcp-server"),
+    "ip/dhcp-server/alert" to setOf("valid-server"),
+    "ip/dhcp-server/lease" to setOf("routes"),
     "ip/dhcp-server/network" to setOf("gateway"),
     "ip/ipsec/policy" to setOf("peer"),
     "ip/proxy" to setOf("port", "src-address"),
     "ipv6/dhcp-relay" to setOf("dhcp-server"),
     "ipv6/nd" to setOf("dns", "pref64"),
-    "ppp/profile" to setOf("address-list"),
+    "ppp/profile" to setOf("address-list", "dns-server"),
     "routing/bfd/configuration" to setOf("addresses"),
     "routing/gmp" to setOf("groups", "sources"),
+    "routing/settings" to setOf("policy-rules"),
     "snmp/community" to setOf("addresses"),
     "system/leds" to setOf("interface", "leds"),
+    "tool/romon" to setOf("secrets"),
+    "tool/romon/port" to setOf("secrets"),
+    "tool/traffic-generator/packet-template" to setOf(
+        "ip-frag-off", "ip-id", "ipv6-flow-label", "ipv6-hop-limit", "ipv6-traffic-class", "tcp-ack", "tcp-data-offset", "tcp-syn", "tcp-urgent-pointer",
+        "tcp-window-size", "vlan-id",
+    ),
+    "tool/traffic-generator/raw-packet-template" to setOf("ip-header-offset", "ipv6-header-offset", "random-ranges", "udp-header-offset"),
+)
+
+// the frequencies wifi picks its channel from, each a number or a range as 5180-5240:20
+private val rangedIn = mapOf(
+    "interface/wifi" to "channel.frequency",
+    "interface/wifi/channel" to "frequency",
+    "interface/wifi/configuration" to "channel.frequency",
 )
 
 // lists whose every value takes a ! of its own
@@ -234,6 +266,7 @@ class InspectSchema(
         }
         // lists the syntax of the console shows as one value, as the lists a list of interfaces takes in and leaves out
         val menu = command.dropLast(1).joinToString("/")
+        if (rangedIn[menu] == name) return Argument(name, ValueType.Many(ValueType.Text()), choices, optional = optional, notes = notes)
         val negated = name in negatedIn[menu].orEmpty()
         val several = name in lined || name in linedIn[menu].orEmpty() || negated || name == "target" && command.firstOrNull() == "queue"
         if (several && type !is ValueType.Many) return Argument(name, ValueType.Many(type, negatable = negated), choices, optional = optional, notes = notes)

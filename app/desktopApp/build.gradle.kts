@@ -182,7 +182,8 @@ tasks.register<Zip>("packagePortableZip") {
 }
 
 val webAppResources = tasks.register<Sync>("webAppResources") {
-    from(project(":app:webApp").layout.buildDirectory.dir("bundle"))
+    // both bundles carry skiko inside them and fetch its wasm by the hashed name, also the JS fallback: the plain copies are never asked for
+    from(project(":app:webApp").layout.buildDirectory.dir("bundle")) { exclude("skiko.wasm", "skiko.mjs", "skikod8.mjs") }
     into(layout.buildDirectory.dir("appResources/common/web"))
     dependsOn(":app:webApp:webAppBundle")
 }

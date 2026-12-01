@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.miknative
 
+import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
 import com.vasmarfas.networkhelm.winbox.WinBoxBookException
 import com.vasmarfas.networkhelm.winbox.WinBoxSession
 import kotlin.test.Test
@@ -122,5 +123,107 @@ class WinBoxAddressBookTest {
         out.write(length(3))
         out.write(byteArrayOf(1, 2, 3))
         assertFailsWith<WinBoxBookException> { WinBoxAddressBook.read(out.toByteArray()) }
+    }
+
+    private fun ansi(text: String) = ApiEncoding.Windows1251.encode(text)
+
+    // the encoder of M2Message writes UTF-8 only, WinBox 3 on a Russian Windows writes cp1251
+    private fun ansiMessage(vararg fields: Pair<Int, String>): ByteArray {
+        val out = ByteSink()
+        out.write(byteArrayOf('M'.code.toByte(), '2'.code.toByte()))
+        for ((key, value) in fields) {
+            out.write(byteArrayOf(key.toByte(), 0, 0, 0x21, ansi(value).size.toByte()))
+            out.write(ansi(value))
+        }
+        return out.toByteArray()
+    }
+
+    @Test
+    fun theTextOfABookOfWinBox3IsReadInCp1251() {
+        val message = ansiMessage(address to "router.example.net", user to "operator", password to "пароль-3", comment to "Маршрутизатор в стойке", group to "Лаборатория")
+        val session = read(byteArrayOf(0x0D, 0xF0.toByte(), 0x1D, 0xC0.toByte()) + length(message.size) + message).single()
+        assertEquals("router.example.net", session.address)
+        assertEquals("пароль-3", session.password)
+        assertEquals("Маршрутизатор в стойке", session.comment)
+        assertEquals("Лаборатория", session.group)
+    }
+
+    private fun export(vararg sessions: List<Pair<String, ByteArray>>): ByteArray {
+        val out = ByteSink()
+        out.write(byteArrayOf(0x0F, 0x10, 0xC0.toByte(), 0xBE.toByte()))
+        for (session in sessions) {
+            for ((name, value) in session) {
+                val size = 1 + name.length + value.size
+                out.write(byteArrayOf(size.toByte(), (size shr 8).toByte(), name.length.toByte()))
+                out.write(name.encodeToByteArray())
+                out.write(value)
+            }
+            out.write(byteArrayOf(0, 0))
+        }
+        return out.toByteArray()
+    }
+
+    // the fields in the order and form WinBox 3.41 exported them on a Russian Windows 7
+    private fun exported(host: String, login: String, password: String?, group: String, note: String) = listOfNotNull(
+        "group" to ansi(group),
+        "host" to ansi(host),
+        "keep-pwd" to byteArrayOf(if (password == null) 0 else 1),
+        "login" to ansi(login),
+        "note" to ansi(note),
+        password?.let { "pwd" to ansi(it) },
+        "secure-mode" to byteArrayOf(0),
+        "type" to ansi("addr"),
+    )
+
+    @Test
+    fun anExportOfWinBox3KeepsItsAddressLoginPasswordGroupAndNote() {
+        val sessions = read(
+            export(
+                exported("192.0.2.31:8292", "rd-test", "s3cret-A1", "Lab", "CHR core"),
+                exported("02:00:00:00:00:09", "admin", "mac-pass-2", "", ""),
+                exported("router.example.net", "operator", "пароль-3", "Лаборатория", "Маршрутизатор в стойке"),
+                exported("198.51.100.7", "nopass", null, "Lab", "no saved password"),
+            ),
+        )
+        assertEquals(listOf("192.0.2.31:8292", "02:00:00:00:00:09", "router.example.net", "198.51.100.7"), sessions.map { it.address })
+        assertEquals(listOf("rd-test", "admin", "operator", "nopass"), sessions.map { it.user })
+        assertEquals(listOf("s3cret-A1", "mac-pass-2", "пароль-3", ""), sessions.map { it.password })
+        assertEquals(listOf("Lab", "", "Лаборатория", "Lab"), sessions.map { it.group })
+        assertEquals(listOf("CHR core", "", "Маршрутизатор в стойке", "no saved password"), sessions.map { it.comment })
+        assertTrue(sessions.all { it.ip.isEmpty() })
+    }
+
+    @Test
+    fun aSessionOfAnExportWithoutAHostIsLeftOutAndOtherFieldsAreLeftAlone() {
+        val sessions = read(
+            export(
+                listOf("login" to ansi("admin"), "pwd" to ansi("p")),
+                listOf("type" to ansi("romon"), "note" to "Стойка".encodeToByteArray(), "x" to byteArrayOf(7, 7), "host" to ansi(" 192.0.2.8 ")),
+            ),
+        )
+        val session = sessions.single()
+        assertEquals("192.0.2.8", session.address)
+        assertEquals("Стойка", session.comment)
+        assertEquals("", session.user)
+        assertEquals("", session.password)
+    }
+
+    @Test
+    fun anExportWithoutSessionsIsEmpty() {
+        assertTrue(read(export()).isEmpty())
+    }
+
+    @Test
+    fun anExportCutShortIsAnError() {
+        val whole = export(exported("192.0.2.1", "admin", "secret", "", ""))
+        assertFailsWith<WinBoxBookException> { WinBoxAddressBook.read(whole.copyOf(whole.size - 1)) }
+        assertFailsWith<WinBoxBookException> { WinBoxAddressBook.read(whole.copyOf(whole.size - 2)) }
+        assertFailsWith<WinBoxBookException> { WinBoxAddressBook.read(whole.copyOf(10)) }
+    }
+
+    @Test
+    fun aFieldOfAnExportShorterThanItsNameIsAnError() {
+        val bytes = byteArrayOf(0x0F, 0x10, 0xC0.toByte(), 0xBE.toByte(), 3, 0, 4) + "host".encodeToByteArray() + byteArrayOf(0, 0)
+        assertFailsWith<WinBoxBookException> { WinBoxAddressBook.read(bytes) }
     }
 }

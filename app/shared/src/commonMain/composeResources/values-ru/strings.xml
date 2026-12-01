@@ -133,7 +133,7 @@
     <string name="prepare_reconnect">Подключиться по API-SSL</string>
     <string name="connect_import">Импорт</string>
     <string name="connect_imported">Импортировано: %1$d, пропущено: %2$d</string>
-    <string name="connect_import_hint">Импорт принимает файл CSV, книгу, экспортированную отсюда, или адресную книгу WinBox (Addresses.cdb) вместе с сохранёнными паролями.</string>
+    <string name="connect_import_hint">Импорт принимает файл CSV, книгу, экспортированную отсюда, или адресную книгу WinBox вместе с сохранёнными паролями: Addresses.cdb или экспорт WinBox 3 (.wbx).</string>
     <string name="winbox_title">Импорт из WinBox</string>
     <string name="winbox_intro">Записей в адресной книге: %1$d. Отметьте те, которые нужно импортировать. Роутеры, которые уже есть в списке, изначально не отмечены; если отметить такой, обновятся его группа, комментарий и, если импортируются пароли, пароль.</string>
     <string name="winbox_known">Уже в списке</string>

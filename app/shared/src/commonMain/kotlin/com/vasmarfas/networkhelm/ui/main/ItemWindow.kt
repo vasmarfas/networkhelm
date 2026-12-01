@@ -519,7 +519,8 @@ fun ItemForm(
                     fun besideOf(field: String, editable: Boolean = true): (@Composable () -> Unit)? {
                         val own = actions.filter { it.beside == field }
                         val opens = links.filter { it.beside == field }
-                        val channels = channelPicker(session, spec.path, field, current.arguments.mapTo(HashSet()) { it.name }, form, form.router["name"] ?: id).takeIf { editable && !locked }
+                        val listed = (current.argument(field)?.type as? ValueType.Many)?.separator
+                        val channels = channelPicker(session, spec.path, field, current.arguments.mapTo(HashSet()) { it.name }, form, form.router["name"] ?: id, listed).takeIf { editable && !locked }
                         if (own.isEmpty() && opens.isEmpty()) return channels
                         return {
                             channels?.invoke()

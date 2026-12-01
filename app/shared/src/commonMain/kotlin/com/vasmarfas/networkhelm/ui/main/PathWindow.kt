@@ -125,6 +125,7 @@ import com.vasmarfas.networkhelm.packs.PackFill
 import com.vasmarfas.networkhelm.packs.PackLink
 import com.vasmarfas.networkhelm.packs.PackPath
 import com.vasmarfas.networkhelm.packs.comboCounts
+import com.vasmarfas.networkhelm.packs.hides
 import com.vasmarfas.networkhelm.packs.packName
 import com.vasmarfas.networkhelm.packs.withCombos
 import com.vasmarfas.networkhelm.packs.withDefaults
@@ -672,6 +673,8 @@ private fun ListView(
     val canComment = canWrite && schema.argument("comment")?.readOnly == false
     val icons = Theme.icons
     val hide = LocalSettings.current.hidePasswords
+    // a field the form hides for its row has no value in the table either, as forward-to of a static entry of type A
+    val gates = remember(tab.form, schema) { tab.form?.gates { schema.argument(it) != null }.orEmpty() }
     val tableColumns = (if (detail && !compact) available - "comment" - pack.letters().map { it.first }.toSet() else visible)
         // a comment above its row or hidden has no column, also where the pack names one
         .let { listed ->
@@ -697,7 +700,7 @@ private fun ListView(
                 }
             }, widest = if (rate) "1999.9 Mbps" else null, icon = { row, value ->
                 icons["value/$column=$value"]?.takeIf { column != pack?.iconBy } ?: pack?.iconBy?.takeIf { place == 0 }?.let { property -> row[property]?.let { icons["value/$property=$it"] } }
-            }) { it[column] ?: argument?.default?.takeIf { flag || argument.type is ValueType.Enumeration }.orEmpty() }
+            }) { row -> if (gates.hides(column, row::get)) "" else row[column] ?: argument?.default?.takeIf { flag || argument.type is ValueType.Enumeration }.orEmpty() }
         }
 
     fun comment() {

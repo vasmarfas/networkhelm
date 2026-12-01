@@ -642,4 +642,35 @@ class InspectSchemaTest {
         assertFalse(schema.describe(MenuPath.parse("ip/route")).argument("gateway")?.type is ValueType.Many, "the gateway of a route is one value")
         assertEquals(ValueType.Many(ValueType.Text(), negatable = true), schema.describe(MenuPath.parse("tool/sniffer")).argument("filter-ip-address")?.type)
     }
+
+    @Test
+    fun theFrequenciesOfWifiAreNumbersAndRangesAndItsInterworkingTakesLists() = runTest {
+        val router = Router(
+            mapOf(
+                "child:interface,wifi,channel" to child("self dir channel", "child cmd add", "child cmd print"),
+                "child:interface,wifi,channel,print" to child("self cmd print", "child arg count-only"),
+                "child:interface,wifi,channel,add" to child("self cmd add", "child arg frequency", "child arg secondary-frequency"),
+                "syntax:interface,wifi,channel,add,frequency" to syntax("0|Frequency|Num", "1|Num|2300..7300    (integer number)"),
+                "syntax:interface,wifi,channel,add,secondary-frequency" to syntax("0|SecondaryFrequency|Num", "1|Num|2300..7300    (integer number)"),
+                "child:interface,wifi,interworking" to child("self dir interworking", "child cmd add", "child cmd print"),
+                "child:interface,wifi,interworking,print" to child("self cmd print", "child arg count-only"),
+                "child:interface,wifi,interworking,add" to child("self cmd add", "child arg authentication-types", "child arg domain-names"),
+                "syntax:interface,wifi,interworking,add,authentication-types" to syntax("0||"),
+                "completion:interface,wifi,interworking,add,authentication-types" to completion("dns-redirection", "online-enrollment"),
+                "syntax:interface,wifi,interworking,add,domain-names" to syntax("0|DomainNames|string value"),
+                "child:interface,wireless" to child("self dir wireless", "child cmd print", "child cmd set"),
+                "child:interface,wireless,print" to child("self cmd print"),
+                "child:interface,wireless,set" to child("self cmd set", "child arg frequency"),
+                "syntax:interface,wireless,set,frequency" to syntax("0|Frequency|Num", "1|Num|0..4294967295    (integer number)"),
+            ),
+        )
+        val schema = InspectSchema(router, MemorySchemaCache(), "7.25 x86_64 routeros")
+        val channel = schema.describe(MenuPath.parse("interface/wifi/channel"))
+        assertEquals(ValueType.Many(ValueType.Text()), channel.argument("frequency")?.type, "5180-5240:20 is one value of the list")
+        assertIs<ValueType.Integer>(assertIs<ValueType.Many>(channel.argument("secondary-frequency")?.type).element)
+        val interworking = schema.describe(MenuPath.parse("interface/wifi/interworking"))
+        assertEquals(ValueType.Enumeration(multiple = true), interworking.argument("authentication-types")?.type)
+        assertEquals(ValueType.Many(ValueType.Text()), interworking.argument("domain-names")?.type)
+        assertFalse(schema.describe(MenuPath.parse("interface/wireless")).argument("frequency")?.type is ValueType.Many, "wireless takes one frequency")
+    }
 }

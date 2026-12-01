@@ -1,9 +1,11 @@
 package com.vasmarfas.networkhelm.miknative
 
+import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
 import com.vasmarfas.networkhelm.winbox.WinBoxBookException
 import com.vasmarfas.networkhelm.winbox.WinBoxSession
 
 private const val MAGIC = 0xC01DF00DL
+private const val EXPORT = 0xBEC0100FL
 private const val HEADER = 4
 
 object WinBoxAddressBook {
@@ -15,7 +17,9 @@ object WinBoxAddressBook {
     private const val IP = 0x0B
 
     fun read(bytes: ByteArray): List<WinBoxSession>? {
-        if (bytes.size < HEADER || number(bytes, 0) != MAGIC) return null
+        if (bytes.size < HEADER) return null
+        if (number(bytes, 0) == EXPORT) return export(bytes)
+        if (number(bytes, 0) != MAGIC) return null
         val sessions = ArrayList<WinBoxSession>()
         var position = HEADER
         while (position < bytes.size) {
@@ -24,7 +28,8 @@ object WinBoxAddressBook {
             position += 4
             if (length > bytes.size - position) throw WinBoxBookException("the file ends inside a session")
             val message = try {
-                M2Message.decode(bytes.copyOfRange(position, position + length.toInt()))
+                // WinBox 3 writes the text in the code page of Windows, cp1251 on a Russian one
+                M2Message.decode(bytes.copyOfRange(position, position + length.toInt()), ApiEncoding.Utf8::decode)
             } catch (e: M2FormatException) {
                 throw WinBoxBookException("a session is not a message: ${e.message}")
             }
@@ -40,6 +45,33 @@ object WinBoxAddressBook {
                 ip = message.text(IP).orEmpty().trim(),
             )
         }
+        return sessions
+    }
+
+    // Export in the Tools menu of WinBox 3 (.wbx), plain even under a master password: fields of a 2-byte length, a byte of
+    // name length, the name and the value, an empty field after each session
+    private fun export(bytes: ByteArray): List<WinBoxSession> {
+        val sessions = ArrayList<WinBoxSession>()
+        val fields = HashMap<String, ByteArray>()
+        var position = HEADER
+        while (position < bytes.size) {
+            if (bytes.size - position < 2) throw WinBoxBookException("the file ends inside a length")
+            val length = (bytes[position].toInt() and 0xFF) or ((bytes[position + 1].toInt() and 0xFF) shl 8)
+            position += 2
+            if (length == 0) {
+                fun text(name: String) = fields[name]?.let(ApiEncoding.Utf8::decode).orEmpty()
+                val address = text("host").trim()
+                if (address.isNotEmpty()) sessions += WinBoxSession(address, text("login"), text("pwd"), text("group"), text("note"), "")
+                fields.clear()
+                continue
+            }
+            if (length > bytes.size - position) throw WinBoxBookException("the file ends inside a session")
+            val name = bytes[position].toInt() and 0xFF
+            if (name >= length) throw WinBoxBookException("a field is shorter than its name")
+            fields[bytes.decodeToString(position + 1, position + 1 + name)] = bytes.copyOfRange(position + 1 + name, position + length)
+            position += length
+        }
+        if (fields.isNotEmpty()) throw WinBoxBookException("the file ends inside a session")
         return sessions
     }
 

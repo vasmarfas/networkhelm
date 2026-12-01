@@ -98,7 +98,7 @@ internal class M2Message(val fields: List<M2Field>) {
 
         fun of(vararg fields: Pair<Int, M2Value>) = M2Message(fields.map { M2Field(it.first, it.second) })
 
-        fun decode(bytes: ByteArray): M2Message = decode(bytes, 0, DecodeBudget())
+        fun decode(bytes: ByteArray, text: (ByteArray) -> String = { it.decodeToString() }): M2Message = decode(bytes, 0, DecodeBudget(), text)
 
         // the type a field of this value goes under, as the high byte of a key names it in 0xFF0014: a u8 is the short u32, a bool the one of false
         fun typeOf(value: M2Value): Int = when (value) {
@@ -118,7 +118,7 @@ internal class M2Message(val fields: List<M2Field>) {
             is M2Value.Raws -> TYPE_RAWS
         }
 
-        private fun decode(bytes: ByteArray, depth: Int, budget: DecodeBudget): M2Message {
+        private fun decode(bytes: ByteArray, depth: Int, budget: DecodeBudget, text: (ByteArray) -> String): M2Message {
             if (depth > MAX_MESSAGE_DEPTH) throw M2FormatException("the message is nested too deeply")
             if (bytes.size < 2 || bytes[0] != MAGIC[0] || bytes[1] != MAGIC[1]) throw M2FormatException("no M2 header")
             val reader = Reader(bytes, 2)
@@ -129,7 +129,7 @@ internal class M2Message(val fields: List<M2Field>) {
                 val high = reader.byte()
                 val namespace = reader.byte()
                 val type = reader.byte()
-                fields += M2Field((namespace shl 16) or (high shl 8) or low, readValue(reader, type, depth, budget))
+                fields += M2Field((namespace shl 16) or (high shl 8) or low, readValue(reader, type, depth, budget, text))
             }
             return M2Message(fields)
         }
@@ -194,19 +194,19 @@ internal class M2Message(val fields: List<M2Field>) {
             }
         }
 
-        private fun readValue(reader: Reader, type: Int, depth: Int, budget: DecodeBudget): M2Value = when (type) {
+        private fun readValue(reader: Reader, type: Int, depth: Int, budget: DecodeBudget, text: (ByteArray) -> String): M2Value = when (type) {
             TYPE_FALSE -> M2Value.Bool(false)
             TYPE_TRUE -> M2Value.Bool(true)
             TYPE_U8 -> M2Value.U8(reader.byte())
             TYPE_U32 -> M2Value.U32(reader.little(4))
             TYPE_U64 -> M2Value.U64(reader.little(8))
             TYPE_ADDRESS6 -> M2Value.Address6(reader.take(ADDRESS6_BYTES))
-            TYPE_TEXT, TYPE_TEXT_SHORT -> M2Value.Text(reader.block(type == TYPE_TEXT_SHORT).decodeToString())
+            TYPE_TEXT, TYPE_TEXT_SHORT -> M2Value.Text(text(reader.block(type == TYPE_TEXT_SHORT)))
             TYPE_RAW, TYPE_RAW_SHORT -> M2Value.Raw(reader.block(type == TYPE_RAW_SHORT))
-            TYPE_MESSAGE, TYPE_MESSAGE_SHORT -> M2Value.Message(reader.block(type == TYPE_MESSAGE_SHORT).let { if (it.isEmpty()) M2Message(emptyList()) else decode(it, depth + 1, budget) })
+            TYPE_MESSAGE, TYPE_MESSAGE_SHORT -> M2Value.Message(reader.block(type == TYPE_MESSAGE_SHORT).let { if (it.isEmpty()) M2Message(emptyList()) else decode(it, depth + 1, budget, text) })
             TYPE_U32S -> M2Value.U32s(LongArray(reader.elements(budget)) { reader.little(4) })
-            TYPE_TEXTS -> M2Value.Texts(List(reader.elements(budget)) { reader.block(false).decodeToString() })
-            TYPE_MESSAGES -> M2Value.Messages(List(reader.elements(budget)) { decode(reader.block(false), depth + 1, budget) })
+            TYPE_TEXTS -> M2Value.Texts(List(reader.elements(budget)) { text(reader.block(false)) })
+            TYPE_MESSAGES -> M2Value.Messages(List(reader.elements(budget)) { decode(reader.block(false), depth + 1, budget, text) })
             TYPE_BOOLS -> M2Value.Bools(BooleanArray(reader.elements(budget)) { reader.byte() != 0 })
             TYPE_U64S -> M2Value.U64s(LongArray(reader.elements(budget)) { reader.little(8) })
             TYPE_ADDRESS6S -> M2Value.Address6s(List(reader.elements(budget)) { reader.take(ADDRESS6_BYTES) })
