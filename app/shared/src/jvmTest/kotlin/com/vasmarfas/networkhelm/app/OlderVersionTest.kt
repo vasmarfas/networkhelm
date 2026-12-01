@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class OlderVersionTest {
@@ -85,6 +86,26 @@ class OlderVersionTest {
         assertEquals(settings.copy(hidePasswords = false, comments = Version130.CommentMode.InColumn, listsBelow = true), settingsRead)
         val themesRead = Version130.settingsJson.decodeFromString(themeList, checkNotNull(storage.read("themes.json")))
         assertEquals(listOf("Second"), themesRead.map { it.name })
+    }
+
+    // a snippet outside folders goes to the file and its record as versions up to 1.4 read it, one in a folder carries it under an id of its own
+    @Test
+    fun aSnippetOutsideFoldersIsWrittenAsBeforeAndOneInAFolderCarriesTheFolder() = runTest {
+        val storage = olderFiles()
+        val kept = Snippets(storage).also { it.load() }
+        assertEquals(snippets.map { Snippet(it.name, it.text) }, kept.all.value)
+        kept.save(kept.all.value, kept.all.value + Snippet("Log", "/log print"))
+        val file = checkNotNull(storage.read("snippets.json"))
+        assertFalse("folder" in file, file)
+        assertEquals(snippets + Version130.Snippet("Log", "/log print"), Version130.listJson.decodeFromString(snippetList, file))
+        assertTrue(kept.records.all.none { "folder" in it.data })
+
+        val login = Snippet("Login", "start shell user root\\r", "AAA/cao")
+        kept.save(kept.all.value, kept.all.value + login)
+        val record = kept.records.all.single { "folder" in it.data }
+        assertEquals(recordId(login.name, login.text, login.folder), record.id)
+        assertEquals(JsonPrimitive("AAA/cao"), record.data["folder"])
+        assertEquals(login, Snippets(storage).also { it.load() }.all.value.last())
     }
 
     @Test

@@ -36,6 +36,8 @@ data class TableLayout(
     val expanded: List<String> = emptyList(),
     // the categories folded by their headers, by name
     val folded: List<String> = emptyList(),
+    // the saved routers of the connection screen as the tree of their folders, not the table
+    val tree: Boolean = false,
 )
 
 @Serializable

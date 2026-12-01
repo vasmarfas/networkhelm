@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.FolderOpen
+import com.composables.icons.lucide.FolderTree
 import com.composables.icons.lucide.Group
 import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.Key
@@ -142,10 +143,12 @@ import networkhelm.app.shared.generated.resources.connect_console_hint
 import networkhelm.app.shared.generated.resources.connect_encoding
 import networkhelm.app.shared.generated.resources.connect_export
 import networkhelm.app.shared.generated.resources.connect_group
+import networkhelm.app.shared.generated.resources.connect_group_hint
 import networkhelm.app.shared.generated.resources.connect_import
 import networkhelm.app.shared.generated.resources.connect_import_hint
 import networkhelm.app.shared.generated.resources.connect_imported
 import networkhelm.app.shared.generated.resources.connect_in_groups
+import networkhelm.app.shared.generated.resources.connect_tree
 import networkhelm.app.shared.generated.resources.connect_interface
 import networkhelm.app.shared.generated.resources.connect_keenetic_token
 import networkhelm.app.shared.generated.resources.connect_keenetic_tunnel
@@ -314,12 +317,23 @@ fun ConnectScreen(
     onSettings: () -> Unit = {},
     onTools: () -> Unit = {},
     probe: Boolean = false,
+    picked: Picked? = null,
+    onPicked: () -> Unit = {},
     onConnected: (DeviceSession, String, RouterOsLogin?) -> Unit,
 ) {
     val state = remember { ConnectState(services, saved, scope, questions) }
     LaunchedEffect(state) { state.follow() }
     LaunchedEffect(state, probe) { if (probe) state.probe() }
     DisposableEffect(state) { onDispose { state.renewing?.skip() } }
+    LaunchedEffect(picked) {
+        val chosen = picked ?: return@LaunchedEffect
+        try {
+            state.fill(chosen.router).join()
+            if (chosen.connect && state.problem == null) state.connect(onConnected)
+        } finally {
+            onPicked()
+        }
+    }
     val ui = rememberCoroutineScope()
     val exchange = LocalFileExchange.current
     val palette = Theme.palette
@@ -656,7 +670,7 @@ private fun Form(
                 Select(state.encoding, ApiEncoding.entries, { encodingLabel(it) }, { state.encoding = it }, field.testTag("encoding"))
             }
         }
-        Labeled(stringResource(Res.string.connect_group)) { TextField(state.group, field) }
+        Labeled(stringResource(Res.string.connect_group)) { TextField(state.group, field, placeholder = stringResource(Res.string.connect_group_hint)) }
         Labeled(stringResource(Res.string.connect_comment)) { TextField(state.comment, field) }
         val buttons: @Composable () -> Unit = {
             val connecting = state.connecting
@@ -730,6 +744,14 @@ private fun Lists(
     val palette = Theme.palette
     val compact = LocalCompact.current
     val routers by saved.routers.collectAsState()
+    val ui = rememberCoroutineScope()
+    val open: (SavedRouter) -> Unit = { router ->
+        val filling = state.fill(router)
+        ui.launch {
+            filling.join()
+            if (state.problem == null) onConnect()
+        }
+    }
     Column(modifier) {
         BoxWithConstraints {
             // a narrow list beside the form has no room for the words of its buttons next to the tabs
@@ -745,15 +767,26 @@ private fun Lists(
                     }
                 }
                 if (tab == 0) {
+                    val tree = tables[SAVED_TABLE]?.tree == true
                     val grouped = tables[SAVED_TABLE]?.categories == true
                     val group = { on: Boolean -> tables[SAVED_TABLE] = (tables[SAVED_TABLE] ?: TableLayout()).copy(categories = on) }
                     val inGroups = stringResource(Res.string.connect_in_groups)
-                    if (narrow) {
-                        IconButton(Lucide.Group, inGroups, { group(!grouped) }, Modifier.testTag("saved-groups"), active = grouped)
-                    } else {
-                        Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Checkbox(grouped, group, Modifier.testTag("saved-groups"))
-                            Text(inGroups, Modifier.clickable { group(!grouped) }.hand(), color = palette.muted, singleLine = true)
+                    IconButton(
+                        Lucide.FolderTree,
+                        stringResource(Res.string.connect_tree),
+                        { tables[SAVED_TABLE] = (tables[SAVED_TABLE] ?: TableLayout()).copy(tree = !tree) },
+                        Modifier.testTag("saved-tree"),
+                        active = tree,
+                    )
+                    // the groups of the table are the folders of the tree
+                    if (!tree) {
+                        if (narrow) {
+                            IconButton(Lucide.Group, inGroups, { group(!grouped) }, Modifier.testTag("saved-groups"), active = grouped)
+                        } else {
+                            Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Checkbox(grouped, group, Modifier.testTag("saved-groups"))
+                                Text(inGroups, Modifier.clickable { group(!grouped) }.hand(), color = palette.muted, singleLine = true)
+                            }
                         }
                     }
                     val import = stringResource(Res.string.connect_import)
@@ -780,7 +813,8 @@ private fun Lists(
         Box(Modifier.fillMaxSize()) {
             val scan = services.scan
             when {
-                tab == 0 -> SavedTable(saved, tables, state, onConnect, onRemove)
+                tab == 0 && tables[SAVED_TABLE]?.tree == true -> SavedTree(saved, tables, state, open, { state.fill(it) }, Modifier.fillMaxSize(), onPick = { state.fill(it) })
+                tab == 0 -> SavedTable(saved, tables, state, open, onRemove)
                 tab == 2 && scan != null -> ScanTable(scan, services, tables, state)
                 else -> NeighborTable(services, tables, state)
             }
@@ -799,12 +833,11 @@ private fun Lists(
 }
 
 @Composable
-private fun SavedTable(saved: SavedRouters, tables: TableLayouts, state: ConnectState, onConnect: () -> Unit, onRemove: (SavedRouter) -> Unit) {
+private fun SavedTable(saved: SavedRouters, tables: TableLayouts, state: ConnectState, onOpen: (SavedRouter) -> Unit, onRemove: (SavedRouter) -> Unit) {
     val routers by saved.routers.collectAsState()
     var selected by remember { mutableStateOf<SavedRouter?>(null) }
     val kinds = DeviceKind.entries.associateWith { kindLabel(it) }
     val protocols = Access.entries.associateWith { protocolLabel(it) }
-    val ui = rememberCoroutineScope()
     val compact = LocalCompact.current
     val removable = selected?.takeIf { it in routers }
     val layout = tables[SAVED_TABLE]
@@ -827,13 +860,8 @@ private fun SavedTable(saved: SavedRouters, tables: TableLayouts, state: Connect
                 selected = routers.firstOrNull { (it.address to it.user) in keys }
                 selected?.let(state::fill)
             },
-            onOpen = {
-                val filling = state.fill(it)
-                ui.launch {
-                    filling.join()
-                    if (state.problem == null) onConnect()
-                }
-            },
+            onOpen = onOpen,
+            menu = { close -> removable?.let { SavedMenu(it, onOpen, { router -> state.fill(router) }, onRemove, close) } },
             detail = compact,
             category = if (grouped) { router -> router.group } else null,
             folded = layout?.folded.orEmpty().toSet(),
@@ -1116,7 +1144,7 @@ private fun kindLabel(kind: DeviceKind) = stringResource(
 )
 
 @Composable
-private fun problemText(problem: Problem): String = when (problem) {
+internal fun problemText(problem: Problem): String = when (problem) {
     Problem.Address -> stringResource(Res.string.error_address)
     Problem.Port -> stringResource(Res.string.error_port)
     Problem.Rejected -> stringResource(Res.string.error_rejected)

@@ -5,19 +5,32 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SkikoComposeUiTest
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import com.composeunstyled.Text
+import com.vasmarfas.networkhelm.app.AppSettings
+import com.vasmarfas.networkhelm.app.LocalAppSettings
+import com.vasmarfas.networkhelm.app.LocalSettings
 import com.vasmarfas.networkhelm.app.LocalSnippets
 import com.vasmarfas.networkhelm.app.MemoryStorage
 import com.vasmarfas.networkhelm.app.Snippet
@@ -78,19 +91,22 @@ class SnippetsTest {
 
     private fun SkikoComposeUiTest.showTerminal(
         console: Console,
-        compact: Boolean,
-        terminal: @Composable (ShellChannel, Modifier) -> Unit = { _, modifier -> Text("console", modifier) },
+        compact: Boolean = false,
+        snippets: Snippets = Snippets(MemoryStorage()),
+        settings: AppSettings = AppSettings(MemoryStorage()),
+        terminal: @Composable (ShellChannel, Modifier) -> Unit = { _, modifier -> Text("console", modifier.testTag("console")) },
     ) {
-        val snippets = Snippets(MemoryStorage())
         setContent {
             NetworkHelmTheme(dark = true) {
-                CompositionLocalProvider(LocalSnippets provides snippets, LocalCompact provides compact) {
+                CompositionLocalProvider(LocalSnippets provides snippets, LocalCompact provides compact, LocalSettings provides settings.current, LocalAppSettings provides settings) {
                     TerminalView(Ssh(console), remember { Consoles() }, 1L, terminal = terminal)
                 }
             }
         }
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("snippets")).fetchSemanticsNodes().isNotEmpty() }
     }
+
+    private fun SkikoComposeUiTest.x(tag: String) = onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.x
 
     @Test
     fun theEditorKeepsWhatAnotherCopyOfTheAppAddedAndRemovedMeanwhile() = runBlocking {
@@ -133,7 +149,7 @@ class SnippetsTest {
         picture("snippets")
         onNodeWithText("OK").performClick()
         waitUntil(timeoutMillis = 5_000) { snippets.all.value.size == 2 }
-        assertEquals(Snippet("Routes", "/ip route print"), snippets.all.value[1])
+        assertEquals(Snippet("Routes", "/ip route print", keys = true), snippets.all.value[1])
         assertTrue("Routes" in runBlocking { storage.read(Snippets.FILE) }.orEmpty())
     }
 
@@ -183,5 +199,111 @@ class SnippetsTest {
         Locale.setDefault(Locale.ENGLISH)
         showTerminal(Console(), compact = false)
         assertTrue(onAllNodes(hasTestTag("key-tab")).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun thePanelShowsTheFoldersAndTypesASnippetWithItsSequencesOnADoubleClickOrEnter() = runDesktopComposeUiTest(1000, 700) {
+        Locale.setDefault(Locale.ENGLISH)
+        val snippets = Snippets(MemoryStorage())
+        val settings = AppSettings(MemoryStorage())
+        runBlocking {
+            snippets.save(emptyList(), listOf(Snippet("Login", "start shell\\r\\tx\\e", "AAA/cao", keys = true), Snippet("Routes", "/ip route print\n"), Snippet("Script", ":put \"a\\tb\"")))
+            settings.arrange { it.copy(snippetPanel = true) }
+        }
+        val console = Console()
+        showTerminal(console, snippets = snippets, settings = settings)
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("snippets-tree")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(onAllNodes(hasTestTag("panel-snippet-Login")).fetchSemanticsNodes().isEmpty(), "a folder starts closed")
+        onNodeWithTag("panel-folder-AAA").performClick()
+        onNodeWithTag("panel-folder-AAA/cao").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("panel-snippet-Login")).fetchSemanticsNodes().isNotEmpty() }
+        picture("snippet-panel")
+
+        onNodeWithTag("panel-snippet-Login").performMouseInput { doubleClick() }
+        waitUntil(timeoutMillis = 5_000) { console.written.isNotEmpty() }
+        assertEquals(listOf("start shell\r\tx\u001b"), console.written)
+
+        onNodeWithTag("panel-snippet-Routes").performClick()
+        onNodeWithTag("snippets-tree").performKeyInput { pressKey(Key.Enter) }
+        waitUntil(timeoutMillis = 5_000) { console.written.size == 2 }
+        assertEquals("/ip route print\r", console.written[1])
+
+        // a snippet without Keys, as one of an older version, types its backslashes as text
+        onNodeWithTag("panel-snippet-Script").performMouseInput { doubleClick() }
+        waitUntil(timeoutMillis = 5_000) { console.written.size == 3 }
+        assertEquals(":put \"a\\tb\"", console.written[2])
+
+        // the menu of the bar lists the snippets under the path of their folder, which the panel shows as cao
+        onNodeWithTag("snippets").performClick()
+        onNodeWithText("AAA/cao").assertExists()
+    }
+
+    @Test
+    fun theButtonShowsThePanelItsMenuMovesItToTheLeftAndTheSettingsKeepTheSideAndTheWidth() = runDesktopComposeUiTest(1000, 700) {
+        Locale.setDefault(Locale.ENGLISH)
+        val storage = MemoryStorage()
+        val settings = AppSettings(storage)
+        showTerminal(Console(), settings = settings)
+        assertTrue(onAllNodes(hasTestTag("snippets-tree")).fetchSemanticsNodes().isEmpty())
+        onNodeWithTag("snippets-panel").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("snippets-tree")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(x("snippets-tree") > x("console"), "the panel stands on the right at first")
+
+        onNodeWithTag("snippets-panel-menu").performClick()
+        onNodeWithText("Move the panel to the left").performClick()
+        waitUntil(timeoutMillis = 5_000) { settings.current.snippetPanelLeft }
+        waitForIdle()
+        assertTrue(x("snippets-tree") < x("console"))
+
+        onNodeWithTag("snippets-edge").performMouseInput {
+            moveTo(center)
+            press()
+            repeat(10) { moveBy(Offset(10f, 0f)) }
+            release()
+        }
+        waitUntil(timeoutMillis = 5_000) { (settings.current.snippetPanelWidth ?: 0f) > PANEL_WIDTH.value }
+        val kept = AppSettings(storage).also { runBlocking { it.load() } }.current
+        assertTrue(kept.snippetPanel)
+        assertTrue(kept.snippetPanelLeft)
+        assertEquals(settings.current.snippetPanelWidth, kept.snippetPanelWidth)
+    }
+
+    @Test
+    fun theEditorPutsSnippetsIntoFoldersMakesAFolderAndRenamesOneWithTheFoldersInIt() = runDesktopComposeUiTest(1000, 800) {
+        Locale.setDefault(Locale.ENGLISH)
+        val snippets = Snippets(MemoryStorage())
+        runBlocking {
+            snippets.save(emptyList(), listOf(Snippet("Login", "start shell\\r", "AAA/cao"), Snippet("Save", "save\\r", "AAA"), Snippet("Routes", "/ip route print")))
+        }
+        showTerminal(Console(), snippets = snippets)
+        onNodeWithTag("snippets").performClick()
+        onNodeWithText("Edit snippets", substring = true).performClick()
+        onAllNodesWithTag("snippet-folder")[2].performTextInput(" Huawei / core/")
+
+        onNodeWithTag("snippet-new-folder").performClick()
+        onNodeWithTag("snippet-folder-path").performTextInput("Juniper")
+        onNodeWithTag("snippet-folder-path").performKeyInput { pressKey(Key.Enter) }
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("snippet-name").fetchSemanticsNodes().size == 4 }
+        onAllNodesWithTag("snippet-name")[3].performTextInput("Version")
+        onAllNodesWithTag("snippet-text")[3].performTextInput("show version")
+
+        onNodeWithTag("snippet-rename-folder").performClick()
+        onNode(hasText("AAA") and !hasSetTextAction()).performClick()
+        onNodeWithTag("snippet-folder-path").performTextReplacement("Cisco")
+        onNodeWithTag("snippet-folder-path").performKeyInput { pressKey(Key.Enter) }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("snippet-folder-path")).fetchSemanticsNodes().isEmpty() }
+        picture("snippet-editor")
+        onNodeWithText("OK").performClick()
+        waitUntil(timeoutMillis = 5_000) { snippets.all.value.size == 4 }
+        assertEquals(
+            listOf(
+                Snippet("Login", "start shell\\r", "Cisco/cao"),
+                Snippet("Save", "save\\r", "Cisco"),
+                Snippet("Routes", "/ip route print", "Huawei/core"),
+                Snippet("Version", "show version", "Juniper", keys = true),
+            ),
+            snippets.all.value,
+            "a new snippet types its sequences as keys, the ones before keep their text",
+        )
     }
 }

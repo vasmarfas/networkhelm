@@ -129,6 +129,27 @@ class SyncStoresTest {
         assertEquals(listOf(Version130.SavedRouter("192.0.2.1", "admin", group = "lab", comment = "core")), older)
     }
 
+    // one command in two folders goes to the other device as two snippets, and a snippet moved to another folder leaves the old one
+    @Test
+    fun snippetsKeepTheirFoldersOnTheOtherDevice() = runTest {
+        vault()
+        val a = Device().start()
+        val b = Device().start()
+        val login = Snippet("Login", "start shell user root\\r", "AAA/cao")
+        val routes = Snippet("Routes", "/ip route print")
+        a.snippets.save(emptyList(), listOf(login, login.copy(folder = "AAA/xyz"), routes))
+        a.sync.round()
+        b.sync.round()
+        assertEquals(3, b.snippets.all.value.size)
+        assertEquals(setOf(login, login.copy(folder = "AAA/xyz"), routes), b.snippets.all.value.toSet())
+
+        b.snippets.save(b.snippets.all.value, b.snippets.all.value.map { if (it.folder == "AAA/xyz") it.copy(folder = "BBB") else it })
+        b.sync.round()
+        a.sync.round()
+        assertEquals(3, a.snippets.all.value.size)
+        assertEquals(setOf(login, login.copy(folder = "BBB"), routes), a.snippets.all.value.toSet())
+    }
+
     // a device with no file of settings yet takes the shared ones with its first round; a setting the user changes while a round runs
     // stays, and the next round brings the rest and takes the change to the other device
     @Test

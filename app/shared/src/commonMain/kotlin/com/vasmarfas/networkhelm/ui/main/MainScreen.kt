@@ -78,6 +78,7 @@ import com.composables.icons.lucide.Lock
 import com.composables.icons.lucide.LockOpen
 import com.composables.icons.lucide.LogOut
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.PanelLeft
 import com.composables.icons.lucide.Redo
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Search
@@ -166,6 +167,7 @@ import networkhelm.app.shared.generated.resources.main_apply
 import networkhelm.app.shared.generated.resources.main_back
 import networkhelm.app.shared.generated.resources.main_close_all
 import networkhelm.app.shared.generated.resources.main_close_all_windows
+import networkhelm.app.shared.generated.resources.main_connections
 import networkhelm.app.shared.generated.resources.main_disconnect
 import networkhelm.app.shared.generated.resources.main_journal
 import networkhelm.app.shared.generated.resources.main_journal_hint
@@ -230,6 +232,8 @@ fun MainScreen(
     release: Release? = null,
     leaves: Boolean = false,
     onStay: () -> Unit = {},
+    connections: Boolean = false,
+    onConnections: (() -> Unit)? = null,
 ) {
     val palette = Theme.palette
     LaunchedEffect(tab) { tab.openMenu() }
@@ -314,7 +318,9 @@ fun MainScreen(
         },
     ) {
         Column(Modifier.fillMaxSize().background(palette.workspace)) {
-            Toolbar(tab, problem, { problem = it }, onAbout, onSettings, onTools, onSearch, others, release, ::compare, { naming = it to TextFieldState(if (it == Naming.Rename) tab.workspaceName else "") }) { if (safe) leaving = true else onDisconnect() }
+            Toolbar(tab, problem, { problem = it }, onAbout, onSettings, onTools, onSearch, others, release, ::compare, { naming = it to TextFieldState(if (it == Naming.Rename) tab.workspaceName else "") }, connections, onConnections) {
+                if (safe) leaving = true else onDisconnect()
+            }
             val bar = LocalSettings.current.resourceBar
             val barAbove = LocalSettings.current.barAbove
             if (bar && barAbove) ResourceBar(tab)
@@ -478,6 +484,8 @@ private fun Toolbar(
     release: Release?,
     onCompare: (RouterTab?) -> Unit,
     onName: (Naming) -> Unit,
+    connections: Boolean,
+    onConnections: (() -> Unit)?,
     onDisconnect: () -> Unit,
 ) {
     val palette = Theme.palette
@@ -501,6 +509,9 @@ private fun Toolbar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        val connectionsTitle = stringResource(Res.string.main_connections)
+        // a phone keeps the panel in its menu: the bar has no room for one more button before Disconnect
+        if (!compact) onConnections?.let { IconButton(Lucide.PanelLeft, connectionsTitle, it, Modifier.testTag("connections"), active = connections) }
         UnstyledDropdownMenu(
             expanded = windows,
             onExpandedChange = { windows = it },
@@ -641,6 +652,7 @@ private fun Toolbar(
         SyncMark()
         if (compact) {
             val more = buildList<Pair<String, () -> Unit>> {
+                onConnections?.let { add(connectionsTitle to it) }
                 add(journal to { tab.openJournal(journal) })
                 if (tab.session.capabilities.export) for (other in others + null) add("$compare: ${other?.title ?: file}" to { onCompare(other) })
                 if (reloads) add(reload to { act { tab.reloadStructure() } })

@@ -49,12 +49,18 @@ data class Settings(
     val listsBelow: Boolean = false,
     val menuBelow: Boolean = false,
     val connectSplit: Float? = null,
+    // null until the user shows or hides it: then the panel stands in a window wide enough for it and the toolbar of a router
+    val connectionPanel: Boolean? = null,
+    val connectionPanelWidth: Float? = null,
     val resourceBar: Boolean = true,
     val barAbove: Boolean = false,
     val barOrder: List<BarItem> = BarItem.entries,
     val barHidden: Set<BarItem> = emptySet(),
     val barInterface: String = "",
     val terminalLines: Int = 10000,
+    val snippetPanel: Boolean = false,
+    val snippetPanelLeft: Boolean = false,
+    val snippetPanelWidth: Float? = null,
     val hidePasswords: Boolean = true,
     val checkUpdates: Boolean = true,
     val softwareRendering: Boolean = false,
@@ -224,7 +230,8 @@ class AppSettings(private val storage: Storage, clock: HlcClock = HlcClock()) {
         // newer version
         val DEVICE_SETTINGS = setOf(
             "scale", "probe", "tablesAsTabs", "rowSpacing", "columnLines", "listsBelow", "menuBelow", "connectSplit", "resourceBar", "barAbove",
-            "barOrder", "barHidden", "barInterface", "terminalLines", "softwareRendering",
+            "connectionPanel", "connectionPanelWidth",
+            "barOrder", "barHidden", "barInterface", "terminalLines", "snippetPanel", "snippetPanelLeft", "snippetPanelWidth", "softwareRendering",
         )
 
         val json = Json {

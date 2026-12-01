@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.vasmarfas.networkhelm.app.Access
 import com.vasmarfas.networkhelm.app.AppSettings
+import com.vasmarfas.networkhelm.app.SavedRouter
 import com.vasmarfas.networkhelm.app.SavedRouters
 import com.vasmarfas.networkhelm.app.Services
 import com.vasmarfas.networkhelm.app.Snippets
@@ -25,6 +26,7 @@ import com.vasmarfas.networkhelm.search.Finding
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.SshHostSession
 import com.vasmarfas.networkhelm.transport.TrustPolicy
+import com.vasmarfas.networkhelm.ui.connect.Picked
 import com.vasmarfas.networkhelm.ui.connect.TrustQuestions
 import com.vasmarfas.networkhelm.ui.main.DockerRegistries
 import com.vasmarfas.networkhelm.ui.main.DockerTemplates
@@ -78,6 +80,12 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
     var release by mutableStateOf<Release?>(null)
         private set
 
+    // a saved router picked in the panel beside the windows goes to the connection screen, as if it were picked there
+    var picked by mutableStateOf<Picked?>(null)
+
+    // the panel of the saved routers over the window of a phone, which Back closes before the windows under it
+    var connectionsShown by mutableStateOf(false)
+
     // the router that is asked about its Safe Mode before the app closes, and what closes the app
     var leaving by mutableStateOf<RouterTab?>(null)
         private set
@@ -94,6 +102,12 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
         val host = if (session.device.platform == Platform.Ssh) RegistryLogins(session, dockerRegistries) else session
         routers += RouterTab(JournalingSession(host, journal, address), address, packs, services.storage, tables, journal, login, routerFiles, (session as? SshHostSession)?.password) { settings.current.tablesAsTabs }
         selected = routers.size - 1
+    }
+
+    fun pick(router: SavedRouter, connect: Boolean) {
+        picked = Picked(router, connect)
+        connectionsShown = false
+        selected = routers.size
     }
 
     suspend fun secure(tab: RouterTab) {
@@ -160,7 +174,8 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
     }
 
     val canGoBack: Boolean
-        get() = about || settingsShown || toolsShown || accessShown || syncShown || searchShown || routers.getOrNull(selected)?.workspace?.windows?.isNotEmpty() == true
+        get() = about || settingsShown || toolsShown || accessShown || syncShown || searchShown || connectionsShown ||
+            routers.getOrNull(selected)?.workspace?.windows?.isNotEmpty() == true
 
     fun back() {
         when {
@@ -171,6 +186,7 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
             themeEditor.value != null -> themeEditor.value = null
             settingsShown -> settingsShown = false
             about -> about = false
+            connectionsShown -> connectionsShown = false
             else -> routers.getOrNull(selected)?.workspace?.let { workspace -> workspace.windows.lastOrNull()?.let(workspace::close) }
         }
     }

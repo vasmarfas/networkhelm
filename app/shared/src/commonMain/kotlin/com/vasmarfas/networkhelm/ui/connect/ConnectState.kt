@@ -19,6 +19,7 @@ import com.vasmarfas.networkhelm.app.SavedRouters
 import com.vasmarfas.networkhelm.app.SealedBook
 import com.vasmarfas.networkhelm.app.Secrets
 import com.vasmarfas.networkhelm.app.Services
+import com.vasmarfas.networkhelm.app.folderOf
 import com.vasmarfas.networkhelm.app.formatAddress
 import com.vasmarfas.networkhelm.app.isMacAddress
 import com.vasmarfas.networkhelm.app.parseAddress
@@ -658,7 +659,7 @@ class ConnectState(
             return
         }
         val ssh = if (protocol.kind == DeviceKind.Keenetic) sshAddress.text.toString().trim() else ""
-        val router = SavedRouter(fullAddress(), user.text.toString(), protocol, group.text.toString().trim(), comment.text.toString().trim(), encoding, agent, via, snmpAuth, snmpPriv, ssh, radius, console)
+        val router = SavedRouter(fullAddress(), user.text.toString(), protocol, folderOf(group.text.toString()), comment.text.toString().trim(), encoding, agent, via, snmpAuth, snmpPriv, ssh, radius, console)
         if (parseAddress(router.address) == null && !isMacAddress(router.address)) {
             problem = Problem.Address
             return
@@ -680,6 +681,10 @@ class ConnectState(
             }
         }
     }
+
+    suspend fun rename(folder: String, path: String) = keeping { saved.rename(folder, path) }
+
+    suspend fun move(router: SavedRouter, folder: String) = keeping { saved.save(router.copy(group = folder)) }
 
     // a list whose file is not read or not written stays as it was, and the screen tells why in the words of the system
     private suspend fun keeping(block: suspend () -> Unit) {

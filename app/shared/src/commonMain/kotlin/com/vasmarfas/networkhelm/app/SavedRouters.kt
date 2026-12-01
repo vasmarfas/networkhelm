@@ -42,6 +42,10 @@ data class SavedRouter(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val console: Boolean = false,
 )
 
+// a group is a path of folders, Moscow/Center/Office 3: the names are trimmed and the empty ones left out, and a group without a slash is
+// a folder at the top
+fun folderOf(group: String): String = group.split('/').map { it.trim() }.filter { it.isNotEmpty() }.joinToString("/")
+
 class SavedRouters(private val storage: Storage, clock: HlcClock = HlcClock()) {
     private val list = MutableStateFlow<List<SavedRouter>>(emptyList())
     val routers: StateFlow<List<SavedRouter>> = list.asStateFlow()
@@ -58,6 +62,14 @@ class SavedRouters(private val storage: Storage, clock: HlcClock = HlcClock()) {
     suspend fun save(router: SavedRouter) = update { routers -> routers.filterNot { it.address == router.address && it.user == router.user } + router }
 
     suspend fun remove(router: SavedRouter) = update { routers -> routers - router }
+
+    // a folder takes its routers and the folders under it to the new path
+    suspend fun rename(folder: String, path: String) = update { routers ->
+        routers.map { router ->
+            val group = folderOf(router.group)
+            if (group == folder || group.startsWith("$folder/")) router.copy(group = path + group.removePrefix(folder)) else router
+        }
+    }
 
     // the routers merged with those of the other devices of the vault
     suspend fun apply(merged: List<Record>) = lock.withLock {

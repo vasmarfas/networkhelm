@@ -11,13 +11,23 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
-data class Snippet(val name: String, val text: String) {
+data class Snippet(
+    val name: String,
+    val text: String,
+    // a path such as AAA/cao, empty at the top. Left out while empty: the file and the records stay as versions up to 1.4 read them
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val folder: String = "",
+    // \r, \t, \p and the rest type as keys. A snippet of a version up to 1.4 keeps its backslashes as text, a script among them
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val keys: Boolean = false,
+) {
     val title: String get() = name.ifEmpty { text.lineSequence().first() }
 }
 
@@ -75,8 +85,12 @@ class Snippets(private val storage: Storage, clock: HlcClock = HlcClock()) {
         private val serializer = ListSerializer(Snippet.serializer())
         private val json = Json { prettyPrint = true }
 
-        // a snippet is its name and text: an edited one is another snippet, so two devices that edit one at once keep both
-        private fun entries(snippets: List<Snippet>) = snippets.associate { recordId(it.name, it.text) to recordJson.encodeToJsonElement(Snippet.serializer(), it).jsonObject }
+        // a snippet is its name, text and folder: an edited or moved one is another snippet, so two devices that edit one at once keep
+        // both, and one command may lie in two folders. One outside folders keeps the id of 1.4, and a device of 1.4 puts the others back at the top
+        private fun entries(snippets: List<Snippet>) = snippets.associate { snippet ->
+            val id = if (snippet.folder.isEmpty()) recordId(snippet.name, snippet.text) else recordId(snippet.name, snippet.text, snippet.folder)
+            id to recordJson.encodeToJsonElement(Snippet.serializer(), snippet).jsonObject
+        }
     }
 }
 

@@ -49,12 +49,16 @@ The connection window opens on start. Its fields:
 | Port | change it only if the service on the router listens on a non-standard port |
 | User, Password | the account on the router |
 | Remember the password | keeps the password in the protected storage of the system |
-| Group, Comment | for order in the list of saved routers |
+| Group, Comment | for order in the list of saved routers. A group with / in it is a path of folders, as Moscow/Center/Office 3 |
 | Via router | connect through the SSH of another saved router, when the one you need cannot be reached directly |
 
 As soon as you type an address, the program checks almost at once which ports of the router answer. It only tries to open a connection and reads the greeting, without logging in; from the answers it recognizes the device and picks a protocol. You can change the choice by hand. A router that guards against password guessing may count such a check as a login attempt and block your address. Then turn the check off in "Settings": the item "Recognize the device and check which protocols answer while the address is typed".
 
 Press "Connect". The "Save" button puts the router in the list on the "Saved" tab, so next time you only pick it there: a click fills the form, a double click connects. The group of each router has a column of its own, and "In groups" beside "Import" puts the routers under a header per group, the ones without a group last; a click on a header folds or unfolds it, and the program keeps both for the next start. The "Neighbors" tab shows the MikroTik routers that announce themselves on your network. They do it every 30 to 60 seconds, and "Refresh" asks them to answer now. On a window 960 dp wide or more the form and the lists stand side by side at the full height of the window; the button at the right of the tabs moves the lists under the form and back. Under the form a bar divides the height between the two: drag it to give one more room, double-click it to give the form its own height back.
+
+With many routers the saved list is easier to keep in folders. The group of a router is a path of folders with a slash between them: Moscow/Center/Office 3 is the folder Office 3 in Center in Moscow. A group without a slash is a folder at the top, so a list from before stays as it was. The button with the tree beside "In groups" shows the saved routers as a tree of these folders, and the program keeps the choice. A folder shows the number of routers in it and opens or closes with a click. The filter above the tree looks for its text in the address, user, comment and group of each router and opens the folders of the routers it finds. Esc clears it. A click on a router fills the form and a double click connects, as in the table. The right mouse button or a long tap opens a menu: Connect, Edit and Remove for a router (a row of the table has the same menu), Rename for a folder. A renamed folder takes its routers and the folders in it along. To move a router to another folder, change its group or drag it with the mouse onto the folder.
+
+In the window of a router the same tree stands at the left in the Connections panel, with a filter of its own. The first button of the toolbar shows and hides the panel, and its edge changes the width. The program keeps both. The panel and its button appear once the list has a saved router. A double click opens a router in a new tab through the connection screen, as if it were picked there: a router without a saved password stops there with the refused login, and the password goes into the form. The routers open in tabs carry a plug mark. On a phone the panel is hidden and slides over the window from the item Connections of the More menu, and Back closes it.
 
 If the connection goes over a protocol without encryption (the API on port 8728, HTTP, SNMP v2c), a warning appears under the fields and the main window carries a "Not encrypted" mark. The password and all data then cross the network in the clear, so work like that only on a network you trust.
 
@@ -292,6 +296,12 @@ The app's own messages are in the language of the interface: with the Russian in
 
 The transfers of the Files window and the session of a terminal belong to the connection, not to the window. A minimized window or one under others does not stop them; a closed Files window leaves its transfers running, and opened again it shows their queue. Disconnecting from the router stops them.
 
+## Terminal snippets
+
+The bar above a terminal has the Snippets menu and a button that shows the snippet panel beside the console. The panel holds the snippets as a tree of folders under a filter. A double click on a snippet, or Enter on the chosen one, types it into this console, and a click on a folder opens or closes it. The menu of the panel moves it to the left or the right, and dragging its edge changes its width. The side, the width and whether the panel is shown stay on the device. The Snippets menu lists the same snippets under the paths of their folders.
+
+In the editor (Edit snippets in either menu) a snippet has a folder, a name and a text. A folder is a path such as `AAA/cao` and lasts while a snippet lies in it. New folder adds an empty snippet in a new folder, Rename folder changes the path of every snippet in a folder and in the folders inside it. A line break in the text is Enter. With Keys ticked, which a new snippet has, these sequences work in the text: `\r` Enter, `\n` line feed, `\t` Tab, `\e` Escape, `\b` Backspace, `\\` a backslash and `\p` a pause of one second, during which nothing is typed. For example, `start shell user root\r\p\npasswd_temp\r` types the command, waits a second and types the password. The snippets are the same for every router and go to the other devices with synchronisation. A device with a version before 1.5 puts the snippets of folders back at the top, so update every device before you sort snippets into folders.
+
 ## When something does not work
 
 | What you see | What it means | What to do |
@@ -322,6 +332,8 @@ Everything else can go to the [issue tracker](https://github.com/vasmarfas/netwo
 The program keeps saved routers, settings and table layouts in its own data folder. Passwords and keys you asked it to remember are in the protected storage of the system: Windows Data Protection on Windows, the Keychain on macOS and iOS, the Secret Service on Linux, the Android Keystore on Android. Where there is no system storage, the program encrypts them itself, and that protection is weaker. All of it is described in [privacy-policy.md](privacy-policy.md).
 
 On a computer several copies of the program can run at once, as WinBox does, a window for each router. Before each write a copy reads the file again and puts its change onto what the file holds now: a router saved in one copy does not vanish when another saves, and the same holds for settings, themes, snippets, table layouts, tunnels and passwords. Routers and passwords another copy saved show when the connection window opens; settings another copy changed show in this one after a restart.
+
+A version up to 1.4 does not read the list of routers once a router in it has RADIUS account or Open the console at login ticked, nor the snippets once a snippet lies in a folder or has Keys ticked. Before going back to 1.4 on the same folder of data, untick those boxes and take the snippets out of their folders.
 
 ### Synchronisation
 

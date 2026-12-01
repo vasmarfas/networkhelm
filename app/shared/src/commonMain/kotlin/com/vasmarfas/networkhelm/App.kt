@@ -2,6 +2,8 @@ package com.vasmarfas.networkhelm
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,16 +19,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -40,12 +51,16 @@ import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.ui.about.AboutDialog
 import com.vasmarfas.networkhelm.ui.about.appIcon
 import com.vasmarfas.networkhelm.ui.connect.ConnectScreen
+import com.vasmarfas.networkhelm.ui.connect.ConnectState
+import com.vasmarfas.networkhelm.ui.connect.SavedTree
 import com.vasmarfas.networkhelm.ui.connect.TrustDialog
+import com.vasmarfas.networkhelm.ui.connect.problemText
 import com.vasmarfas.networkhelm.ui.kit.CompactHeight
 import com.vasmarfas.networkhelm.ui.kit.CompactWidth
 import com.vasmarfas.networkhelm.ui.kit.HintHost
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
+import com.vasmarfas.networkhelm.ui.kit.scrim
 import com.vasmarfas.networkhelm.ui.main.LocalChangelog
 import com.vasmarfas.networkhelm.ui.main.LocalDockerRegistries
 import com.vasmarfas.networkhelm.ui.main.LocalDockerTemplates
@@ -60,10 +75,15 @@ import com.vasmarfas.networkhelm.ui.theme.Theme
 import com.vasmarfas.networkhelm.ui.theme.TouchMetrics
 import com.vasmarfas.networkhelm.ui.tools.ToolsDialog
 import com.vasmarfas.networkhelm.ui.tools.wifiStacks
+import com.vasmarfas.networkhelm.ui.workspace.resizeIcon
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
 import networkhelm.app.shared.generated.resources.main_connect_another
 import networkhelm.app.shared.generated.resources.main_connect_another_short
+
+// the panel of connections takes 265 dp, and the toolbar of a router window needs about 930 dp beside it
+private val PANEL_WIDE = 1280.dp
 
 @Composable
 fun App(services: Services) {
@@ -148,25 +168,54 @@ private fun Routers(shell: Shell, tabsInTitle: Boolean) {
                     onSettings = { shell.settingsShown = true },
                     onTools = { shell.toolsShown = true },
                     probe = shell.settings.current.probe,
+                    picked = shell.picked,
+                    onPicked = { shell.picked = null },
                 ) { session, address, login ->
                     shell.add(session, address, login)
                 }
             } else {
-                key(tab) {
-                    MainScreen(
-                        tab,
-                        onDisconnect = { shell.disconnect(tab) },
-                        onDetach = if (shell.canDetach) { window -> shell.detach(tab, window) } else null,
-                        onAbout = { shell.about = true },
-                        onSettings = { shell.settingsShown = true },
-                        onTools = { shell.toolsShown = true },
-                        onSecure = if (tab.login != null) { { shell.secure(tab) } } else null,
-                        onSearch = { shell.searchShown = true },
-                        others = shell.routers.filter { it !== tab && it.session.device.platform == tab.session.device.platform },
-                        release = shell.release,
-                        leaves = shell.leaving === tab,
-                        onStay = shell::stay,
-                    )
+                val compact = LocalCompact.current
+                // the panel and its button come with the first saved router
+                val listed = shell.saved.routers.collectAsState().value.isNotEmpty()
+                val ui = rememberCoroutineScope()
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val wide = maxWidth >= PANEL_WIDE
+                    val docked = listed && !compact && (shell.settings.current.connectionPanel ?: wide)
+                    Row(Modifier.fillMaxSize()) {
+                        if (docked) DockedConnections(shell)
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                            key(tab) {
+                                MainScreen(
+                                    tab,
+                                    onDisconnect = { shell.disconnect(tab) },
+                                    onDetach = if (shell.canDetach) { window -> shell.detach(tab, window) } else null,
+                                    onAbout = { shell.about = true },
+                                    onSettings = { shell.settingsShown = true },
+                                    onTools = { shell.toolsShown = true },
+                                    onSecure = if (tab.login != null) { { shell.secure(tab) } } else null,
+                                    onSearch = { shell.searchShown = true },
+                                    others = shell.routers.filter { it !== tab && it.session.device.platform == tab.session.device.platform },
+                                    release = shell.release,
+                                    leaves = shell.leaving === tab,
+                                    onStay = shell::stay,
+                                    connections = if (compact) shell.connectionsShown else docked,
+                                    onConnections = if (!listed) null else ({
+                                        if (compact) {
+                                            shell.connectionsShown = !shell.connectionsShown
+                                        } else {
+                                            ui.launch { shell.settings.arrange { it.copy(connectionPanel = !(it.connectionPanel ?: wide)) } }
+                                        }
+                                    }),
+                                )
+                            }
+                            // on a phone the panel slides over the window, and a press beside it closes it
+                            if (listed && compact && shell.connectionsShown) {
+                                Box(Modifier.fillMaxSize().scrim(Theme.palette.workspace.copy(alpha = 0.6f), onDismiss = { shell.connectionsShown = false })) {
+                                    Connections(shell, Modifier.width(300.dp).fillMaxHeight().pointerInput(Unit) { detectTapGestures { } })
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -186,5 +235,45 @@ private fun Routers(shell: Shell, tabsInTitle: Boolean) {
         if (shell.searchShown) RouterSearchDialog(shell.search, shell.routers, shell::open) { shell.searchShown = false }
         if (shell.syncShown) SyncDialog(shell.synchronisation, onClose = { shell.syncShown = false })
         shell.syncQuestions.question?.let { TrustDialog(it) }
+    }
+}
+
+// the saved routers beside the windows, the tree of the connection screen with a filter of its own. The panel edits the list through a state
+// of its own, and a router it opens goes through the connection screen, as one picked there
+@Composable
+private fun Connections(shell: Shell, modifier: Modifier) {
+    val palette = Theme.palette
+    val state = remember { ConnectState(shell.services, shell.saved, shell.scope, shell.questions) }
+    Column(modifier.background(palette.surface).testTag("connections-panel")) {
+        state.problem?.let { Text(problemText(it), Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = palette.danger, style = Theme.type.small) }
+        SavedTree(
+            shell.saved,
+            shell.tables,
+            state,
+            onOpen = { shell.pick(it, connect = true) },
+            onEdit = { shell.pick(it, connect = false) },
+            modifier = Modifier.weight(1f),
+            opened = { router -> shell.routers.any { it.address == router.address && (it.login?.user ?: router.user) == router.user } },
+        )
+    }
+}
+
+// the edge of the panel gives it the width it is dragged to, and the settings keep the width once the edge is let go
+@Composable
+private fun DockedConnections(shell: Shell) {
+    val ui = rememberCoroutineScope()
+    var dragged by remember { mutableStateOf<Dp?>(null) }
+    val width = dragged ?: (shell.settings.current.connectionPanelWidth ?: 260f).dp
+    val shown by rememberUpdatedState(width)
+    Connections(shell, Modifier.width(width).fillMaxHeight())
+    Box(
+        Modifier.width(5.dp).fillMaxHeight().pointerHoverIcon(resizeIcon(1, 0)).testTag("connections-edge").pointerInput(Unit) {
+            detectHorizontalDragGestures(onDragEnd = { dragged?.let { kept -> ui.launch { shell.settings.arrange { it.copy(connectionPanelWidth = kept.value) } } } }) { change, drag ->
+                change.consume()
+                dragged = (shown + drag.toDp()).coerceIn(180.dp, 520.dp)
+            }
+        },
+    ) {
+        Box(Modifier.align(Alignment.Center).width(1.dp).fillMaxHeight().background(Theme.palette.line))
     }
 }
