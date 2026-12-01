@@ -167,6 +167,7 @@ import com.vasmarfas.networkhelm.ui.kit.hand
 import com.vasmarfas.networkhelm.ui.kit.readText
 import com.vasmarfas.networkhelm.ui.kit.rememberCopier
 import com.vasmarfas.networkhelm.ui.kit.scrim
+import com.vasmarfas.networkhelm.ui.kit.touchTarget
 import com.vasmarfas.networkhelm.ui.log.LogView
 import com.vasmarfas.networkhelm.ui.log.isLog
 import com.vasmarfas.networkhelm.ui.table.CommentMode
@@ -1042,7 +1043,7 @@ private fun ListView(
                         val live = stringResource(if (paused) Res.string.list_paused else Res.string.list_live)
                         Row(
                             Modifier.toggleable(!paused, role = Role.Switch) { paused = !it }.hand().padding(horizontal = 2.dp)
-                                .then(if (compact) Modifier.size(40.dp).semantics { contentDescription = live } else Modifier),
+                                .then(touchTarget?.let { Modifier.size(it).semantics { contentDescription = live } } ?: Modifier),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = if (compact) Arrangement.Center else Arrangement.spacedBy(4.dp),
                         ) {

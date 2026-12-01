@@ -25,14 +25,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +54,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -119,6 +123,8 @@ import com.vasmarfas.networkhelm.ui.kit.DropdownItem
 import com.vasmarfas.networkhelm.ui.kit.Hint
 import com.vasmarfas.networkhelm.ui.kit.IconButton
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
+import com.vasmarfas.networkhelm.ui.kit.LocalFold
+import com.vasmarfas.networkhelm.ui.kit.LocalTouchScreen
 import com.vasmarfas.networkhelm.ui.kit.MenuPanel
 import com.vasmarfas.networkhelm.ui.kit.ScrollArea
 import com.vasmarfas.networkhelm.ui.kit.Select
@@ -126,6 +132,7 @@ import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.ToolbarButton
 import com.vasmarfas.networkhelm.ui.kit.hand
+import com.vasmarfas.networkhelm.ui.kit.touchTarget
 import com.vasmarfas.networkhelm.ui.log.LocalLogWindows
 import com.vasmarfas.networkhelm.ui.log.LogEntryView
 import com.vasmarfas.networkhelm.ui.sync.SyncMark
@@ -317,36 +324,25 @@ fun MainScreen(
             true
         },
     ) {
-        Column(Modifier.fillMaxSize().background(palette.workspace)) {
+        val fold = LocalFold.current
+        val density = LocalDensity.current
+        var origin by remember { mutableStateOf(Offset.Zero) }
+        // a window keeps what it shows while the layout of a phone and the wide one take turns, as when a foldable folds
+        val secure by rememberUpdatedState(onSecure)
+        val shown = remember(tab) { HashMap<Long, @Composable () -> Unit>() }
+        val content: (WindowState) -> @Composable () -> Unit = { window -> shown.getOrPut(window.id) { movableContentOf { WindowContent(tab, window, secure) } } }
+        SideEffect { shown.keys.retainAll(tab.workspace.windows.mapTo(HashSet<Long>()) { it.id }) }
+        val bar = LocalSettings.current.resourceBar
+        val barAbove = LocalSettings.current.barAbove
+        val bars: @Composable () -> Unit = {
             Toolbar(tab, problem, { problem = it }, onAbout, onSettings, onTools, onSearch, others, release, ::compare, { naming = it to TextFieldState(if (it == Naming.Rename) tab.workspaceName else "") }, connections, onConnections) {
                 if (safe) leaving = true else onDisconnect()
             }
-            val bar = LocalSettings.current.resourceBar
-            val barAbove = LocalSettings.current.barAbove
             if (bar && barAbove) ResourceBar(tab)
             safeMode?.let { held -> Stranded(held) { problem = it } }
             DockerGroupNotice(tab)
-            if (LocalCompact.current) {
-                Phone(tab, onSecure, Modifier.weight(1f).fillMaxWidth())
-            } else {
-                Row(Modifier.weight(1f).fillMaxWidth()) {
-                    // a group opened downward puts its items into the menu itself, so the menu needs their width
-                    LeftMenu(tab, search, Modifier.width(if (LocalSettings.current.menuBelow) 240.dp else 200.dp).fillMaxHeight())
-                    val titleTabs: @Composable (WindowState, Color) -> Unit = { window, colour ->
-                        tab.specs[window.id]?.takeIf { it.selector || it.tabs.size > 1 }?.let { spec ->
-                            if (spec.selector) Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.CenterStart) { ModeSelect(spec) }
-                            else TabStrip(spec.tabs.map { it.title }, spec.selected, { spec.selected = it }, Modifier.fillMaxHeight(), titleText = colour)
-                        } ?: ContainersTitleTabs(tab, window, colour)
-                    }
-                    Workspace(
-                        tab.workspace,
-                        Modifier.weight(1f).fillMaxHeight(),
-                        onDetach,
-                        detachable = { it.id in tab.specs },
-                        inTitle = titleTabs.takeUnless { Theme.classic },
-                    ) { window -> WindowContent(tab, window, onSecure) }
-                }
-            }
+        }
+        val below: @Composable () -> Unit = {
             // below the windows, which stand from the top: a strip above them moved every window under the pointer
             if (link != LinkState.Up) {
                 Text(
@@ -356,6 +352,55 @@ fun MainScreen(
                 )
             }
             if (bar && !barAbove && WindowInsets.ime.getBottom(LocalDensity.current) == 0) ResourceBar(tab)
+        }
+        val titleTabs: @Composable (WindowState, Color) -> Unit = { window, colour ->
+            tab.specs[window.id]?.takeIf { it.selector || it.tabs.size > 1 }?.let { spec ->
+                if (spec.selector) Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.CenterStart) { ModeSelect(spec) }
+                else TabStrip(spec.tabs.map { it.title }, spec.selected, { spec.selected = it }, Modifier.fillMaxHeight(), titleText = colour)
+            } ?: ContainersTitleTabs(tab, window, colour)
+        }
+        val windows: @Composable (Modifier) -> Unit = { modifier ->
+            Workspace(tab.workspace, modifier, onDetach, detachable = { it.id in tab.specs }, inTitle = titleTabs.takeUnless { Theme.classic }, fitted = LocalTouchScreen.current || fold != null) { window ->
+                content(window)()
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxSize().background(palette.workspace).onGloballyPositioned { origin = it.positionInWindow() }) {
+            val width = maxWidth
+            // half open on a table: the windows above the fold, the bars and the menu below it, under the hand
+            val across = fold?.takeIf { !it.vertical && it.halfOpened }?.let { with(density) { (it.bounds.top - origin.y).toDp() to (it.bounds.bottom - origin.y).toDp() } }
+                ?.takeIf { (top, bottom) -> top >= FOLD_PART && maxHeight - bottom >= FOLD_PART }
+            if (across != null) {
+                Column(Modifier.fillMaxSize().testTag("tabletop")) {
+                    val front = tab.workspace.windows.lastOrNull()
+                    Box(Modifier.fillMaxWidth().height(across.first)) {
+                        if (!compact) windows(Modifier.fillMaxSize()) else if (front != null) PhoneWindow(content(front), Modifier.fillMaxSize())
+                    }
+                    Spacer(Modifier.height(across.second - across.first))
+                    bars()
+                    if (compact && front != null) PhoneTitle(tab, front)
+                    LeftMenu(tab, search, Modifier.weight(1f).fillMaxWidth())
+                    below()
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    bars()
+                    if (compact) {
+                        Phone(tab, content, Modifier.weight(1f).fillMaxWidth())
+                    } else {
+                        // a group opened downward puts its items into the menu itself, so the menu needs their width
+                        val menu = if (LocalSettings.current.menuBelow) 240.dp else 200.dp
+                        // upright as a book: the menu up to the fold, the windows beyond it
+                        val book = fold?.takeIf { it.vertical }?.let { with(density) { (it.bounds.left - origin.x).toDp() to (it.bounds.right - origin.x).toDp() } }
+                            ?.takeIf { (left, right) -> left >= menu && width - right >= FOLD_WINDOWS }
+                        Row(Modifier.weight(1f).fillMaxWidth()) {
+                            LeftMenu(tab, search, Modifier.width(book?.first ?: menu).fillMaxHeight().testTag("left-menu"))
+                            if (book != null) Spacer(Modifier.width(book.second - book.first))
+                            windows(Modifier.weight(1f).fillMaxHeight())
+                        }
+                    }
+                    below()
+                }
+            }
         }
         if (leaving) {
             Confirm(
@@ -443,30 +488,38 @@ private fun WindowContent(tab: RouterTab, window: WindowState, onSecure: (suspen
 }
 
 @Composable
-private fun Phone(tab: RouterTab, onSecure: (suspend () -> Unit)?, modifier: Modifier) {
+private fun Phone(tab: RouterTab, content: (WindowState) -> @Composable () -> Unit, modifier: Modifier) {
     val front = tab.workspace.windows.lastOrNull()
     if (front == null) {
         LeftMenu(tab, remember { FocusRequester() }, modifier)
         return
     }
     Column(modifier) {
-        Row(
-            Modifier.fillMaxWidth().height(Theme.metrics.title + 6.dp).background(Theme.palette.raised).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            IconButton(Lucide.ArrowLeft, stringResource(Res.string.main_back), { tab.workspace.close(front) }, Modifier.testTag("back"))
-            Text(front.title, style = Theme.type.strong, singleLine = true, overflow = TextOverflow.Ellipsis)
-        }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(Theme.palette.surface)) {
-            // a phone on its side has less height than the bars of a window, which then scrolls under the bars of the app
-            val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-            val tall = if (typing) maxHeight else maxOf(maxHeight, WINDOW_HEIGHT)
-            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                Box(Modifier.fillMaxWidth().height(tall)) {
-                    key(front.id) { WindowContent(tab, front, onSecure) }
-                }
-            }
+        PhoneTitle(tab, front)
+        PhoneWindow(content(front), Modifier.weight(1f).fillMaxWidth())
+    }
+}
+
+@Composable
+private fun PhoneTitle(tab: RouterTab, front: WindowState) {
+    Row(
+        Modifier.fillMaxWidth().height(Theme.metrics.title + 6.dp).background(Theme.palette.raised).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        IconButton(Lucide.ArrowLeft, stringResource(Res.string.main_back), { tab.workspace.close(front) }, Modifier.testTag("back"))
+        Text(front.title, style = Theme.type.strong, singleLine = true, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun PhoneWindow(content: @Composable () -> Unit, modifier: Modifier) {
+    BoxWithConstraints(modifier.background(Theme.palette.surface)) {
+        // a phone on its side has less height than the bars of a window, which then scrolls under the bars of the app
+        val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        val tall = if (typing) maxHeight else maxOf(maxHeight, WINDOW_HEIGHT)
+        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            Box(Modifier.fillMaxWidth().height(tall)) { content() }
         }
     }
 }
@@ -666,8 +719,10 @@ private fun Toolbar(
             if (reloads) IconButton(Lucide.RefreshCw, reload, { act { tab.reloadStructure() } }, Modifier.testTag("reload-structure"))
             IconButton(Lucide.Search, search, onSearch, Modifier.testTag("router-search"))
             IconButton(Lucide.Wrench, tools, onTools, Modifier.testTag("tools"))
-            ToolbarButton(about, Lucide.Info, onAbout, Modifier.testTag("about"))
-            ToolbarButton(settings, Lucide.Settings, onSettings, Modifier.testTag("settings"))
+            // the buttons a finger takes are wider, and on a tablet the words of these two would push Disconnect off the bar
+            val touch = LocalTouchScreen.current
+            ToolbarButton(about, Lucide.Info, onAbout, Modifier.testTag("about"), iconOnly = touch)
+            ToolbarButton(settings, Lucide.Settings, onSettings, Modifier.testTag("settings"), iconOnly = touch)
         }
         val disconnect = stringResource(if (offline) Res.string.settings_close else Res.string.main_disconnect)
         if (compact) IconButton(Lucide.LogOut, disconnect, onDisconnect, Modifier.testTag("disconnect")) else ToolbarButton(disconnect, Lucide.LogOut, onDisconnect, Modifier.testTag("disconnect"))
@@ -855,6 +910,10 @@ private fun Stranded(safeMode: SafeMode, onProblem: (String?) -> Unit) {
 private val history = MenuPath.parse("system/history")
 private val WINDOW_HEIGHT = 360.dp
 
+// the least part of the screen on each side of a fold the layout follows
+private val FOLD_PART = 120.dp
+private val FOLD_WINDOWS = 320.dp
+
 // print gives the newest record first: undo takes the newest it can undo, redo the oldest it can redo
 @Composable
 private fun historyHint(session: DeviceSession, name: String, flag: String, newest: Boolean): String {
@@ -939,7 +998,7 @@ private fun MenuRow(title: String, group: Boolean, active: Boolean = false, inne
     val pill = if (Theme.material) Modifier.background(palette.raised).padding(horizontal = 8.dp).clip(RoundedCornerShape(50)) else Modifier
     Hint(locked.orEmpty(), enabled = locked != null) {
         Row(
-            Modifier.fillMaxWidth().height(if (LocalCompact.current) 44.dp else Theme.metrics.menuItem)
+            Modifier.fillMaxWidth().height(touchTarget?.let { maxOf(it, 44.dp) } ?: Theme.metrics.menuItem)
                 .then(pill)
                 .background(if (active) palette.selection else palette.raised)
                 .then(divider)

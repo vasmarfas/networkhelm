@@ -27,6 +27,35 @@ class WorkspaceStateTest {
     }
 
     @Test
+    fun aWindowTheAreaNoLongerHoldsMovesBackAndShrinksToIt() {
+        val state = WorkspaceState()
+        val wide = state.open("wide", DpOffset(300.dp, 40.dp), DpSize(600.dp, 500.dp))
+        val small = state.open("small", DpOffset(20.dp, 20.dp), DpSize(200.dp, 100.dp))
+        val whole = state.open("whole", DpOffset(500.dp, 500.dp), DpSize(900.dp, 900.dp)).also { it.maximized = true }
+        state.keepInside(DpSize(420.dp, 400.dp))
+        assertEquals(DpOffset(0.dp, 0.dp), wide.position)
+        assertEquals(DpSize(420.dp, 400.dp), wide.size)
+        assertEquals(DpOffset(20.dp, 20.dp), small.position)
+        assertEquals(DpSize(200.dp, 100.dp), small.size)
+        assertEquals(DpSize(900.dp, 900.dp), whole.size)
+    }
+
+    @Test
+    fun aWindowGetsItsPlaceAndSizeBackWhenTheAreaGrowsAgain() {
+        val state = WorkspaceState()
+        val wide = state.open("wide", DpOffset(300.dp, 40.dp), DpSize(600.dp, 500.dp))
+        val moved = state.open("moved", DpOffset(500.dp, 300.dp), DpSize(300.dp, 200.dp))
+        state.keepInside(DpSize(420.dp, 400.dp))
+        state.keepInside(DpSize(500.dp, 450.dp))
+        assertEquals(DpSize(500.dp, 450.dp), wide.size, "an area still too small gives back what it holds")
+        moved.position = DpOffset(10.dp, 10.dp)
+        state.keepInside(DpSize(1000.dp, 800.dp))
+        assertEquals(DpOffset(300.dp, 40.dp), wide.position)
+        assertEquals(DpSize(600.dp, 500.dp), wide.size)
+        assertEquals(DpOffset(10.dp, 10.dp), moved.position, "a window moved by hand stays where it was put")
+    }
+
+    @Test
     fun closingTellsTheIdOfTheWindow() {
         val closed = mutableListOf<Long>()
         val state = WorkspaceState { closed += it }

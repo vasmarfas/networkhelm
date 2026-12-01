@@ -388,13 +388,13 @@ object DpNumber : KSerializer<Dp> {
 }
 
 private val LocalPalette = staticCompositionLocalOf { DarkPalette }
-private fun Metrics.touch() = copy(row = maxOf(row, 40.dp), control = maxOf(control, 40.dp), title = maxOf(title, 40.dp), toolbar = maxOf(toolbar, 44.dp))
+private fun Metrics.touch(target: Dp) = copy(row = maxOf(row, target), control = maxOf(control, target), title = maxOf(title, target), toolbar = maxOf(toolbar, target + 4.dp))
 
-// a finger needs 40 dp, whatever the theme gives a mouse
+// a finger needs the target, whatever the theme gives a mouse
 @Composable
-fun TouchMetrics(touch: Boolean, content: @Composable () -> Unit) {
+fun TouchMetrics(target: Dp?, content: @Composable () -> Unit) {
     val metrics = Theme.metrics
-    CompositionLocalProvider(LocalMetrics provides if (touch) metrics.touch() else metrics, content = content)
+    CompositionLocalProvider(LocalMetrics provides if (target != null) metrics.touch(target) else metrics, content = content)
 }
 
 private val LocalMetrics = staticCompositionLocalOf { Metrics() }

@@ -107,7 +107,7 @@ fun <T> Segments(value: T, choices: List<T>, label: @Composable (T) -> String, o
     val material = Theme.material
     val shape = if (material) RoundedCornerShape(50) else RoundedCornerShape(Theme.metrics.radius)
     val edge = if (material) palette.faint else palette.line
-    val least = if (LocalCompact.current) 40.dp else 0.dp
+    val least = touchTarget ?: 0.dp
     Row(modifier.height(Theme.metrics.control).clip(shape).border(1.dp, edge, shape)) {
         choices.forEachIndexed { index, choice ->
             val chosen = choice == value
@@ -519,7 +519,7 @@ private fun TabList(titles: List<String>, selected: Int, onSelect: (Int) -> Unit
 
 @Composable
 private fun StripArrow(icon: ImageVector, description: String, enabled: Boolean, tint: Color?, onClick: () -> Unit) {
-    UnstyledButton(onClick = onClick, enabled = enabled, indication = LocalIndication.current, modifier = Modifier.width(if (LocalCompact.current) 40.dp else 24.dp).fillMaxHeight().hand()) {
+    UnstyledButton(onClick = onClick, enabled = enabled, indication = LocalIndication.current, modifier = Modifier.width(touchTarget ?: 24.dp).fillMaxHeight().hand()) {
         val colour = tint?.let { if (enabled) it else it.copy(alpha = 0.4f) } ?: if (enabled) Theme.palette.text else Theme.palette.faint
         UnstyledIcon(icon, description, Modifier.size(14.dp), tint = colour)
     }

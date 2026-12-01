@@ -75,6 +75,7 @@ import com.vasmarfas.networkhelm.ui.kit.LocalSubmit
 import com.vasmarfas.networkhelm.ui.kit.MenuPanel
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.arrow
+import com.vasmarfas.networkhelm.ui.kit.touchTarget
 import com.vasmarfas.networkhelm.ui.table.TableLayout
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.table.marked
@@ -184,7 +185,7 @@ internal fun SavedTree(
     val currentRows by rememberUpdatedState(rows)
     val phone by rememberUpdatedState(compact)
     val mark = SpanStyle(background = palette.warning.copy(alpha = 0.35f))
-    val rowHeight = if (compact) 40.dp else metrics.row + 2.dp
+    val rowHeight = touchTarget ?: metrics.row + 2.dp
     fun rowAt(y: Float) = list.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size }?.let { currentRows.getOrNull(it.index) }
     // the folder a router dragged with the mouse goes into: the folder under the pointer, or the folder of the router under it
     val target by remember { derivedStateOf { dragY?.let { rowAt(it)?.folder } } }

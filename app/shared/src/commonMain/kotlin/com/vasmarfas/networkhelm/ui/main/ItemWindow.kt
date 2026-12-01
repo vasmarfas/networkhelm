@@ -8,6 +8,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -125,9 +127,11 @@ import com.vasmarfas.networkhelm.ui.form.hint
 import com.vasmarfas.networkhelm.ui.form.misfits
 import com.vasmarfas.networkhelm.ui.kit.Button
 import com.vasmarfas.networkhelm.ui.kit.Checkbox
+import com.vasmarfas.networkhelm.ui.kit.CompactWidth
 import com.vasmarfas.networkhelm.ui.kit.IconButton
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.LocalSubmit
+import com.vasmarfas.networkhelm.ui.kit.LocalTouchScreen
 import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.TextField
@@ -207,11 +211,17 @@ fun ItemForm(
     var need by remember { mutableIntStateOf(0) }
     // the list of changes of the update window takes the height the window has beyond its fields
     var stretch by remember { mutableIntStateOf(0) }
-    LaunchedEffect(have, need) { if (have > 0) stretch = maxOf(0, have - need + stretch) }
+    var stretches by remember { mutableStateOf(false) }
     var buttons by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    LaunchedEffect(have, need, buttons, onFit) {
-        if (have > 0) onFit(with(density) { (maxOf(need, buttons) - have).toDp() })
+    LaunchedEffect(have, need, buttons, onFit, stretches) {
+        if (have == 0) return@LaunchedEffect
+        // need was measured with the stretch the list has now. The window follows the fields alone and the list fills what is left:
+        // each following the other made a window restored at login jump between two heights every frame
+        val fields = if (stretches) need - stretch else need
+        if (stretches) stretch = maxOf(0, have - fields)
+        val more = maxOf(fields, buttons) - have
+        if (!stretches || more > 0) onFit(with(density) { more.toDp() })
     }
     // what the dialog asks of the router stops with the link and starts again when the link is back
     val linked = remember(session) { session.link }.collectAsState(LinkState.Up).value == LinkState.Up
@@ -489,7 +499,7 @@ fun ItemForm(
     val submit = remember(spec) { { accept() } }
     val firstFocus = remember(spec) { FirstFocus() }
     CompositionLocalProvider(LocalScripts provides scripts, LocalLabelColumn provides labelColumn, LocalSubmit provides submit) {
-        Box(Modifier.fillMaxSize()) {
+        FormBox {
             Column(Modifier.fillMaxSize().background(if (Theme.classic) palette.raised else palette.surface)) {
                 if (tabs.size > 1 && !stacked) {
                     TabStrip(
@@ -601,6 +611,7 @@ fun ItemForm(
                                         if (above && line) GroupLine()
                                         above = true
                                         line = false
+                                        SideEffect { stretches = true }
                                         ChangelogBox(owner.value(field), owner.value("latest-version"), fetchable = !native, extra = with(density) { stretch.toDp() })
                                         continue
                                     }
@@ -903,6 +914,16 @@ internal class LabelColumn {
 }
 
 internal val LocalLabelColumn = compositionLocalOf<LabelColumn?> { null }
+
+// a finger needs wide fields: on a touch screen a form narrower than a phone puts its labels above them, as on a phone
+@Composable
+private fun FormBox(content: @Composable BoxScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalCompact provides (LocalCompact.current || LocalTouchScreen.current && maxWidth < CompactWidth)) {
+            Box(Modifier.fillMaxSize(), content = content)
+        }
+    }
+}
 
 @Composable
 private fun ConfirmRow(argument: Argument, title: String, value: String, wrong: Boolean, mismatch: String, onChange: (String) -> Unit) {

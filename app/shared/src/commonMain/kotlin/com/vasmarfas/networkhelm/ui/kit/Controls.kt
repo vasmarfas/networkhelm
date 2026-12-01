@@ -176,7 +176,7 @@ fun ToolbarButton(
             contentPadding = PaddingValues(horizontal = if (material) 8.dp else 6.dp),
             modifier = modifier
                 .height(Theme.metrics.toolbar)
-                .then(if (LocalCompact.current) Modifier.widthIn(min = 40.dp) else Modifier)
+                .then(touchTarget?.let { Modifier.widthIn(min = it) } ?: Modifier)
                 .then(if (classic) Modifier.padding(vertical = 1.dp) else Modifier)
                 .clip(if (material) RoundedCornerShape(50) else RoundedCornerShape(Theme.metrics.radius))
                 .background(if (active) palette.selection else if (classic) palette.raised else palette.surface.copy(alpha = 0f))
@@ -210,7 +210,7 @@ fun IconButton(
             enabled = enabled,
             indication = LocalIndication.current,
             modifier = modifier
-                .then(if (material) Modifier.size(Theme.metrics.control) else Modifier.size(if (LocalCompact.current) 40.dp else 28.dp, Theme.metrics.row))
+                .then(if (material) Modifier.size(Theme.metrics.control) else Modifier.size(touchTarget ?: 28.dp, Theme.metrics.row))
                 .clip(if (material) RoundedCornerShape(50) else RoundedCornerShape(Theme.metrics.radius))
                 .background(if (active) palette.selection else if (classic) palette.raised else palette.surface.copy(alpha = 0f))
                 .then(if (classic) Modifier.bevel(palette) else Modifier)
@@ -438,7 +438,7 @@ fun SecretField(state: TextFieldState, modifier: Modifier = Modifier, enabled: B
             decorator = { input ->
                 Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { input() }
-                    UnstyledButton(onClick = { shown = !shown }, indication = LocalIndication.current, modifier = Modifier.size(if (LocalCompact.current) 40.dp else 20.dp).hand()) {
+                    UnstyledButton(onClick = { shown = !shown }, indication = LocalIndication.current, modifier = Modifier.size(touchTarget ?: 20.dp).hand()) {
                         val description = stringResource(if (shown) Res.string.form_hide_secret else Res.string.form_show_secret)
                         UnstyledIcon(if (shown) Lucide.EyeOff else Lucide.Eye, description, Modifier.size(14.dp), tint = palette.muted)
                     }
@@ -456,7 +456,7 @@ fun Checkbox(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Mod
     val shape = RoundedCornerShape(if (Theme.classic) 0.dp else if (material) 2.dp else 3.dp)
     val box = if (material) 18.dp else 16.dp
     val mark = if (material) 14.dp else 12.dp
-    val target = if (LocalCompact.current) 40.dp else box
+    val target = touchTarget ?: box
     // the focus rings the box: the overlay of the theme would grey it as if it were read only
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
@@ -502,7 +502,7 @@ fun Checkbox(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Mod
 fun Toggle(on: Boolean, title: String, hint: String?, tag: String, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Checkbox(on, onChange, Modifier.testTag(tag), enabled)
-        Column(Modifier.padding(top = if (LocalCompact.current) 10.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.padding(top = touchTarget?.let { (it - 20.dp) / 2 } ?: 0.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             DisableSelection { Text(title, Modifier.clickable(enabled) { onChange(!on) }.hand(enabled), color = if (enabled) Theme.palette.text else Theme.palette.faint) }
             if (hint != null) Text(hint, color = Theme.palette.muted, style = Theme.type.small)
         }
@@ -592,7 +592,7 @@ fun DropdownItem(onClick: () -> Unit, modifier: Modifier = Modifier, selected: B
     } else {
         Modifier.background(if (selected) palette.selection else palette.surface)
     }
-    val least = if (LocalCompact.current) 44.dp else if (material) Theme.metrics.menuItem else 0.dp
+    val least = touchTarget?.let { maxOf(it, 44.dp) } ?: if (material) Theme.metrics.menuItem else 0.dp
     UnstyledDropdownMenuItem(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().then(face).then(line).hand(),

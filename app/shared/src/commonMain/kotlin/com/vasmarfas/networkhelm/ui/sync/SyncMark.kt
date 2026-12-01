@@ -19,8 +19,8 @@ import com.composeunstyled.UnstyledButton
 import com.composeunstyled.UnstyledIcon
 import com.vasmarfas.networkhelm.sync.SyncStatus
 import com.vasmarfas.networkhelm.ui.kit.Hint
-import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.hand
+import com.vasmarfas.networkhelm.ui.kit.touchTarget
 import com.vasmarfas.networkhelm.ui.theme.Theme
 import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
@@ -64,7 +64,7 @@ internal fun SyncMark() {
             onClick = access.open,
             indication = LocalIndication.current,
             modifier = Modifier
-                .then(if (material) Modifier.size(Theme.metrics.control) else Modifier.size(if (LocalCompact.current) 40.dp else 28.dp, Theme.metrics.row))
+                .then(if (material) Modifier.size(Theme.metrics.control) else Modifier.size(touchTarget ?: 28.dp, Theme.metrics.row))
                 .clip(if (material) RoundedCornerShape(50) else RoundedCornerShape(Theme.metrics.radius))
                 .hand()
                 .testTag("sync-mark"),

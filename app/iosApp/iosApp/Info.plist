@@ -14,6 +14,13 @@
 	<string>NetworkHelm asks for Face ID before a new password of synchronisation is set without the current one.</string>
 	<key>NetworkHelmBroadcasts</key>
 	<true/>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict/>
+	</dict>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

@@ -74,7 +74,7 @@ private fun Month(day: LocalDate?, onPick: (LocalDate) -> Unit) {
     val today = remember { Clock.System.todayIn(TimeZone.currentSystemDefault()) }
     var month by remember { mutableStateOf((day ?: today).yearMonth) }
     val names = stringArrayResource(Res.array.form_months)
-    val cell = if (LocalCompact.current) 40.dp else 30.dp
+    val cell = touchTarget ?: 30.dp
     val lead = month.firstDay.dayOfWeek.isoDayNumber - 1
     Column(Modifier.padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.width(cell * 7), verticalAlignment = Alignment.CenterVertically) {

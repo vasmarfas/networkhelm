@@ -52,7 +52,6 @@ import com.vasmarfas.networkhelm.ui.kit.Button
 import com.vasmarfas.networkhelm.ui.kit.Hint
 import com.vasmarfas.networkhelm.ui.kit.IconButton
 import com.vasmarfas.networkhelm.ui.kit.Labeled
-import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.ScrollArea
 import com.vasmarfas.networkhelm.ui.kit.Select
 import com.vasmarfas.networkhelm.ui.kit.TextField
@@ -60,6 +59,7 @@ import com.vasmarfas.networkhelm.ui.kit.Toggle
 import com.vasmarfas.networkhelm.ui.kit.dialogPanel
 import com.vasmarfas.networkhelm.ui.kit.hand
 import com.vasmarfas.networkhelm.ui.kit.scrim
+import com.vasmarfas.networkhelm.ui.kit.touchTarget
 import com.vasmarfas.networkhelm.ui.table.CommentMode
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.terminal.terminalScrollback
@@ -307,7 +307,7 @@ fun SettingsDialog(
                                         act { settings.change { it.copy(barHidden = if (on) it.barHidden - item else it.barHidden + item) } }
                                     }
                                 }
-                                val arrow = if (LocalCompact.current) Modifier.size(44.dp, 40.dp) else Modifier
+                                val arrow = touchTarget?.let { Modifier.size(it + 4.dp, it) } ?: Modifier
                                 IconButton(Lucide.ChevronUp, stringResource(Res.string.settings_bar_up), { act { settings.change { it.copy(barOrder = it.barOrder.swapped(index, index - 1)) } } }, arrow.testTag("bar-up-${item.name}"), enabled = index > 0)
                                 IconButton(Lucide.ChevronDown, stringResource(Res.string.settings_bar_down), { act { settings.change { it.copy(barOrder = it.barOrder.swapped(index, index + 1)) } } }, arrow.testTag("bar-down-${item.name}"), enabled = index < current.barOrder.lastIndex)
                             }
@@ -388,7 +388,7 @@ private fun <T> List<T>.swapped(index: Int, other: Int) = toMutableList().also {
 @Composable
 private fun Accents(chosen: Color, dark: Boolean, enabled: Boolean, onPick: (Color) -> Unit) {
     val palette = Theme.palette
-    val size = if (LocalCompact.current) 40.dp else 24.dp
+    val size = touchTarget ?: 24.dp
     val drawn = remember(dark) { AccentPresets.map { (accent, _) -> materialPalette(accent, dark).accent } }
     FlowRow(Modifier.alpha(if (enabled) 1f else 0.4f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         AccentPresets.forEachIndexed { index, (accent, name) ->

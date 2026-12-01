@@ -73,6 +73,26 @@ class WorkspaceState(private val closed: (Long) -> Unit = {}) {
         window.size = DpSize(window.size.width, (window.size.height + more).coerceIn(MinSize.height, room))
     }
 
+    private class Kept(val position: DpOffset, val size: DpSize, val left: Pair<DpOffset, DpSize>)
+
+    private val kept = HashMap<Long, Kept>()
+
+    // a window the area no longer holds, at a fold or a turn of a tablet, moves back in and shrinks to the area if it is still bigger. It
+    // gets its place and size back once the area grows again, unless it was moved or resized in between
+    fun keepInside(area: DpSize) {
+        for (window in windows) {
+            if (window.maximized) continue
+            val before = kept[window.id]?.takeIf { it.left == window.position to window.size }
+            val wanted = before?.size ?: window.size
+            val from = before?.position ?: window.position
+            val size = DpSize(min(wanted.width, max(MinSize.width, area.width)), min(wanted.height, max(MinSize.height, area.height)))
+            val position = DpOffset(from.x.coerceIn(0.dp, max(0.dp, area.width - size.width)), from.y.coerceIn(0.dp, max(0.dp, area.height - size.height)))
+            if (size != window.size) window.size = size
+            if (position != window.position) window.position = position
+            if (size == wanted && position == from) kept -= window.id else kept[window.id] = Kept(from, wanted, position to size)
+        }
+    }
+
     fun close(window: WindowState) {
         if (window.closeGuard?.invoke() == false) {
             // what keeps a minimized window open is seen only in the window
@@ -80,6 +100,7 @@ class WorkspaceState(private val closed: (Long) -> Unit = {}) {
             return
         }
         windows -= window
+        kept -= window.id
         closed(window.id)
     }
 

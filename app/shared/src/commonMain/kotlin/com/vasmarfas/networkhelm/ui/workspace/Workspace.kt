@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -35,6 +37,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
@@ -49,6 +52,8 @@ fun Workspace(
     onDetach: ((WindowState) -> Unit)? = null,
     detachable: (WindowState) -> Boolean = { true },
     inTitle: (@Composable (WindowState, Color) -> Unit)? = null,
+    // windows stay inside the area: a finger cannot fetch one from beyond the edge
+    fitted: Boolean = false,
     content: @Composable (WindowState) -> Unit,
 ) {
     val horizontal = rememberScrollState()
@@ -81,7 +86,12 @@ fun Workspace(
     ) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val viewport = DpSize(maxWidth, maxHeight)
-            SideEffect { state.viewport = viewport }
+            // the keyboard takes its room for a while only: the windows keep their size and the area scrolls to the field
+            val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+            SideEffect {
+                state.viewport = viewport
+                if (fitted && !typing) state.keepInside(viewport)
+            }
             val extent = state.windows
                 .filter { !it.minimized && !it.maximized }
                 .fold(viewport) { acc, w -> DpSize(max(acc.width, w.position.x + w.size.width), max(acc.height, w.position.y + w.size.height)) }

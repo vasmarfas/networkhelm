@@ -76,6 +76,7 @@ import com.vasmarfas.networkhelm.ui.kit.ListScrollBar
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.MenuPanel
 import com.vasmarfas.networkhelm.ui.kit.arrow
+import com.vasmarfas.networkhelm.ui.kit.touchTarget
 import com.vasmarfas.networkhelm.ui.table.RowTone
 import com.vasmarfas.networkhelm.ui.table.TableState
 import com.vasmarfas.networkhelm.ui.table.marked
@@ -124,7 +125,7 @@ internal fun TreeTable(
     val open by rememberUpdatedState(onOpen)
     val withMenu by rememberUpdatedState(menu != null)
     val phone by rememberUpdatedState(compact)
-    val rowHeight = if (compact) 40.dp else metrics.row + 2.dp
+    val rowHeight = touchTarget ?: metrics.row + 2.dp
     val mark = SpanStyle(background = palette.warning.copy(alpha = 0.35f))
     fun choose(selection: Set<String>, anchor: String?) {
         state.selected = selection

@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.dp
 import com.vasmarfas.networkhelm.App
 import com.vasmarfas.networkhelm.FakeClipboard
 import com.vasmarfas.networkhelm.FakeRouter
@@ -39,6 +40,7 @@ import com.vasmarfas.networkhelm.packs.bundledPacks
 import com.vasmarfas.networkhelm.transport.MemoryTrustStore
 import com.vasmarfas.networkhelm.ui.connect.ConnectScreen
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
+import com.vasmarfas.networkhelm.ui.kit.LocalTouchScreen
 import com.vasmarfas.networkhelm.ui.kit.readText
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
@@ -119,7 +121,7 @@ class PhoneTest {
         val storage = MemoryStorage()
         val addresses = listOf(Item("*1", mapOf("address" to "192.0.2.1/24", "network" to "192.0.2.0", "interface" to "ether1")))
         val tab = RouterTab(FakeRouter(rows = mapOf("ip/address" to addresses)), "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
-        setContent { NetworkHelmTheme { CompositionLocalProvider(LocalCompact provides true) { TouchMetrics(true) { MainScreen(tab, onDisconnect = {}) } } } }
+        setContent { NetworkHelmTheme { CompositionLocalProvider(LocalCompact provides true, LocalTouchScreen provides true) { TouchMetrics(48.dp) { MainScreen(tab, onDisconnect = {}) } } } }
         waitUntil(timeoutMillis = 10_000) { tab.menu != null }
         tab.open(MenuEntry("Addresses", "ip/address"))
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("192.0.2.1/24", substring = true)).fetchSemanticsNodes().isNotEmpty() }
@@ -133,7 +135,12 @@ class PhoneTest {
         val storage = MemoryStorage()
         val tab = RouterTab(FakeRouter(), "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
         var searched = false
-        setContent { NetworkHelmTheme { CompositionLocalProvider(LocalCompact provides true) { MainScreen(tab, onDisconnect = {}, onSearch = { searched = true }) } } }
+        // a phone has a touch screen, and its targets of 48 dp leave the bar the least room
+        setContent {
+            NetworkHelmTheme {
+                CompositionLocalProvider(LocalCompact provides true, LocalTouchScreen provides true) { TouchMetrics(48.dp) { MainScreen(tab, onDisconnect = {}, onSearch = { searched = true }) } }
+            }
+        }
         waitUntil(timeoutMillis = 10_000) { tab.menu != null }
         for (tag in listOf("windows", "more", "disconnect")) {
             val bounds = onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot

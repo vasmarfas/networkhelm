@@ -61,6 +61,7 @@ import com.vasmarfas.networkhelm.ui.kit.HintHost
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.scrim
+import com.vasmarfas.networkhelm.ui.kit.touchTarget
 import com.vasmarfas.networkhelm.ui.main.LocalChangelog
 import com.vasmarfas.networkhelm.ui.main.LocalDockerRegistries
 import com.vasmarfas.networkhelm.ui.main.LocalDockerTemplates
@@ -119,7 +120,7 @@ fun App(shell: Shell, tabsInTitle: Boolean = false) {
         // the keyboard takes its room inside: counted in the height, it turns a tablet to the layout of a phone, which makes the field anew and hides the keyboard
         BoxWithConstraints(Modifier.fillMaxSize().background(Theme.palette.workspace).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))) {
             val compact = maxWidth < CompactWidth || maxHeight < CompactHeight
-            CompositionLocalProvider(LocalCompact provides compact) { TouchMetrics(compact) { HintHost { Box(Modifier.imePadding()) { Routers(shell, tabsInTitle) } } } }
+            CompositionLocalProvider(LocalCompact provides compact) { TouchMetrics(touchTarget) { HintHost { Box(Modifier.imePadding()) { Routers(shell, tabsInTitle) } } } }
         }
     }
 }

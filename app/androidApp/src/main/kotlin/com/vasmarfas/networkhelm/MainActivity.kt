@@ -16,23 +16,33 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toComposeRect
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.view.WindowCompat
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import androidx.window.layout.WindowLayoutInfo
 import com.vasmarfas.networkhelm.app.MemoryStorage
 import com.vasmarfas.networkhelm.app.Services
 import com.vasmarfas.networkhelm.app.androidServices
 import com.vasmarfas.networkhelm.app.localNetworkAllowed
 import com.vasmarfas.networkhelm.transport.MemoryTrustStore
+import com.vasmarfas.networkhelm.ui.kit.Fold
+import com.vasmarfas.networkhelm.ui.kit.LocalFold
+import com.vasmarfas.networkhelm.ui.kit.LocalTouchScreen
 import com.vasmarfas.networkhelm.ui.terminal.AndroidTerminal
 import com.vasmarfas.networkhelm.ui.terminal.LocalTerminal
 import io.github.vinceglb.filekit.FileKit
 import io.github.vinceglb.filekit.dialogs.init
+import kotlinx.coroutines.flow.map
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,6 +57,7 @@ class MainActivity : ComponentActivity() {
             // the process outlives the activity, so the sessions end here: a router in Safe Mode rolls its changes back
             DisposableEffect(shell) { onDispose { shell.routers.toList().forEach(shell::disconnect) } }
             val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+            val fold by remember { WindowInfoTracker.getOrCreate(this@MainActivity).windowLayoutInfo(this@MainActivity).map(::foldOf) }.collectAsState(null)
             LaunchedEffect(Unit) { if (!localNetworkAllowed(this@MainActivity)) ask.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }
             BackHandler(enabled = shell.canGoBack) { shell.back() }
             val configuration = LocalConfiguration.current
@@ -78,11 +89,21 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !dark
                 }
             }
-            CompositionLocalProvider(LocalTerminal provides { channel, modifier -> AndroidTerminal(channel, modifier) }, LocalViewConfiguration provides pointer) {
+            CompositionLocalProvider(
+                LocalTerminal provides { channel, modifier -> AndroidTerminal(channel, modifier) },
+                LocalViewConfiguration provides pointer,
+                LocalTouchScreen provides (configuration.touchscreen != Configuration.TOUCHSCREEN_NOTOUCH),
+                LocalFold provides fold,
+            ) {
                 App(shell)
             }
         }
     }
+}
+
+// a fold opened out flat leaves one screen; a half open one, or a hinge between two screens, parts the window
+private fun foldOf(info: WindowLayoutInfo): Fold? = info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull { it.isSeparating }?.let {
+    Fold(it.bounds.toComposeRect(), it.orientation == FoldingFeature.Orientation.VERTICAL, it.state == FoldingFeature.State.HALF_OPENED)
 }
 
 @Preview

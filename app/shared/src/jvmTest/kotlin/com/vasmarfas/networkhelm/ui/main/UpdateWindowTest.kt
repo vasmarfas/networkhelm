@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.vasmarfas.networkhelm.FakeRouter
 import com.vasmarfas.networkhelm.app.MemoryStorage
@@ -90,6 +91,9 @@ class UpdateWindowTest {
             if (path == update) state.map { ListEvent.Snapshot(listOf(Item("", it))) } else other.watch(path, filter, properties)
 
         override suspend fun describe(path: MenuPath): MenuSchema = if (path == update) schema else other.describe(path)
+
+        // the delegate would answer the outline from its own describe, and the window would not know it holds settings
+        override suspend fun outline(path: MenuPath): MenuSchema = describe(path)
 
         override suspend fun set(path: MenuPath, id: String?, changes: Map<String, String?>) {
             refuse?.let { throw DeviceException(ErrorCategory.General, it) }
@@ -244,6 +248,26 @@ class UpdateWindowTest {
         waitForIdle()
         onNodeWithTag("changelog").assertExists()
         onAllNodesWithTag("problem").assertCountEquals(0)
+    }
+
+    @Test
+    fun aWindowRestoredTallerThanItsFieldsKeepsItsHeightAndTheListOfChangesFillsIt() = runDesktopComposeUiTest(1100, 1400) {
+        val tab = opened(UpdateRouter())
+        val window = tab.workspace.windows.single()
+        fun box() = onNodeWithTag("changelog").fetchSemanticsNode().size.height
+        waitForIdle()
+        val before = box()
+        mainClock.autoAdvance = false
+        // the layout kept at login gives a window its saved size, not one resized by hand, so the window still fits itself, with room to grow
+        runOnUiThread { window.size = DpSize(window.size.width, window.size.height + 100.dp) }
+        val heights = List(12) {
+            mainClock.advanceTimeByFrame()
+            window.size.height
+        }
+        assertEquals(1, heights.drop(4).toSet().size, "the window jumps between heights: $heights")
+        mainClock.autoAdvance = true
+        waitForIdle()
+        assertTrue(box() >= before + 80, "the list of changes was $before high and is ${box()} now")
     }
 
     @Test

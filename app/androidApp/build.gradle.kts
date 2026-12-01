@@ -14,6 +14,7 @@ dependencies {
     implementation(project(":app:shared"))
 
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.window)
     implementation(libs.filekit.dialogs)
 
     implementation(libs.compose.uiToolingPreview)

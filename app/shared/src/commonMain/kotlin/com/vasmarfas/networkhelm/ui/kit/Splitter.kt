@@ -45,7 +45,7 @@ fun VerticalSplit(
     second: @Composable () -> Unit,
 ) {
     val palette = Theme.palette
-    val bar = if (LocalCompact.current) 16.dp else 8.dp
+    val bar = if (touchTarget != null) 16.dp else 8.dp
     BoxWithConstraints(modifier) {
         val room = (maxHeight - bar).coerceAtLeast(0.dp)
         val low = minOf(least, room / 2)
