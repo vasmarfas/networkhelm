@@ -1,7 +1,14 @@
 package com.vasmarfas.networkhelm.ui.connect
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -20,21 +27,35 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import com.composeunstyled.Text
 import com.vasmarfas.networkhelm.App
 import com.vasmarfas.networkhelm.FakeRouter
 import com.vasmarfas.networkhelm.Shell
 import com.vasmarfas.networkhelm.app.AppSettings
+import com.vasmarfas.networkhelm.app.LocalSettings
 import com.vasmarfas.networkhelm.app.MemorySecrets
 import com.vasmarfas.networkhelm.app.MemoryStorage
 import com.vasmarfas.networkhelm.app.SavedRouter
 import com.vasmarfas.networkhelm.app.SavedRouters
 import com.vasmarfas.networkhelm.app.Services
+import com.vasmarfas.networkhelm.app.Settings
+import com.vasmarfas.networkhelm.app.Snippet
+import com.vasmarfas.networkhelm.app.Snippets
 import com.vasmarfas.networkhelm.app.passwordKey
 import com.vasmarfas.networkhelm.routeros.RouterOsLogin
+import com.vasmarfas.networkhelm.ssh.ExecResult
+import com.vasmarfas.networkhelm.ssh.SftpClient
+import com.vasmarfas.networkhelm.ssh.ShellChannel
+import com.vasmarfas.networkhelm.ssh.SshSession
+import com.vasmarfas.networkhelm.transport.ByteStream
 import com.vasmarfas.networkhelm.transport.MemoryTrustStore
+import com.vasmarfas.networkhelm.ui.table.CommentMode
 import com.vasmarfas.networkhelm.ui.table.TableLayout
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
+import com.vasmarfas.networkhelm.ui.terminal.LocalTerminal
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -330,5 +351,94 @@ class SavedTreeTest {
         assertTrue(shell.canGoBack)
         runOnIdle { shell.back() }
         waitUntil(timeoutMillis = 5_000) { !shown("connections-panel") }
+    }
+
+    @Test
+    fun theCommentOfARouterStandsAsTheSettingOfTablesPutsIt() = runDesktopComposeUiTest(1100, 760) {
+        Locale.setDefault(Locale.ENGLISH)
+        val storage = MemoryStorage()
+        val saved = saved(storage, SavedRouter("192.0.2.71", "rd-test", comment = "core switch"))
+        var mode by mutableStateOf(CommentMode.Above)
+        setContent {
+            NetworkHelmTheme(dark = true) {
+                CompositionLocalProvider(LocalSettings provides Settings(comments = mode)) {
+                    ConnectScreen(services(storage), saved, rememberCoroutineScope(), tree(storage)) { _, _, _ -> }
+                }
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { shown("tree-router-192.0.2.71") }
+        assertTrue(place("tree-comment").y < place("tree-router-192.0.2.71").y, "the comment stands above the router")
+        mode = CommentMode.InColumn
+        waitForIdle()
+        assertFalse(shown("tree-comment"))
+        assertTrue(onAllNodes(hasText("core switch") and hasAnyAncestor(hasTestTag("tree-router-192.0.2.71"))).fetchSemanticsNodes().isNotEmpty(), "the comment stands beside the router")
+        mode = CommentMode.Hidden
+        waitForIdle()
+        assertTrue(onAllNodes(hasText("core switch")).fetchSemanticsNodes().isEmpty())
+    }
+
+    // the console of a router that shows its prompt at once and keeps what is typed into it
+    private class PromptConsole : ShellChannel {
+        val written = CopyOnWriteArrayList<String>()
+
+        @Volatile
+        private var shown = false
+
+        override suspend fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (shown) awaitCancellation()
+            shown = true
+            val bytes = "[admin@MikroTik] > ".encodeToByteArray()
+            bytes.copyInto(buffer, offset)
+            return bytes.size
+        }
+        override suspend fun write(bytes: ByteArray) {
+            written += bytes.decodeToString()
+        }
+        override fun resize(columns: Int, rows: Int) = Unit
+        override fun close() = Unit
+    }
+
+    private class PromptSsh(private val console: PromptConsole) : SshSession {
+        override suspend fun exec(command: String): ExecResult = error("no exec")
+        override suspend fun process(command: String): ByteStream = error("no process")
+        override suspend fun shell(term: String, columns: Int, rows: Int): ShellChannel = console
+        override suspend fun sftp(): SftpClient = error("no sftp")
+        override suspend fun forward(host: String, port: Int): ByteStream = error("no forward")
+        override fun close() = Unit
+    }
+
+    @Test
+    fun aSnippetOfThePanelRunsInANewTerminalOfTheTabOrGoesIntoEveryOpenOne() = runDesktopComposeUiTest(1400, 800) {
+        Locale.setDefault(Locale.ENGLISH)
+        val storage = MemoryStorage()
+        saved(storage, SavedRouter("192.0.2.121", "rd-test", group = "Lab"))
+        runBlocking { Snippets(storage).save(emptyList(), listOf(Snippet("Routes", "/ip route print\\r", keys = true))) }
+        val console = PromptConsole()
+        lateinit var shell: Shell
+        setContent {
+            val scope = rememberCoroutineScope()
+            shell = remember { Shell(services(storage), scope) }
+            val reading: @Composable (ShellChannel, Modifier) -> Unit = { channel, modifier ->
+                LaunchedEffect(channel) {
+                    val buffer = ByteArray(256)
+                    while (channel.read(buffer, 0, buffer.size) > 0) continue
+                }
+                Text("console", modifier)
+            }
+            CompositionLocalProvider(LocalTerminal provides reading) { App(shell) }
+        }
+        runOnIdle { shell.add(FakeRouter(ssh = PromptSsh(console)), "192.0.2.121") }
+        waitUntil(timeoutMillis = 5_000) { shown("connections-panel") }
+        onNode(hasText("Snippets") and hasAnyAncestor(hasTestTag("connections-tabs"))).performClick()
+        waitUntil(timeoutMillis = 5_000) { shown("panel-snippet-Routes") }
+        onNodeWithTag("panel-snippet-Routes").performMouseInput { doubleClick() }
+        waitUntil(timeoutMillis = 5_000) { console.written.isNotEmpty() }
+        assertEquals("Terminal: Routes", shell.routers.single().workspace.windows.single().title)
+        assertEquals(listOf("/ip route print\r"), console.written.toList())
+
+        onNodeWithTag("snippets-everywhere").performClick()
+        onNodeWithTag("panel-snippet-Routes").performMouseInput { doubleClick() }
+        waitUntil(timeoutMillis = 5_000) { console.written.size == 2 }
+        assertEquals(1, shell.routers.single().workspace.windows.size, "every open terminal takes it, no new one opens")
     }
 }

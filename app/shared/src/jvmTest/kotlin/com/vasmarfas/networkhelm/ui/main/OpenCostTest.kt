@@ -184,6 +184,37 @@ class OpenCostTest {
     }
 
     @Test
+    fun theWarmingRestsFourTimesAsLongAsEachSchemaTook() = runDesktopComposeUiTest(1280, 800) {
+        Locale.setDefault(Locale.ENGLISH)
+        val router = FakeRouter(mapOf("interface" to interfaces))
+        val asked = mutableListOf<Long>()
+        val session = object : DeviceSession by router {
+            override val warmable = true
+
+            override fun nativeStands(path: MenuPath) = false
+
+            override suspend fun outline(path: MenuPath): MenuSchema = when (path.toString()) {
+                "" -> MenuSchema(path, NodeKind.Directory, listOf("interface", "ip"), emptyList(), emptyList())
+                "ip" -> MenuSchema(path, NodeKind.Directory, listOf("address"), emptyList(), emptyList())
+                else -> router.describe(path)
+            }
+
+            // each schema keeps the router busy for 100 ms
+            override suspend fun describe(path: MenuPath): MenuSchema {
+                asked += mainClock.currentTime
+                Thread.sleep(100)
+                return router.describe(path)
+            }
+        }
+        val storage = MemoryStorage()
+        val tab = RouterTab(session, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}) } }
+        waitUntil(timeoutMillis = 10_000) { runBlocking { storage.read("warmed-7.26_x86_64_routeros.txt") } != null }
+        assertTrue(asked.size >= 2, asked.toString())
+        assertTrue(asked.zipWithNext().all { (before, next) -> next - before >= 400 }, "the warming did not rest between the schemas: $asked")
+    }
+
+    @Test
     fun theMenuCountsTheSectionsItChecksUnderItself() = runDesktopComposeUiTest(1280, 800) {
         Locale.setDefault(Locale.ENGLISH)
         val router = FakeRouter(mapOf("interface" to interfaces))

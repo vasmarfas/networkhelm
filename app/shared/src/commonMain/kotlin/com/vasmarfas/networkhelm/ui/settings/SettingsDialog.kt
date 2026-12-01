@@ -43,10 +43,12 @@ import com.composables.icons.lucide.X
 import com.composeunstyled.Text
 import com.composeunstyled.UnstyledIcon
 import com.vasmarfas.networkhelm.app.AppSettings
+import com.vasmarfas.networkhelm.app.BackgroundTabs
 import com.vasmarfas.networkhelm.app.BarItem
 import com.vasmarfas.networkhelm.app.BrowserAccess
 import com.vasmarfas.networkhelm.app.Languages
 import com.vasmarfas.networkhelm.app.canSetLanguage
+import com.vasmarfas.networkhelm.app.defaultMemoryLimit
 import com.vasmarfas.networkhelm.ui.files.LocalFileExchange
 import com.vasmarfas.networkhelm.ui.kit.Button
 import com.vasmarfas.networkhelm.ui.kit.Hint
@@ -86,6 +88,13 @@ import networkhelm.app.shared.generated.resources.list_comments_above
 import networkhelm.app.shared.generated.resources.list_comments_column
 import networkhelm.app.shared.generated.resources.list_comments_hidden
 import networkhelm.app.shared.generated.resources.settings_accent
+import networkhelm.app.shared.generated.resources.settings_background
+import networkhelm.app.shared.generated.resources.settings_background_auto
+import networkhelm.app.shared.generated.resources.settings_background_hint
+import networkhelm.app.shared.generated.resources.settings_background_keep
+import networkhelm.app.shared.generated.resources.settings_background_limit
+import networkhelm.app.shared.generated.resources.settings_background_memory
+import networkhelm.app.shared.generated.resources.settings_background_unload
 import networkhelm.app.shared.generated.resources.settings_bar_above
 import networkhelm.app.shared.generated.resources.settings_bar_clock
 import networkhelm.app.shared.generated.resources.settings_bar_cpu
@@ -141,6 +150,7 @@ import networkhelm.app.shared.generated.resources.settings_unreadable
 import networkhelm.app.shared.generated.resources.sync_settings
 import networkhelm.app.shared.generated.resources.sync_settings_off
 import networkhelm.app.shared.generated.resources.sync_settings_on
+import networkhelm.app.shared.generated.resources.unit_mb
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -149,6 +159,8 @@ private val Scales = listOf(0.67f, 0.8f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f,
 private val RowSpacings = listOf(-2, 0, 2, 4, 6, 8)
 
 private val TerminalLines = listOf(1000, 5000, 10000, 50000, 100000)
+
+private val MemoryLimits = listOf(128, 256, 512, 1024, 2048, 4096)
 
 @Composable
 fun SettingsDialog(
@@ -278,6 +290,31 @@ fun SettingsDialog(
                             act { settings.change { it.copy(terminalLines = lines) } }
                         }, Modifier.width(240.dp).testTag("terminal-lines"))
                     }
+                }
+                Labeled(stringResource(Res.string.settings_background)) {
+                    val modes = mapOf(
+                        BackgroundTabs.Unload to stringResource(Res.string.settings_background_unload),
+                        BackgroundTabs.Keep to stringResource(Res.string.settings_background_keep),
+                        BackgroundTabs.Memory to stringResource(Res.string.settings_background_memory),
+                    )
+                    // where the memory is not measured, the tabs kept within it are all kept
+                    val offered = if (defaultMemoryLimit != null) BackgroundTabs.entries else listOf(BackgroundTabs.Unload, BackgroundTabs.Keep)
+                    Select(current.backgroundTabs.takeIf { it in offered } ?: BackgroundTabs.Keep, offered, { modes.getValue(it) }, { mode ->
+                        act { settings.change { it.copy(backgroundTabs = mode) } }
+                    }, Modifier.width(240.dp).testTag("background-tabs"))
+                }
+                defaultMemoryLimit?.takeIf { current.backgroundTabs == BackgroundTabs.Memory }?.let { automatic ->
+                    Labeled(stringResource(Res.string.settings_background_limit)) {
+                        val mb = stringResource(Res.string.unit_mb)
+                        // no more than the platform gives the program, of which the automatic limit is three fifths
+                        val limits = listOf(null) + MemoryLimits.filter { it * 3 <= automatic * 5 }
+                        Select(current.backgroundMemory, limits, { limit -> limit?.let { "$it $mb" } ?: stringResource(Res.string.settings_background_auto, automatic) }, { limit ->
+                            act { settings.change { it.copy(backgroundMemory = limit) } }
+                        }, Modifier.width(240.dp).testTag("background-memory"))
+                    }
+                }
+                Labeled("") {
+                    Text(stringResource(Res.string.settings_background_hint), color = palette.muted, style = Theme.type.small)
                 }
                 Toggle(current.columnLines, stringResource(Res.string.settings_separators), null, "separators") { on -> act { settings.change { it.copy(columnLines = on) } } }
                 Toggle(current.confirmRemoval, stringResource(Res.string.settings_confirm_removal), null, "confirm-removal") { on ->

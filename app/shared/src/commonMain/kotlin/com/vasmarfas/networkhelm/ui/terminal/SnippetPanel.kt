@@ -63,12 +63,9 @@ import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.seconds
 import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
-import networkhelm.app.shared.generated.resources.snippets_edit
 import networkhelm.app.shared.generated.resources.snippets_filter
 import networkhelm.app.shared.generated.resources.snippets_none
-import networkhelm.app.shared.generated.resources.snippets_panel_left
 import networkhelm.app.shared.generated.resources.snippets_panel_menu
-import networkhelm.app.shared.generated.resources.snippets_panel_right
 
 internal val PANEL_WIDTH = 240.dp
 internal val PANEL_LEAST = 160.dp
@@ -128,9 +125,10 @@ internal fun snippetRows(snippets: List<Snippet>, open: Set<String>, filter: Str
     return rows
 }
 
-// a click on a folder opens or closes it, a double click on a snippet or Enter on the chosen one types it
+// a click on a folder opens or closes it, a double click on a snippet or Enter on the chosen one sends it. menu: the items of the menu
+// beside the filter
 @Composable
-internal fun SnippetPanel(snippets: Snippets, left: Boolean, onSend: (Snippet) -> Unit, onSide: () -> Unit, onEdit: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SnippetPanel(snippets: Snippets, onSend: (Snippet) -> Unit, menu: List<Pair<String, () -> Unit>>, modifier: Modifier = Modifier) {
     val palette = Theme.palette
     val all by snippets.all.collectAsState()
     val filter = remember { TextFieldState() }
@@ -144,13 +142,11 @@ internal fun SnippetPanel(snippets: Snippets, left: Boolean, onSend: (Snippet) -
         val snippet = row.snippet
         if (snippet != null) send(snippet) else open = if (row.folder in open) open - row.folder else open + row.folder
     }
-    val side = stringResource(if (left) Res.string.snippets_panel_right else Res.string.snippets_panel_left)
-    val edit = stringResource(Res.string.snippets_edit)
     DisableSelection {
         Column(modifier.background(palette.surface)) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextField(filter, Modifier.weight(1f).testTag("snippets-filter"), placeholder = stringResource(Res.string.snippets_filter))
-                ActionsMenu(stringResource(Res.string.snippets_panel_menu), Lucide.EllipsisVertical, listOf(side to onSide, edit to onEdit), { true }, { it.first }, Modifier.testTag("snippets-panel-menu"), iconOnly = true) {
+                ActionsMenu(stringResource(Res.string.snippets_panel_menu), Lucide.EllipsisVertical, menu, { true }, { it.first }, Modifier.testTag("snippets-panel-menu"), iconOnly = true) {
                     it.second()
                 }
             }

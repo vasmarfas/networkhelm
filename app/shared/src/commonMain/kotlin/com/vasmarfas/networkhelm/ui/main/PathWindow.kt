@@ -1151,6 +1151,7 @@ internal fun <T> ActionsMenu(
     tint: Color? = null,
     iconOf: (T) -> ThemeIcon? = { null },
     selected: (T) -> Boolean = { false },
+    indentOf: (T) -> Int = { 0 },
     onRun: (T) -> Unit,
 ) {
     val palette = Theme.palette
@@ -1166,7 +1167,7 @@ internal fun <T> ActionsMenu(
                         open = false
                         if (enabled) onRun(item)
                     }, selected = selected(item)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(start = 16.dp * indentOf(item)), verticalAlignment = Alignment.CenterVertically) {
                             val shown = iconOf(item)
                             val colour = if (enabled) palette.text else palette.faint
                             if (shown != null) UnstyledIcon(shown.vector, null, Modifier.padding(end = 8.dp).size(Theme.metrics.icon), tint = palette.tintOf(shown).takeIf { enabled } ?: colour)

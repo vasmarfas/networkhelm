@@ -40,6 +40,7 @@
     <string name="connect_tree_path">Путь папки, папки разделяет /. Роутеры и папки внутри переходят вместе с ней.</string>
     <string name="connect_tree_opened">Открыт во вкладке</string>
     <string name="connect_tree_nothing">Под фильтр ничего не подходит</string>
+    <string name="connect_hosts">Хосты</string>
     <string name="main_connections">Подключения</string>
     <string name="connect_comment">Комментарий</string>
     <string name="connect">Подключиться</string>
@@ -349,7 +350,6 @@
     <string name="snippets_edit">Изменить сниппеты…</string>
     <string name="snippets_hint">Двойной щелчок по сниппету в панели, Enter на нём или щелчок в меню вводит его текст в консоль, перенос строки даёт Enter. С галочкой "Клавиши" \\r тоже даёт Enter, \\n перевод строки, \\t Tab, \\e Escape, \\b Backspace, \\\\ обратную косую черту, \\p паузу в секунду, без неё обратная косая черта остаётся в тексте, как в сниппете прежней версии. Папка задаётся путём вроде AAA/cao и живёт, пока в ней есть сниппет. Сниппеты общие для всех роутеров.</string>
     <string name="snippets_name">Название</string>
-    <string name="snippets_add">Добавить</string>
     <string name="snippets_unreadable">Файл сниппетов не удалось прочитать, поэтому он не перезаписывается: изменения не сохранены</string>
     <string name="snippets_keys">Клавиши</string>
     <string name="snippets_panel">Панель сниппетов</string>
@@ -365,6 +365,16 @@
     <string name="snippets_new_folder_path">Путь новой папки, например AAA/cao</string>
     <string name="snippets_rename_folder">Переименовать папку</string>
     <string name="snippets_rename_folder_path">Новый путь папки %1$s</string>
+    <string name="snippets_library_hint">Сниппет можно перетащить на папку, чтобы перенести в неё, или на другой сниппет, чтобы поставить перед ним. Стрелки двигают выбранный сниппет внутри его папки, двойной щелчок открывает его. Папка живёт, пока в ней есть сниппет.</string>
+    <string name="snippets_new">Новый сниппет</string>
+    <string name="snippets_open">Изменить</string>
+    <string name="snippets_move">Перенести в папку</string>
+    <string name="snippets_remove_folder">Удалить папку %1$s вместе со сниппетами в ней?</string>
+    <string name="snippets_one">Сниппет</string>
+    <string name="snippets_run_hint">Двойной щелчок по сниппету открывает новый терминал роутера во вкладке и вводит сниппет, когда консоль готова.</string>
+    <string name="snippets_no_console">У этого роутера здесь нет консоли, сниппеты не выполнить.</string>
+    <string name="snippets_everywhere">Во все открытые терминалы</string>
+    <string name="snippets_everywhere_hint">Двойной щелчок сразу вводит сниппет во все терминалы, открытые во вкладках всех роутеров.</string>
     <string name="tunnels_hint">Порт этого компьютера ведёт через SSH роутера к адресу, каким его видит роутер: 127.0.0.1:80 — WebFig самого роутера, 192.168.88.10:3389 — компьютер за ним. Порт слушает только 127.0.0.1; 0 — любой свободный. RouterOS пробрасывает соединения, только если это разрешает forwarding-enabled в /ip ssh.</string>
     <string name="tunnels_local">Порт здесь</string>
     <string name="tunnels_address">Адрес</string>
@@ -606,6 +616,13 @@
     <string name="settings_check_updates_hint">При запуске клиент спрашивает у GitHub (api.github.com) последний выпуск проекта и показывает кнопку, если он новее установленного. В запросе видны версия программы и ваш IP-адрес, как в любом запросе в сеть. Если настройку выключить, запросов нет.</string>
     <string name="settings_software_rendering">Рисовать без видеокарты</string>
     <string name="settings_software_rendering_hint">Окна рисует процессор в памяти. С десятью открытыми окнами программа заняла на 170 МБ меньше памяти и ничего на видеокарте, а времени процессора на треть больше. Действует после перезапуска программы.</string>
+    <string name="settings_background">Вкладки других роутеров</string>
+    <string name="settings_background_unload">Выгружать, при возврате читать заново</string>
+    <string name="settings_background_keep">Держать открытыми</string>
+    <string name="settings_background_memory">Держать в пределах памяти</string>
+    <string name="settings_background_limit">Память программы</string>
+    <string name="settings_background_auto">Автоматически, %1$d МБ</string>
+    <string name="settings_background_hint">Открытая вкладка продолжает читать свои окна, и возврат к ней показывает их сразу, ценой трафика, нагрузки на её роутер и памяти. В пределах памяти первой выгружается вкладка, оставленная раньше всех, пока программа занимает больше предела: куча Java на компьютере и Android, память процесса на iOS.</string>
     <string name="query_risky">%1$s меняет данные или настройки роутера, отменить это нельзя. Запустить?</string>
     <string name="settings_close">Закрыть</string>
     <string name="settings_not_theme">%1$s — не тема: %2$s</string>

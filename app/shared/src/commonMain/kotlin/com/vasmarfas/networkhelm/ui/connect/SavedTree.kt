@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -63,6 +64,7 @@ import com.composables.icons.lucide.Server
 import com.composeunstyled.Text
 import com.composeunstyled.UnstyledDropdownMenu
 import com.composeunstyled.UnstyledIcon
+import com.vasmarfas.networkhelm.app.LocalSettings
 import com.vasmarfas.networkhelm.app.SavedRouter
 import com.vasmarfas.networkhelm.app.SavedRouters
 import com.vasmarfas.networkhelm.app.folderOf
@@ -76,6 +78,7 @@ import com.vasmarfas.networkhelm.ui.kit.MenuPanel
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.arrow
 import com.vasmarfas.networkhelm.ui.kit.touchTarget
+import com.vasmarfas.networkhelm.ui.table.CommentMode
 import com.vasmarfas.networkhelm.ui.table.TableLayout
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.table.marked
@@ -186,6 +189,7 @@ internal fun SavedTree(
     val phone by rememberUpdatedState(compact)
     val mark = SpanStyle(background = palette.warning.copy(alpha = 0.35f))
     val rowHeight = touchTarget ?: metrics.row + 2.dp
+    val comments = LocalSettings.current.comments
     fun rowAt(y: Float) = list.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size }?.let { currentRows.getOrNull(it.index) }
     // the folder a router dragged with the mouse goes into: the folder under the pointer, or the folder of the router under it
     val target by remember { derivedStateOf { dragY?.let { rowAt(it)?.folder } } }
@@ -363,21 +367,39 @@ internal fun SavedTree(
                         else -> palette.surface
                     }
                     DisableSelection {
-                        Row(
-                            Modifier.fillMaxWidth().height(rowHeight).background(background).padding(start = 4.dp + INDENT * row.depth, end = 10.dp)
-                                .testTag(if (router == null) "tree-folder-${row.folder}" else "tree-router-${router.address}"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (router == null) {
-                                UnstyledIcon(if (row.open) Lucide.ChevronDown else Lucide.ChevronRight, null, Modifier.size(14.dp), tint = palette.muted)
-                                UnstyledIcon(if (row.open) Lucide.FolderOpen else Lucide.Folder, null, Modifier.padding(start = 2.dp, end = 6.dp).size(metrics.icon), tint = palette.muted)
-                                Text(marked(row.folder.substringAfterLast('/'), text, mark), Modifier.weight(1f, fill = false), singleLine = true, overflow = TextOverflow.Ellipsis)
-                                Text("${row.count}", Modifier.padding(start = 6.dp), color = palette.faint, style = Theme.type.small, singleLine = true)
-                            } else {
-                                UnstyledIcon(Lucide.Server, null, Modifier.padding(start = 16.dp, end = 6.dp).size(metrics.icon), tint = palette.muted)
-                                Text(marked(router.address, text, mark), singleLine = true, overflow = TextOverflow.Ellipsis)
-                                Text(marked(router.comment, text, mark), Modifier.weight(1f).padding(start = 8.dp), color = palette.muted, singleLine = true, overflow = TextOverflow.Ellipsis)
-                                if (opened(router)) UnstyledIcon(Lucide.Plug, stringResource(Res.string.connect_tree_opened), Modifier.size(12.dp).testTag("tree-opened"), tint = palette.success)
+                        Column(Modifier.fillMaxWidth()) {
+                            // the comment of a router stands as the setting of tables puts it: above the router, beside it or nowhere
+                            val caption = router?.comment?.takeIf { it.isNotEmpty() && comments == CommentMode.Above }
+                            if (caption != null) {
+                                Text(
+                                    marked(caption, text, mark),
+                                    Modifier.fillMaxWidth().background(background).padding(start = 4.dp + INDENT * row.depth + 16.dp, top = 3.dp, end = 10.dp).testTag("tree-comment"),
+                                    style = Theme.type.strong,
+                                    color = if (row.key == selected) palette.text else palette.muted,
+                                    singleLine = true,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Row(
+                                Modifier.fillMaxWidth().height(rowHeight).background(background).padding(start = 4.dp + INDENT * row.depth, end = 10.dp)
+                                    .testTag(if (router == null) "tree-folder-${row.folder}" else "tree-router-${router.address}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (router == null) {
+                                    UnstyledIcon(if (row.open) Lucide.ChevronDown else Lucide.ChevronRight, null, Modifier.size(14.dp), tint = palette.muted)
+                                    UnstyledIcon(if (row.open) Lucide.FolderOpen else Lucide.Folder, null, Modifier.padding(start = 2.dp, end = 6.dp).size(metrics.icon), tint = palette.muted)
+                                    Text(marked(row.folder.substringAfterLast('/'), text, mark), Modifier.weight(1f, fill = false), singleLine = true, overflow = TextOverflow.Ellipsis)
+                                    Text("${row.count}", Modifier.padding(start = 6.dp), color = palette.faint, style = Theme.type.small, singleLine = true)
+                                } else {
+                                    UnstyledIcon(Lucide.Server, null, Modifier.padding(start = 16.dp, end = 6.dp).size(metrics.icon), tint = palette.muted)
+                                    Text(marked(router.address, text, mark), singleLine = true, overflow = TextOverflow.Ellipsis)
+                                    if (comments == CommentMode.InColumn) {
+                                        Text(marked(router.comment, text, mark), Modifier.weight(1f).padding(start = 8.dp), color = palette.muted, singleLine = true, overflow = TextOverflow.Ellipsis)
+                                    } else {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                    if (opened(router)) UnstyledIcon(Lucide.Plug, stringResource(Res.string.connect_tree_opened), Modifier.size(12.dp).testTag("tree-opened"), tint = palette.success)
+                                }
                             }
                         }
                     }

@@ -12,6 +12,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.vasmarfas.networkhelm.app.Snippet
 import com.vasmarfas.networkhelm.app.Storage
 import com.vasmarfas.networkhelm.app.parseAddress
 import com.vasmarfas.networkhelm.journal.EditJournal
@@ -77,6 +78,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlin.time.TimeSource
 
 class Recall {
     val schemas = HashMap<MenuPath, MenuSchema>()
@@ -187,6 +189,7 @@ class RouterTab(
         comparisons -= id
         terminals -= id
         terminalStarts -= id
+        terminalSnippets -= id
         telnets -= id
         telnetCalls -= id
         containers -= id
@@ -202,6 +205,7 @@ class RouterTab(
     val logWindows = LogWindows(::openLogEntry, ::showInLog)
     val terminals = mutableStateListOf<Long>()
     val terminalStarts = mutableStateMapOf<Long, String>()
+    val terminalSnippets = mutableStateMapOf<Long, Snippet>()
     val telnets = mutableStateListOf<Long>()
     val telnetCalls = mutableStateMapOf<Long, TelnetCall>()
     internal val containers = mutableStateMapOf<Long, ContainerCall>()
@@ -256,6 +260,14 @@ class RouterTab(
     private var hidden = emptyList<String>()
 
     private val grows get() = base.device.platform == Platform.RouterOs && base.capabilities.menuContents
+
+    // a snippet started from the panel of connections: a new console of the router, which types it once the prompt shows
+    fun runSnippet(snippet: Snippet) {
+        val shift = (workspace.windows.size % 8) * 24
+        val id = workspace.open("Terminal: ${snippet.title}", DpOffset((40 + shift).dp, (30 + shift).dp), DpSize(760.dp, 440.dp)).id
+        terminals += id
+        terminalSnippets[id] = snippet
+    }
 
     fun open(entry: MenuEntry) {
         if (entry.window == FILE_WINDOW) {
@@ -781,7 +793,9 @@ class RouterTab(
     }
 
     // the schemas of the windows of the menu are asked right after the login, once for a version of RouterOS and its packages, as WinBox takes
-    // its descriptions at the first login to a version: a window then opens at once from the cache of the version
+    // its descriptions at the first login to a version: a window then opens at once from the cache of the version. A schema keeps the console
+    // of the router busy, which held a MIPS router at 92 %, so after each one the warming rests four times as long as it took: it takes at
+    // most a fifth of the console, and a window opened meanwhile does not wait behind it
     private suspend fun warm() {
         if (!grows || !session.warmable) return
         val device = base.device
@@ -791,6 +805,7 @@ class RouterTab(
         try {
             paths.forEachIndexed { at, path ->
                 stage = Stage.Warming(at + 1, paths.size)
+                val began = TimeSource.Monotonic.markNow()
                 try {
                     session.describe(path)
                 } catch (e: CancellationException) {
@@ -799,6 +814,7 @@ class RouterTab(
                     // a schema the router does not give is asked again when its window opens, and shows its error there
                     if ((e as? DeviceException)?.category == ErrorCategory.ConnectionLost) return
                 }
+                delay(began.elapsedNow() * WARM_REST)
             }
         } finally {
             stage = null
@@ -1080,6 +1096,7 @@ class RouterTab(
 
     private companion object {
         const val LOG_ENTRY_WINDOWS = 8
+        const val WARM_REST = 4
         val layoutSerializer = ListSerializer(SavedWindow.serializer())
         val tunnelsSerializer = ListSerializer(SavedTunnel.serializer())
         val sizesSerializer = MapSerializer(String.serializer(), SavedSize.serializer())

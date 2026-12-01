@@ -73,6 +73,25 @@ class ShellTest {
         assertEquals(listOf(SavedRouter("192.0.2.1", "admin", Access.ApiSsl, group = "lab")), shell.saved.routers.value)
     }
 
+    @Test
+    fun overTheLimitTheTabLeftLongestAgoIsDroppedOneARound() {
+        val shell = Shell(Services(MemoryStorage(), MemoryTrustStore(), neighbors = null), TestScope())
+        shell.add(FakeRouter(id = "rd-test-first"), "192.0.2.1")
+        shell.add(FakeRouter(id = "rd-test-second"), "192.0.2.2")
+        shell.add(FakeRouter(id = "rd-test-third"), "192.0.2.3")
+        shell.selected = 0
+        assertEquals(listOf("192.0.2.1", "192.0.2.3", "192.0.2.2"), shell.live.map { it.address })
+        shell.trim(used = 100, limit = 200)
+        assertEquals(3, shell.live.size, "under the limit every tab stays")
+        shell.trim(used = 300, limit = 200)
+        assertEquals(listOf("192.0.2.1", "192.0.2.3"), shell.live.map { it.address })
+        shell.trim(used = 300, limit = 200)
+        shell.trim(used = 300, limit = 200)
+        assertEquals(listOf("192.0.2.1"), shell.live.map { it.address }, "the front tab stays")
+        shell.disconnect(shell.routers[0])
+        assertEquals(listOf("192.0.2.2"), shell.live.map { it.address }, "the tab that comes to the front is live, the one disconnected is gone")
+    }
+
     private class Held : SafeMode {
         override val active = MutableStateFlow(true)
         override val actions = flowOf(0)

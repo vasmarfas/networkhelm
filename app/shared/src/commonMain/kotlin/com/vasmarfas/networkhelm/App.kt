@@ -2,9 +2,11 @@ package com.vasmarfas.networkhelm
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -27,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,17 +39,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.composeunstyled.Text
+import com.vasmarfas.networkhelm.app.BackgroundTabs
 import com.vasmarfas.networkhelm.app.LocalAppSettings
 import com.vasmarfas.networkhelm.app.LocalSettings
 import com.vasmarfas.networkhelm.app.LocalSnippets
 import com.vasmarfas.networkhelm.app.Services
+import com.vasmarfas.networkhelm.app.defaultMemoryLimit
+import com.vasmarfas.networkhelm.app.usedMemory
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.ui.about.AboutDialog
 import com.vasmarfas.networkhelm.ui.about.appIcon
@@ -55,33 +64,48 @@ import com.vasmarfas.networkhelm.ui.connect.ConnectState
 import com.vasmarfas.networkhelm.ui.connect.SavedTree
 import com.vasmarfas.networkhelm.ui.connect.TrustDialog
 import com.vasmarfas.networkhelm.ui.connect.problemText
+import com.vasmarfas.networkhelm.ui.kit.Checkbox
 import com.vasmarfas.networkhelm.ui.kit.CompactHeight
 import com.vasmarfas.networkhelm.ui.kit.CompactWidth
 import com.vasmarfas.networkhelm.ui.kit.HintHost
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
+import com.vasmarfas.networkhelm.ui.kit.hand
 import com.vasmarfas.networkhelm.ui.kit.scrim
 import com.vasmarfas.networkhelm.ui.kit.touchTarget
 import com.vasmarfas.networkhelm.ui.main.LocalChangelog
 import com.vasmarfas.networkhelm.ui.main.LocalDockerRegistries
 import com.vasmarfas.networkhelm.ui.main.LocalDockerTemplates
 import com.vasmarfas.networkhelm.ui.main.MainScreen
+import com.vasmarfas.networkhelm.ui.main.RouterTab
 import com.vasmarfas.networkhelm.ui.main.RouterSearchDialog
 import com.vasmarfas.networkhelm.ui.settings.BrowserAccessDialog
 import com.vasmarfas.networkhelm.ui.settings.SettingsDialog
 import com.vasmarfas.networkhelm.ui.sync.LocalSync
 import com.vasmarfas.networkhelm.ui.sync.SyncDialog
+import com.vasmarfas.networkhelm.ui.terminal.SnippetLibrary
+import com.vasmarfas.networkhelm.ui.terminal.SnippetPanel
+import com.vasmarfas.networkhelm.ui.terminal.typeSnippet
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
 import com.vasmarfas.networkhelm.ui.theme.Theme
 import com.vasmarfas.networkhelm.ui.theme.TouchMetrics
 import com.vasmarfas.networkhelm.ui.tools.ToolsDialog
 import com.vasmarfas.networkhelm.ui.tools.wifiStacks
 import com.vasmarfas.networkhelm.ui.workspace.resizeIcon
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import networkhelm.app.shared.generated.resources.connect_hosts
+import networkhelm.app.shared.generated.resources.snippets_edit
+import networkhelm.app.shared.generated.resources.snippets_everywhere
+import networkhelm.app.shared.generated.resources.snippets_everywhere_hint
+import networkhelm.app.shared.generated.resources.snippets_no_console
+import networkhelm.app.shared.generated.resources.snippets_run_hint
+import networkhelm.app.shared.generated.resources.snippets_title
 import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
 import networkhelm.app.shared.generated.resources.main_connect_another
 import networkhelm.app.shared.generated.resources.main_connect_another_short
+import kotlin.time.Duration.Companion.seconds
 
 // the panel of connections takes 265 dp, and the toolbar of a router window needs about 930 dp beside it
 private val PANEL_WIDE = 1280.dp
@@ -151,71 +175,45 @@ private fun RouterTabs(shell: Shell, modifier: Modifier = Modifier) {
 @Composable
 private fun Routers(shell: Shell, tabsInTitle: Boolean) {
     val tab = shell.routers.getOrNull(shell.selected)
+    val focus = LocalFocusManager.current
+    // a tab kept behind the front one would keep what had the keys in it, and they would go into a window not shown
+    LaunchedEffect(tab) { focus.clearFocus() }
+    val settings = shell.settings.current
+    if (settings.backgroundTabs == BackgroundTabs.Memory) {
+        val limit = settings.backgroundMemory ?: defaultMemoryLimit
+        LaunchedEffect(limit) {
+            if (limit == null) return@LaunchedEffect
+            while (true) {
+                delay(MEMORY_ROUND)
+                shell.trim(usedMemory(), limit * MEGABYTE)
+            }
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(Theme.palette.workspace)) {
             if (shell.routers.isNotEmpty() && !tabsInTitle) {
                 Row(Modifier.fillMaxWidth().background(Theme.palette.raised)) { RouterTabs(shell) }
             }
-            if (tab == null) {
-                // another copy of the app may have saved routers since this one read the list
-                LaunchedEffect(Unit) { shell.saved.load() }
-                ConnectScreen(
-                    shell.services,
-                    shell.saved,
-                    shell.scope,
-                    shell.tables,
-                    shell.questions,
-                    onAbout = { shell.about = true },
-                    onSettings = { shell.settingsShown = true },
-                    onTools = { shell.toolsShown = true },
-                    probe = shell.settings.current.probe,
-                    picked = shell.picked,
-                    onPicked = { shell.picked = null },
-                ) { session, address, login ->
-                    shell.add(session, address, login)
-                }
-            } else {
-                val compact = LocalCompact.current
-                // the panel and its button come with the first saved router
-                val listed = shell.saved.routers.collectAsState().value.isNotEmpty()
-                val ui = rememberCoroutineScope()
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val wide = maxWidth >= PANEL_WIDE
-                    val docked = listed && !compact && (shell.settings.current.connectionPanel ?: wide)
-                    Row(Modifier.fillMaxSize()) {
-                        if (docked) DockedConnections(shell)
-                        Box(Modifier.weight(1f).fillMaxHeight()) {
-                            key(tab) {
-                                MainScreen(
-                                    tab,
-                                    onDisconnect = { shell.disconnect(tab) },
-                                    onDetach = if (shell.canDetach) { window -> shell.detach(tab, window) } else null,
-                                    onAbout = { shell.about = true },
-                                    onSettings = { shell.settingsShown = true },
-                                    onTools = { shell.toolsShown = true },
-                                    onSecure = if (tab.login != null) { { shell.secure(tab) } } else null,
-                                    onSearch = { shell.searchShown = true },
-                                    others = shell.routers.filter { it !== tab && it.session.device.platform == tab.session.device.platform },
-                                    release = shell.release,
-                                    leaves = shell.leaving === tab,
-                                    onStay = shell::stay,
-                                    connections = if (compact) shell.connectionsShown else docked,
-                                    onConnections = if (!listed) null else ({
-                                        if (compact) {
-                                            shell.connectionsShown = !shell.connectionsShown
-                                        } else {
-                                            ui.launch { shell.settings.arrange { it.copy(connectionPanel = !(it.connectionPanel ?: wide)) } }
-                                        }
-                                    }),
-                                )
-                            }
-                            // on a phone the panel slides over the window, and a press beside it closes it
-                            if (listed && compact && shell.connectionsShown) {
-                                Box(Modifier.fillMaxSize().scrim(Theme.palette.workspace.copy(alpha = 0.6f), onDismiss = { shell.connectionsShown = false })) {
-                                    Connections(shell, Modifier.width(300.dp).fillMaxHeight().pointerInput(Unit) { detectTapGestures { } })
-                                }
-                            }
-                        }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                // the routers stay composed under the connection screen, so the tabs kept read on
+                if (shell.routers.isNotEmpty()) Shown(tab != null) { RouterArea(shell, tab) }
+                if (tab == null) {
+                    // another copy of the app may have saved routers since this one read the list
+                    LaunchedEffect(Unit) { shell.saved.load() }
+                    ConnectScreen(
+                        shell.services,
+                        shell.saved,
+                        shell.scope,
+                        shell.tables,
+                        shell.questions,
+                        onAbout = { shell.about = true },
+                        onSettings = { shell.settingsShown = true },
+                        onTools = { shell.toolsShown = true },
+                        probe = settings.probe,
+                        picked = shell.picked,
+                        onPicked = { shell.picked = null },
+                    ) { session, address, login ->
+                        shell.add(session, address, login)
                     }
                 }
             }
@@ -235,9 +233,81 @@ private fun Routers(shell: Shell, tabsInTitle: Boolean) {
         if (shell.accessShown) shell.services.browserAccess?.let { BrowserAccessDialog(it) { shell.accessShown = false } }
         if (shell.searchShown) RouterSearchDialog(shell.search, shell.routers, shell::open) { shell.searchShown = false }
         if (shell.syncShown) SyncDialog(shell.synchronisation, onClose = { shell.syncShown = false })
+        if (shell.snippetsShown) SnippetLibrary(shell.snippets) { shell.snippetsShown = false }
         shell.syncQuestions.question?.let { TrustDialog(it) }
     }
 }
+
+@Composable
+private fun RouterArea(shell: Shell, tab: RouterTab?) {
+    val compact = LocalCompact.current
+    // the panel and its button come with the first saved router
+    val listed = shell.saved.routers.collectAsState().value.isNotEmpty()
+    val ui = rememberCoroutineScope()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= PANEL_WIDE
+        val docked = listed && !compact && (shell.settings.current.connectionPanel ?: wide)
+        Row(Modifier.fillMaxSize()) {
+            if (docked) DockedConnections(shell)
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                for (each in keptTabs(shell, tab)) {
+                    key(each) {
+                        Shown(each === tab) {
+                            MainScreen(
+                                each,
+                                onDisconnect = { shell.disconnect(each) },
+                                onDetach = if (shell.canDetach) { window -> shell.detach(each, window) } else null,
+                                onAbout = { shell.about = true },
+                                onSettings = { shell.settingsShown = true },
+                                onTools = { shell.toolsShown = true },
+                                onSecure = if (each.login != null) { { shell.secure(each) } } else null,
+                                onSearch = { shell.searchShown = true },
+                                others = shell.routers.filter { it !== each && it.session.device.platform == each.session.device.platform },
+                                release = shell.release,
+                                leaves = shell.leaving === each,
+                                onStay = shell::stay,
+                                connections = if (compact) shell.connectionsShown else docked,
+                                onConnections = if (!listed) null else ({
+                                    if (compact) {
+                                        shell.connectionsShown = !shell.connectionsShown
+                                    } else {
+                                        ui.launch { shell.settings.arrange { it.copy(connectionPanel = !(it.connectionPanel ?: wide)) } }
+                                    }
+                                }),
+                            )
+                        }
+                    }
+                }
+                // on a phone the panel slides over the window, and a press beside it closes it
+                if (listed && compact && shell.connectionsShown) {
+                    Box(Modifier.fillMaxSize().scrim(Theme.palette.workspace.copy(alpha = 0.6f), onDismiss = { shell.connectionsShown = false })) {
+                        Connections(shell, Modifier.width(300.dp).fillMaxHeight().pointerInput(Unit) { detectTapGestures { } })
+                    }
+                }
+            }
+        }
+    }
+}
+
+// the tabs composed at once: the front one, and as the settings say the others, all of them or those the memory still holds. Where the
+// memory is not measured every tab is kept
+private fun keptTabs(shell: Shell, front: RouterTab?): List<RouterTab> = when (shell.settings.current.backgroundTabs) {
+    BackgroundTabs.Unload -> listOfNotNull(front)
+    BackgroundTabs.Keep -> shell.routers
+    BackgroundTabs.Memory -> if (defaultMemoryLimit == null) shell.routers else shell.routers.filter { it === front || it in shell.live }
+}
+
+// what stays composed, with its effects running, while it is not shown: it is laid out, drawn and seen by accessibility only when shown
+@Composable
+private fun Shown(shown: Boolean, content: @Composable () -> Unit) {
+    Layout({ Box(if (shown) Modifier else Modifier.clearAndSetSemantics {}) { content() } }) { measurables, constraints ->
+        val placeable = if (shown) measurables.single().measure(constraints) else null
+        layout(placeable?.width ?: constraints.minWidth, placeable?.height ?: constraints.minHeight) { placeable?.place(0, 0) }
+    }
+}
+
+private val MEMORY_ROUND = 15.seconds
+private const val MEGABYTE = 1024L * 1024
 
 // the saved routers beside the windows, the tree of the connection screen with a filter of its own. The panel edits the list through a state
 // of its own, and a router it opens goes through the connection screen, as one picked there
@@ -245,17 +315,60 @@ private fun Routers(shell: Shell, tabsInTitle: Boolean) {
 private fun Connections(shell: Shell, modifier: Modifier) {
     val palette = Theme.palette
     val state = remember { ConnectState(shell.services, shell.saved, shell.scope, shell.questions) }
+    var page by remember { mutableIntStateOf(0) }
     Column(modifier.background(palette.surface).testTag("connections-panel")) {
-        state.problem?.let { Text(problemText(it), Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = palette.danger, style = Theme.type.small) }
-        SavedTree(
-            shell.saved,
-            shell.tables,
-            state,
-            onOpen = { shell.pick(it, connect = true) },
-            onEdit = { shell.pick(it, connect = false) },
-            modifier = Modifier.weight(1f),
-            opened = { router -> shell.routers.any { it.address == router.address && (it.login?.user ?: router.user) == router.user } },
+        TabStrip(listOf(stringResource(Res.string.connect_hosts), stringResource(Res.string.snippets_title)), page, { page = it }, Modifier.fillMaxWidth().testTag("connections-tabs"))
+        if (page == 0) {
+            state.problem?.let { Text(problemText(it), Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = palette.danger, style = Theme.type.small) }
+            SavedTree(
+                shell.saved,
+                shell.tables,
+                state,
+                onOpen = { shell.pick(it, connect = true) },
+                onEdit = { shell.pick(it, connect = false) },
+                modifier = Modifier.weight(1f),
+                opened = { router -> shell.routers.any { it.address == router.address && (it.login?.user ?: router.user) == router.user } },
+            )
+        } else {
+            ConnectionSnippets(shell, Modifier.weight(1f).fillMaxWidth())
+        }
+    }
+}
+
+// a snippet of the panel opens a new console of the router in the tab and is typed there once the prompt shows, or goes at once into
+// every console open in the tabs, as the command to all sessions of SecureCRT
+@Composable
+private fun ConnectionSnippets(shell: Shell, modifier: Modifier) {
+    val tab = shell.routers.getOrNull(shell.selected)
+    val runs = tab?.session?.ssh != null
+    var everywhere by remember { mutableStateOf(false) }
+    val edit = stringResource(Res.string.snippets_edit)
+    Column(modifier) {
+        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Checkbox(everywhere, { everywhere = it }, Modifier.testTag("snippets-everywhere"))
+            Text(stringResource(Res.string.snippets_everywhere), Modifier.clickable { everywhere = !everywhere }.hand(), style = Theme.type.small)
+        }
+        Text(
+            stringResource(
+                when {
+                    everywhere -> Res.string.snippets_everywhere_hint
+                    runs -> Res.string.snippets_run_hint
+                    else -> Res.string.snippets_no_console
+                },
+            ),
+            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            color = Theme.palette.muted,
+            style = Theme.type.small,
         )
+        SnippetPanel(shell.snippets, { snippet ->
+            when {
+                everywhere -> for (console in shell.routers.flatMap { it.consoles.open }) shell.scope.launch { typeSnippet(console, snippet.text, snippet.keys) }
+                tab != null && runs -> {
+                    tab.runSnippet(snippet)
+                    shell.connectionsShown = false
+                }
+            }
+        }, listOf(edit to { shell.snippetsShown = true }), Modifier.weight(1f).fillMaxWidth())
     }
 }
 

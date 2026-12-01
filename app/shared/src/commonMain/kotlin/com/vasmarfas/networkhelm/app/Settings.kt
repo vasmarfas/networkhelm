@@ -32,6 +32,9 @@ import kotlinx.serialization.json.jsonObject
 
 enum class BarItem { Router, Cpu, Memory, Disk, Traffic, Uptime, Clock }
 
+// the tabs of the other routers: dropped and read again on return, kept reading, or kept while the app holds less memory than its limit
+enum class BackgroundTabs { Unload, Keep, Memory }
+
 @Serializable
 data class Settings(
     val language: String? = null,
@@ -64,6 +67,9 @@ data class Settings(
     val hidePasswords: Boolean = true,
     val checkUpdates: Boolean = true,
     val softwareRendering: Boolean = false,
+    val backgroundTabs: BackgroundTabs = BackgroundTabs.Memory,
+    // megabytes, null leaves the limit to the app
+    val backgroundMemory: Int? = null,
 )
 
 val LocalSettings = staticCompositionLocalOf { Settings() }
@@ -232,6 +238,7 @@ class AppSettings(private val storage: Storage, clock: HlcClock = HlcClock()) {
             "scale", "probe", "tablesAsTabs", "rowSpacing", "columnLines", "listsBelow", "menuBelow", "connectSplit", "resourceBar", "barAbove",
             "connectionPanel", "connectionPanelWidth",
             "barOrder", "barHidden", "barInterface", "terminalLines", "snippetPanel", "snippetPanelLeft", "snippetPanelWidth", "softwareRendering",
+            "backgroundTabs", "backgroundMemory",
         )
 
         val json = Json {

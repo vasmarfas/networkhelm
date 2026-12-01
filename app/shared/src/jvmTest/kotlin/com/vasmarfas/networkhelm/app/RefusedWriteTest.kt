@@ -91,10 +91,11 @@ class RefusedWriteTest {
         }
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("snippets")).fetchSemanticsNodes().isNotEmpty() }
         onNodeWithTag("snippets").performClick()
-        onNodeWithText("Edit snippets…").performClick()
+        onNodeWithText("Edit snippets", substring = true).performClick()
         onNodeWithTag("snippet-add").performClick()
         onNodeWithTag("snippet-name").performTextInput("Routes")
-        onNodeWithText("OK").performClick()
+        onNodeWithTag("snippet-editor-ok").performClick()
+        onNodeWithTag("snippet-library-ok").performClick()
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("snippets.json is used by another process")).fetchSemanticsNodes().isNotEmpty() }
         onNodeWithTag("snippet-add").assertExists()
         assertTrue(snippets.all.value.isEmpty())

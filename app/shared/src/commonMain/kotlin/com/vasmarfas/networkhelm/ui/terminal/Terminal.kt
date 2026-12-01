@@ -1,8 +1,6 @@
 package com.vasmarfas.networkhelm.ui.terminal
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -13,18 +11,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -36,12 +28,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -58,42 +48,31 @@ import com.composables.icons.lucide.ArrowRight
 import com.composables.icons.lucide.ArrowUp
 import com.composables.icons.lucide.Code
 import com.composables.icons.lucide.Folder
-import com.composables.icons.lucide.FolderPen
-import com.composables.icons.lucide.FolderPlus
 import com.composables.icons.lucide.KeyRound
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.PanelLeft
 import com.composables.icons.lucide.PanelRight
 import com.composables.icons.lucide.RotateCw
-import com.composables.icons.lucide.X
 import com.composeunstyled.Text
 import com.vasmarfas.networkhelm.app.LocalAppSettings
 import com.vasmarfas.networkhelm.app.LocalSettings
 import com.vasmarfas.networkhelm.app.LocalSnippets
 import com.vasmarfas.networkhelm.app.Snippet
 import com.vasmarfas.networkhelm.app.Snippets
-import com.vasmarfas.networkhelm.app.folderOf
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
-import com.vasmarfas.networkhelm.model.naturalOrder
 import com.vasmarfas.networkhelm.ssh.ShellChannel
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.ui.kit.Button
-import com.vasmarfas.networkhelm.ui.kit.Checkbox
-import com.vasmarfas.networkhelm.ui.kit.IconButton
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
-import com.vasmarfas.networkhelm.ui.kit.ScrollArea
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.ToolbarButton
-import com.vasmarfas.networkhelm.ui.kit.dialogPanel
-import com.vasmarfas.networkhelm.ui.kit.hand
-import com.vasmarfas.networkhelm.ui.kit.scrim
 import com.vasmarfas.networkhelm.ui.main.ActionsMenu
-import com.vasmarfas.networkhelm.ui.main.Confirm
 import com.vasmarfas.networkhelm.ui.main.deviceMessage
 import com.vasmarfas.networkhelm.ui.theme.Theme
 import com.vasmarfas.networkhelm.ui.theme.ThemeIcon
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -101,29 +80,16 @@ import kotlin.concurrent.Volatile
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import networkhelm.app.shared.generated.resources.snippets_panel_left
+import networkhelm.app.shared.generated.resources.snippets_panel_right
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
-import networkhelm.app.shared.generated.resources.form_ok
 import networkhelm.app.shared.generated.resources.link_closed
 import networkhelm.app.shared.generated.resources.link_lost
-import networkhelm.app.shared.generated.resources.list_cancel
-import networkhelm.app.shared.generated.resources.list_remove
-import networkhelm.app.shared.generated.resources.snippets_add
-import networkhelm.app.shared.generated.resources.snippets_choose_folder
 import networkhelm.app.shared.generated.resources.snippets_edit
-import networkhelm.app.shared.generated.resources.snippets_folder
-import networkhelm.app.shared.generated.resources.snippets_hint
-import networkhelm.app.shared.generated.resources.snippets_keys
-import networkhelm.app.shared.generated.resources.snippets_name
-import networkhelm.app.shared.generated.resources.snippets_new_folder
-import networkhelm.app.shared.generated.resources.snippets_new_folder_path
-import networkhelm.app.shared.generated.resources.snippets_no_folder
 import networkhelm.app.shared.generated.resources.snippets_panel
-import networkhelm.app.shared.generated.resources.snippets_rename_folder
-import networkhelm.app.shared.generated.resources.snippets_rename_folder_path
 import networkhelm.app.shared.generated.resources.snippets_title
-import networkhelm.app.shared.generated.resources.snippets_unreadable
 import networkhelm.app.shared.generated.resources.ssh_denied
 import networkhelm.app.shared.generated.resources.ssh_refused
 import networkhelm.app.shared.generated.resources.ssh_timeout
@@ -156,11 +122,14 @@ class Consoles {
     internal suspend fun open(id: Long, ssh: SshSession, startup: String?, atPrompt: Boolean = false): KeptShell {
         of(id, ssh)?.let { return it }
         close(id)
-        val opened = KeptShell(ssh.shell("xterm-256color", 120, 40), ssh, startup.takeIf { atPrompt })
+        val opened = KeptShell(ssh.shell("xterm-256color", 120, 40), ssh, startup.takeIf { atPrompt }, waits = atPrompt)
         kept[id] = opened
         if (!atPrompt) startup?.let { opened.write("$it\r".encodeToByteArray()) }
         return opened
     }
+
+    // the consoles still open, for a snippet typed into every one of them
+    internal val open: List<KeptShell> get() = kept.values.filter { !it.cut }
 
     fun close(id: Long) {
         kept.remove(id)?.close()
@@ -173,7 +142,18 @@ class Consoles {
 
 // sudo: the password of the login for the button that makes the console root, empty when the host did not get one; null, no button
 @Composable
-fun TerminalView(ssh: SshSession, consoles: Consoles, id: Long, startup: String? = null, sudo: String? = null, atPrompt: Boolean = false, terminal: @Composable (ShellChannel, Modifier) -> Unit) {
+// snippet: typed once the console shows its prompt, for a terminal opened from the panel of connections
+fun TerminalView(
+    ssh: SshSession,
+    consoles: Consoles,
+    id: Long,
+    startup: String? = null,
+    sudo: String? = null,
+    atPrompt: Boolean = false,
+    snippet: Snippet? = null,
+    onSnippet: () -> Unit = {},
+    terminal: @Composable (ShellChannel, Modifier) -> Unit,
+) {
     var attempt by remember { mutableIntStateOf(0) }
     val shell by produceState(consoles.of(id, ssh)?.let { Result.success(it) }, ssh, attempt) {
         value = try {
@@ -186,6 +166,14 @@ fun TerminalView(ssh: SshSession, consoles: Consoles, id: Long, startup: String?
     }
     val result = shell
     val snippets = LocalSnippets.current
+    val opened = result?.getOrNull()
+    val typed by rememberUpdatedState(onSnippet)
+    LaunchedEffect(opened, snippet) {
+        if (opened == null || snippet == null) return@LaunchedEffect
+        opened.prompt.await()
+        typeSnippet(opened, snippet.text, snippet.keys)
+        typed()
+    }
     val reopen: () -> Unit = {
         consoles.close(id)
         attempt++
@@ -216,6 +204,8 @@ private fun SnippetTerminal(snippets: Snippets, channel: KeptShell, sudo: String
     val left = settings.snippetPanelLeft
     // the console takes the keys again after a snippet, so the next Enter answers it and does not type the snippet once more
     val console = remember { FocusRequester() }
+    val side = stringResource(if (left) Res.string.snippets_panel_right else Res.string.snippets_panel_left)
+    val edit = stringResource(Res.string.snippets_edit)
     val send: (Snippet) -> Unit = { snippet ->
         scope.launch { typing.withLock { typeSnippet(channel, snippet.text, snippet.keys) } }
         console.requestFocus()
@@ -230,10 +220,11 @@ private fun SnippetTerminal(snippets: Snippets, channel: KeptShell, sudo: String
                 val panel = @Composable {
                     SnippetPanel(
                         snippets,
-                        left,
                         send,
-                        { scope.launch { store?.arrange { it.copy(snippetPanelLeft = !it.snippetPanelLeft) } } },
-                        { editing = true },
+                        listOf(
+                            side to { scope.launch { store?.arrange { it.copy(snippetPanelLeft = !it.snippetPanelLeft) } } },
+                            edit to { editing = true },
+                        ),
                         Modifier.width(width.coerceIn(PANEL_LEAST, most)).fillMaxHeight(),
                     )
                 }
@@ -257,7 +248,7 @@ private fun SnippetTerminal(snippets: Snippets, channel: KeptShell, sudo: String
                 }
             }
         }
-        if (editing) SnippetEditor(snippets) { editing = false }
+        if (editing) SnippetLibrary(snippets) { editing = false }
     }
 }
 
@@ -324,10 +315,8 @@ private fun SnippetBar(
     val all by snippets.all.collectAsState()
     val scope = rememberCoroutineScope()
     val edit = stringResource(Res.string.snippets_edit)
-    val groups = all.groupBy { it.folder }
-    val items = groups.keys.sortedWith(compareBy<String> { it.isNotEmpty() }.then(naturalOrder)).flatMap { folder ->
-        listOfNotNull(SnippetRow(0, folder, null).takeIf { folder.isNotEmpty() }) + groups.getValue(folder).map { SnippetRow(0, folder, it) }
-    }
+    // the folders open, the snippets under them indented, as in the panel
+    val items = snippetRows(all, folderPaths(all.map { it.folder }), "")
     Row(
         Modifier.fillMaxWidth().background(Theme.palette.raised).padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -338,9 +327,10 @@ private fun SnippetBar(
             Lucide.Code,
             items + null,
             { it == null || it.snippet != null },
-            { it?.snippet?.title ?: it?.folder ?: edit },
+            { it?.snippet?.title ?: it?.folder?.substringAfterLast('/') ?: edit },
             Modifier.testTag("snippets"),
-            iconOf = { row -> ThemeIcon(Lucide.Folder, null).takeIf { row != null && row.snippet == null } },
+            iconOf = { row -> row?.let { ThemeIcon(if (it.snippet == null) Lucide.Folder else Lucide.Code, null) } },
+            indentOf = { it?.depth ?: 0 },
         ) { row ->
             if (row == null) onEdit() else row.snippet?.let(onSend)
         }
@@ -382,130 +372,6 @@ private fun KeyButton(tag: String, description: StringResource, label: String? =
     ToolbarButton(label ?: text, icon, onClick, Modifier.testTag(tag).then(described), iconOnly = icon != null)
 }
 
-private class EditedSnippet(snippet: Snippet) {
-    val folder = TextFieldState(snippet.folder)
-    val name = TextFieldState(snippet.name)
-    val text = TextFieldState(snippet.text)
-    var keys by mutableStateOf(snippet.keys)
-}
-
-// a folder typed as " AAA / cao/" is AAA/cao, as the group of a router
-private fun cleanFolder(typed: CharSequence) = folderOf(typed.toString())
-
-// a renamed folder takes the folders inside it along
-private fun renamed(path: String, from: String, to: String) = when {
-    path == from -> to
-    path.startsWith("$from/") -> listOf(to, path.removePrefix("$from/")).filter { it.isNotEmpty() }.joinToString("/")
-    else -> path
-}
-
-// a folder lasts while a snippet lies in it: a new one starts with an empty snippet, which is dropped unless it gets a name or a text
-@Composable
-private fun SnippetEditor(snippets: Snippets, onClose: () -> Unit) {
-    val palette = Theme.palette
-    val shape = RoundedCornerShape(Theme.metrics.radius)
-    val scope = rememberCoroutineScope()
-    val compact = LocalCompact.current
-    val opened = remember { snippets.all.value }
-    val rows = remember { opened.map(::EditedSnippet).toMutableStateList() }
-    var failure by remember { mutableStateOf<String?>(null) }
-    // the folder being renamed, an empty one while a new folder is named
-    var naming by remember { mutableStateOf<String?>(null) }
-    val folders = folderPaths(rows.map { cleanFolder(it.folder.text) }).sortedWith(naturalOrder)
-    val unreadable = stringResource(Res.string.snippets_unreadable)
-    val folderHint = stringResource(Res.string.snippets_folder)
-    val choose = stringResource(Res.string.snippets_choose_folder)
-    val noFolder = stringResource(Res.string.snippets_no_folder)
-    val nameHint = stringResource(Res.string.snippets_name)
-    val keysLabel = stringResource(Res.string.snippets_keys)
-    val remove = stringResource(Res.string.list_remove)
-    Box(Modifier.fillMaxSize().scrim(palette.workspace.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
-        Column(
-            Modifier.widthIn(max = 640.dp).fillMaxHeight(0.9f).padding(12.dp).dialogPanel(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(stringResource(Res.string.snippets_title), style = Theme.type.strong)
-            Text(stringResource(Res.string.snippets_hint), color = palette.muted, style = Theme.type.small)
-            ScrollArea(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                rows.forEachIndexed { index, row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TextField(row.folder, Modifier.weight(1f).testTag("snippet-folder"), placeholder = folderHint)
-                                ActionsMenu(choose, Lucide.Folder, listOf("") + folders, { true }, { it.ifEmpty { noFolder } }, iconOnly = true) {
-                                    row.folder.setTextAndPlaceCursorAtEnd(it)
-                                }
-                                TextField(row.name, Modifier.weight(1f).testTag("snippet-name"), placeholder = nameHint)
-                                Checkbox(row.keys, { row.keys = it }, Modifier.testTag("snippet-keys"))
-                                Text(keysLabel, Modifier.clickable { row.keys = !row.keys }.hand(), color = palette.muted, style = Theme.type.small)
-                            }
-                            BasicTextField(
-                                row.text,
-                                Modifier.fillMaxWidth().heightIn(min = 56.dp).background(palette.surface, shape).border(1.dp, palette.line, shape).padding(6.dp)
-                                    .testTag("snippet-text"),
-                                textStyle = Theme.type.mono.copy(color = palette.text),
-                                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
-                                cursorBrush = SolidColor(palette.accent),
-                                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2),
-                            )
-                        }
-                        IconButton(Lucide.X, remove, { rows.removeAt(index) })
-                    }
-                }
-            }
-            failure?.let { Text(it, color = palette.danger, style = Theme.type.small) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Row {
-                    ToolbarButton(stringResource(Res.string.snippets_new_folder), Lucide.FolderPlus, { naming = "" }, Modifier.testTag("snippet-new-folder"), iconOnly = compact)
-                    if (folders.isNotEmpty()) {
-                        ActionsMenu(stringResource(Res.string.snippets_rename_folder), Lucide.FolderPen, folders, { true }, modifier = Modifier.testTag("snippet-rename-folder"), iconOnly = compact) {
-                            naming = it
-                        }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(stringResource(Res.string.snippets_add), { rows += EditedSnippet(Snippet("", "", keys = true)) }, Modifier.testTag("snippet-add"))
-                    Button(stringResource(Res.string.list_cancel), onClose)
-                    Button(stringResource(Res.string.form_ok), {
-                        val kept = rows.map { Snippet(it.name.text.toString().trim(), it.text.text.toString(), cleanFolder(it.folder.text), it.keys) }
-                            .filter { it.name.isNotEmpty() || it.text.isNotBlank() }
-                        scope.launch {
-                            try {
-                                snippets.save(opened, kept)
-                                onClose()
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: IllegalStateException) {
-                                failure = unreadable
-                            } catch (e: Exception) {
-                                failure = e.message ?: e.toString()
-                            }
-                        }
-                    }, primary = true)
-                }
-            }
-        }
-        naming?.let { folder ->
-            val path = remember(folder) { TextFieldState(folder) }
-            Confirm(
-                if (folder.isEmpty()) stringResource(Res.string.snippets_new_folder_path) else stringResource(Res.string.snippets_rename_folder_path, folder),
-                stringResource(Res.string.form_ok),
-                onCancel = { naming = null },
-                content = { TextField(path, Modifier.width(320.dp).testTag("snippet-folder-path"), placeholder = folderHint) },
-                typing = true,
-            ) {
-                val typed = cleanFolder(path.text)
-                if (folder.isEmpty()) {
-                    if (typed.isNotEmpty()) rows += EditedSnippet(Snippet("", "", typed, keys = true))
-                } else {
-                    rows.forEach { it.folder.setTextAndPlaceCursorAtEnd(renamed(cleanFolder(it.folder.text), folder, typed)) }
-                }
-                naming = null
-            }
-        }
-    }
-}
-
 @Composable
 private fun Note(text: String) {
     Box(Modifier.fillMaxSize().padding(12.dp)) { Text(text, color = Theme.palette.muted) }
@@ -520,7 +386,10 @@ private fun Failure(text: String, onRetry: () -> Unit) {
 }
 
 // the terminals read and type in effects that catch nothing, so a console cut off under them would end the app; the window says so instead
-internal class KeptShell(private val shell: ShellChannel, val ssh: SshSession, @Volatile private var typed: String? = null) : ShellChannel by shell {
+// waits: the console of RouterOS, which takes what is typed before its first prompt only in part
+internal class KeptShell(private val shell: ShellChannel, val ssh: SshSession, @Volatile private var typed: String? = null, waits: Boolean = false) : ShellChannel by shell {
+    val prompt = CompletableDeferred<Unit>().apply { if (!waits) complete(Unit) }
+
     var cut by mutableStateOf(false)
         private set
 
@@ -563,13 +432,16 @@ internal class KeptShell(private val shell: ShellChannel, val ssh: SshSession, @
     private val shown = StringBuilder()
 
     private suspend fun prompted(text: String) {
-        val line = typed ?: return
+        if (prompt.isCompleted) return
         shown.append(text)
         if (shown.length > 1024) shown.deleteRange(0, shown.length - 256)
         if (!ROUTEROS_PROMPT.containsMatchIn(shown.replace(ESCAPES, ""))) return
-        typed = null
         shown.clear()
-        write("$line\r".encodeToByteArray())
+        prompt.complete(Unit)
+        typed?.let { line ->
+            typed = null
+            write("$line\r".encodeToByteArray())
+        }
     }
 
     override suspend fun read(buffer: ByteArray, offset: Int, length: Int): Int = try {

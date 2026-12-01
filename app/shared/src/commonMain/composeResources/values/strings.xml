@@ -40,6 +40,7 @@
     <string name="connect_tree_path">The path of the folder, with / between folders. The routers and folders in it move along.</string>
     <string name="connect_tree_opened">Open in a tab</string>
     <string name="connect_tree_nothing">Nothing matches the filter</string>
+    <string name="connect_hosts">Hosts</string>
     <string name="main_connections">Connections</string>
     <string name="connect_comment">Comment</string>
     <string name="connect">Connect</string>
@@ -349,7 +350,6 @@
     <string name="snippets_edit">Edit snippets…</string>
     <string name="snippets_hint">A double click on a snippet in the panel, Enter on it or a click in the menu types its text into the console, a line break as Enter. With Keys ticked \\r is Enter too, \\n a line feed, \\t Tab, \\e Escape, \\b Backspace, \\\\ a backslash and \\p a pause of a second, without it a backslash stays in the text, as in a snippet of an older version. A folder is a path such as AAA/cao and lasts while a snippet lies in it. The snippets are the same for every router.</string>
     <string name="snippets_name">Name</string>
-    <string name="snippets_add">Add</string>
     <string name="snippets_unreadable">The file of snippets could not be read, so it is not written over: the changes are not saved</string>
     <string name="snippets_keys">Keys</string>
     <string name="snippets_panel">Snippet panel</string>
@@ -365,6 +365,16 @@
     <string name="snippets_new_folder_path">Path of the new folder, such as AAA/cao</string>
     <string name="snippets_rename_folder">Rename folder</string>
     <string name="snippets_rename_folder_path">New path of the folder %1$s</string>
+    <string name="snippets_library_hint">Drag a snippet onto a folder to move it there, or onto another snippet to put it before that one. The arrows move the chosen snippet within its folder, a double click opens it. A folder lasts while a snippet lies in it.</string>
+    <string name="snippets_new">New snippet</string>
+    <string name="snippets_open">Edit</string>
+    <string name="snippets_move">Move to folder</string>
+    <string name="snippets_remove_folder">Remove the folder %1$s and the snippets in it?</string>
+    <string name="snippets_one">Snippet</string>
+    <string name="snippets_run_hint">A double click on a snippet opens a new terminal of the router in the tab and types the snippet once the console is ready.</string>
+    <string name="snippets_no_console">This router has no console here, so its snippets cannot run.</string>
+    <string name="snippets_everywhere">Into every open terminal</string>
+    <string name="snippets_everywhere_hint">A double click types the snippet at once into every terminal open in the tabs of all routers.</string>
     <string name="tunnels_hint">A port of this computer leads through the SSH connection of the router to an address as the router sees it: 127.0.0.1:80 is WebFig of the router itself, 192.168.88.10:3389 a computer behind it. The port listens on 127.0.0.1 only; 0 takes a free one. RouterOS forwards only where forwarding-enabled in /ip ssh allows it.</string>
     <string name="tunnels_local">Port here</string>
     <string name="tunnels_address">Address</string>
@@ -604,6 +614,13 @@
     <string name="settings_check_updates_hint">At start the client asks GitHub (api.github.com) for the latest release of the project and shows a button when it is newer than this one. The request carries the version of the program and your IP address, as any request to the network does. With the setting off there is no request.</string>
     <string name="settings_software_rendering">Draw without the graphics card</string>
     <string name="settings_software_rendering_hint">The processor draws the windows in memory. With ten windows open the program took 170 MB less memory and none on the graphics card, and a third more processor time. Applies after a restart of the program.</string>
+    <string name="settings_background">Tabs of other routers</string>
+    <string name="settings_background_unload">Drop, read again on return</string>
+    <string name="settings_background_keep">Keep reading</string>
+    <string name="settings_background_memory">Keep within the memory</string>
+    <string name="settings_background_limit">Memory of the program</string>
+    <string name="settings_background_auto">Automatic, %1$d MB</string>
+    <string name="settings_background_hint">A kept tab goes on reading its windows, so a return to it shows them at once, at the cost of traffic, of the load of its router and of memory. Within the memory the tab left longest ago is dropped first while the program takes more than the limit: the Java heap on a computer and Android, the memory of the process on iOS.</string>
     <string name="query_risky">%1$s changes data or settings of the router and cannot be undone. Start it?</string>
     <string name="settings_close">Close</string>
     <string name="settings_not_theme">%1$s is not a theme: %2$s</string>

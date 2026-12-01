@@ -13,6 +13,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SkikoComposeUiTest
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -142,12 +143,14 @@ class SnippetsTest {
         assertEquals(listOf("/interface print\r"), console.written)
 
         onNodeWithTag("snippets").performClick()
-        onNodeWithText("Edit snippets…").performClick()
+        onNodeWithText("Edit snippets", substring = true).performClick()
         onNodeWithTag("snippet-add").performClick()
-        onAllNodesWithTag("snippet-name")[1].performTextInput("Routes")
-        onAllNodesWithTag("snippet-text")[1].performTextInput("/ip route print")
+        onNodeWithTag("snippet-name").performTextInput("Routes")
+        onNodeWithTag("snippet-text").performTextInput("/ip route print")
         picture("snippets")
-        onNodeWithText("OK").performClick()
+        onNodeWithTag("snippet-editor-ok").performClick()
+        onNodeWithTag("library-snippet-Routes").assertExists()
+        onNodeWithTag("snippet-library-ok").performClick()
         waitUntil(timeoutMillis = 5_000) { snippets.all.value.size == 2 }
         assertEquals(Snippet("Routes", "/ip route print", keys = true), snippets.all.value[1])
         assertTrue("Routes" in runBlocking { storage.read(Snippets.FILE) }.orEmpty())
@@ -233,9 +236,12 @@ class SnippetsTest {
         waitUntil(timeoutMillis = 5_000) { console.written.size == 3 }
         assertEquals(":put \"a\\tb\"", console.written[2])
 
-        // the menu of the bar lists the snippets under the path of their folder, which the panel shows as cao
+        // the menu of the bar lists the folders as the panel does, each under the one it lies in, and the snippets indented under them
         onNodeWithTag("snippets").performClick()
-        onNodeWithText("AAA/cao").assertExists()
+        val folder = onNode(hasText("cao") and !hasAnyAncestor(hasTestTag("snippets-tree")), useUnmergedTree = true).fetchSemanticsNode().positionInRoot
+        val parent = onNode(hasText("AAA") and !hasAnyAncestor(hasTestTag("snippets-tree")), useUnmergedTree = true).fetchSemanticsNode().positionInRoot
+        val login = onNode(hasText("Login") and !hasAnyAncestor(hasTestTag("snippets-tree")), useUnmergedTree = true).fetchSemanticsNode().positionInRoot
+        assertTrue(parent.y < folder.y && folder.y < login.y && parent.x < folder.x && folder.x < login.x, "AAA $parent, cao $folder, Login $login")
     }
 
     @Test
@@ -269,7 +275,7 @@ class SnippetsTest {
     }
 
     @Test
-    fun theEditorPutsSnippetsIntoFoldersMakesAFolderAndRenamesOneWithTheFoldersInIt() = runDesktopComposeUiTest(1000, 800) {
+    fun theLibraryPutsSnippetsIntoFoldersMakesAFolderAndRenamesOneWithTheFoldersInIt() = runDesktopComposeUiTest(1000, 800) {
         Locale.setDefault(Locale.ENGLISH)
         val snippets = Snippets(MemoryStorage())
         runBlocking {
@@ -278,22 +284,28 @@ class SnippetsTest {
         showTerminal(Console(), snippets = snippets)
         onNodeWithTag("snippets").performClick()
         onNodeWithText("Edit snippets", substring = true).performClick()
-        onAllNodesWithTag("snippet-folder")[2].performTextInput(" Huawei / core/")
+        onNodeWithTag("library-snippet-Routes").performClick()
+        onNodeWithTag("snippet-open").performClick()
+        onNodeWithTag("snippet-folder").performTextInput(" Huawei / core/")
+        onNodeWithTag("snippet-editor-ok").performClick()
 
         onNodeWithTag("snippet-new-folder").performClick()
         onNodeWithTag("snippet-folder-path").performTextInput("Juniper")
         onNodeWithTag("snippet-folder-path").performKeyInput { pressKey(Key.Enter) }
-        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("snippet-name").fetchSemanticsNodes().size == 4 }
-        onAllNodesWithTag("snippet-name")[3].performTextInput("Version")
-        onAllNodesWithTag("snippet-text")[3].performTextInput("show version")
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("library-folder-Juniper").fetchSemanticsNodes().isNotEmpty() }
+        // a new snippet goes into the chosen folder, the new one
+        onNodeWithTag("snippet-add").performClick()
+        onNodeWithTag("snippet-name").performTextInput("Version")
+        onNodeWithTag("snippet-text").performTextInput("show version")
+        onNodeWithTag("snippet-editor-ok").performClick()
 
+        onNodeWithTag("library-folder-AAA").performClick()
         onNodeWithTag("snippet-rename-folder").performClick()
-        onNode(hasText("AAA") and !hasSetTextAction()).performClick()
         onNodeWithTag("snippet-folder-path").performTextReplacement("Cisco")
         onNodeWithTag("snippet-folder-path").performKeyInput { pressKey(Key.Enter) }
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("snippet-folder-path")).fetchSemanticsNodes().isEmpty() }
-        picture("snippet-editor")
-        onNodeWithText("OK").performClick()
+        picture("snippet-library")
+        onNodeWithTag("snippet-library-ok").performClick()
         waitUntil(timeoutMillis = 5_000) { snippets.all.value.size == 4 }
         assertEquals(
             listOf(
@@ -305,5 +317,78 @@ class SnippetsTest {
             snippets.all.value,
             "a new snippet types its sequences as keys, the ones before keep their text",
         )
+    }
+
+    @Test
+    fun theLibraryMovesASnippetDraggedOntoAFolderAndTheArrowsMoveItAmongItsNeighbours() = runDesktopComposeUiTest(1000, 800) {
+        Locale.setDefault(Locale.ENGLISH)
+        val snippets = Snippets(MemoryStorage())
+        runBlocking { snippets.save(emptyList(), listOf(Snippet("Save", "save", "AAA"), Snippet("Routes", "/ip route print"), Snippet("Version", "show version"))) }
+        showTerminal(Console(), snippets = snippets)
+        onNodeWithTag("snippets").performClick()
+        onNodeWithText("Edit snippets", substring = true).performClick()
+        val tree = onNodeWithTag("library-tree").fetchSemanticsNode().boundsInRoot
+        val routes = onNodeWithTag("library-snippet-Routes").fetchSemanticsNode().boundsInRoot.center - tree.topLeft
+        val folder = onNodeWithTag("library-folder-AAA").fetchSemanticsNode().boundsInRoot.center - tree.topLeft
+        onNodeWithTag("library-tree").performMouseInput {
+            moveTo(routes)
+            press()
+            moveTo(routes.copy(y = routes.y - 12f))
+            moveTo(folder)
+            release()
+        }
+        waitForIdle()
+        onNodeWithTag("library-snippet-Routes").performClick()
+        onNodeWithTag("snippet-up").performClick()
+        onNodeWithTag("snippet-library-ok").performClick()
+        waitUntil(timeoutMillis = 5_000) { snippets.all.value.first().name == "Routes" }
+        assertEquals(listOf(Snippet("Routes", "/ip route print", "AAA"), Snippet("Version", "show version"), Snippet("Save", "save", "AAA")), snippets.all.value)
+    }
+
+    @Test
+    fun aSnippetStartedFromThePanelWaitsForThePromptOfRouterOsAndIsTypedOnce() = runDesktopComposeUiTest(1000, 700) {
+        Locale.setDefault(Locale.ENGLISH)
+        val console = Console("MikroTik RouterOS 7.25\r\n\r\n[admin@MikroTik] > ")
+        var typed = 0
+        setContent {
+            NetworkHelmTheme(dark = true) {
+                CompositionLocalProvider(LocalSnippets provides Snippets(MemoryStorage())) {
+                    TerminalView(Ssh(console), remember { Consoles() }, 1L, atPrompt = true, snippet = Snippet("Routes", "/ip route print\\r", keys = true), onSnippet = { typed++ }) { channel, modifier ->
+                        LaunchedEffect(channel) {
+                            val buffer = ByteArray(256)
+                            while (channel.read(buffer, 0, buffer.size) > 0) continue
+                        }
+                        Text("console", modifier)
+                    }
+                }
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { console.written.isNotEmpty() }
+        waitForIdle()
+        assertEquals(listOf("/ip route print\r"), console.written)
+        assertEquals(1, typed)
+    }
+
+    @Test
+    fun aSnippetForAConsoleOfRouterOsWaitsWhileThePromptHasNotCome() = runDesktopComposeUiTest(1000, 700) {
+        Locale.setDefault(Locale.ENGLISH)
+        val console = Console("MikroTik RouterOS 7.25\r\n")
+        setContent {
+            NetworkHelmTheme(dark = true) {
+                CompositionLocalProvider(LocalSnippets provides Snippets(MemoryStorage())) {
+                    TerminalView(Ssh(console), remember { Consoles() }, 1L, atPrompt = true, snippet = Snippet("Routes", "/ip route print\\r", keys = true)) { channel, modifier ->
+                        LaunchedEffect(channel) {
+                            val buffer = ByteArray(256)
+                            while (channel.read(buffer, 0, buffer.size) > 0) continue
+                        }
+                        Text("console", modifier)
+                    }
+                }
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { console.shown }
+        mainClock.advanceTimeBy(2_000)
+        waitForIdle()
+        assertTrue(console.written.isEmpty(), "the console of RouterOS drops what comes before its prompt")
     }
 }

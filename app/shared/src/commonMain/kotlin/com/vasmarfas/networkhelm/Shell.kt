@@ -55,8 +55,20 @@ class Detached(val tab: RouterTab, val spec: WindowSpec, val size: DpSize)
 class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Boolean = false) {
     val saved = SavedRouters(services.storage)
     val routers = mutableStateListOf<RouterTab>()
+
+    // the tabs composed behind the front one, whose windows read on, the one used last first
+    val live = mutableStateListOf<RouterTab>()
     val detached = mutableStateListOf<Detached>()
-    var selected by mutableIntStateOf(0)
+    private var front by mutableIntStateOf(0)
+    var selected: Int
+        get() = front
+        set(value) {
+            front = value
+            routers.getOrNull(value)?.takeIf { live.firstOrNull() !== it }?.let { tab ->
+                live.remove(tab)
+                live.add(0, tab)
+            }
+        }
     val tables = TableLayouts(services.storage)
     val questions = TrustQuestions()
 
@@ -85,6 +97,7 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
 
     // the panel of the saved routers over the window of a phone, which Back closes before the windows under it
     var connectionsShown by mutableStateOf(false)
+    var snippetsShown by mutableStateOf(false)
 
     // the router that is asked about its Safe Mode before the app closes, and what closes the app
     var leaving by mutableStateOf<RouterTab?>(null)
@@ -136,6 +149,7 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
         tab.transfers.close()
         tab.session.close()
         routers.remove(tab)
+        live.remove(tab)
         selected = selected.coerceAtMost(routers.size)
         if (leaving === tab) exit?.let(::quit)
     }
@@ -161,6 +175,14 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
         exit = null
     }
 
+    // while the app holds more memory than the limit, the tab left longest ago is dropped, one a round: a dropped tab gives its memory
+    // back only with a later collection
+    fun trim(used: Long?, limit: Long) {
+        if (used == null || used <= limit) return
+        val shown = routers.getOrNull(selected)
+        live.lastOrNull { it !== shown }?.let(live::remove)
+    }
+
     fun open(tab: RouterTab, hit: Finding.Hit) {
         selected = routers.indexOf(tab).takeIf { it >= 0 } ?: return
         tab.openItem(tab.placeOf(hit.place.path).last(), hit.place.path, hit.item.id)
@@ -174,12 +196,13 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
     }
 
     val canGoBack: Boolean
-        get() = about || settingsShown || toolsShown || accessShown || syncShown || searchShown || connectionsShown ||
+        get() = about || settingsShown || toolsShown || accessShown || syncShown || searchShown || connectionsShown || snippetsShown ||
             routers.getOrNull(selected)?.workspace?.windows?.isNotEmpty() == true
 
     fun back() {
         when {
             searchShown -> searchShown = false
+            snippetsShown -> snippetsShown = false
             accessShown -> accessShown = false
             syncShown -> syncShown = false
             toolsShown -> toolsShown = false
