@@ -221,12 +221,11 @@ class LinuxHostTest {
     }
 
     @Test
-    fun theFilesOfTheHomeAndOfTmpComeOverSftp() = runTest {
+    fun theFilesComeOverSftpFromTheRootWithTheHomeFolderMarked() = runTest {
         val removed = mutableListOf<String>()
         val sftp = object : SftpClient {
             override suspend fun list(path: String) = when (path) {
-                "/home/rd-test" -> listOf(RemoteFile("notes.txt", 12, false, 1_800_000_000), RemoteFile("backups", 4096, true, 1_800_000_000))
-                "/tmp" -> listOf(RemoteFile("rd-test.bin", 3, false, 1_800_000_000))
+                "/" -> listOf(RemoteFile("bin", 7, true, 1_800_000_000), RemoteFile("home", 4096, true, 1_800_000_000), RemoteFile("tmp", 4096, true, 1_800_000_000), RemoteFile("vmlinuz", 12, false, 1_800_000_000))
                 else -> error("no $path")
             }
             override suspend fun read(path: String) = ByteArray(0)
@@ -242,9 +241,10 @@ class LinuxHostTest {
         val session = SshHostSession(host, device, linux = true)
         assertEquals(listOf("print", "remove"), session.describe(MenuPath.parse("file")).commands)
         val files = session.rows("file")
-        assertEquals(listOf("home/rd-test", "home/rd-test/notes.txt", "home/rd-test/backups", "tmp", "tmp/rd-test.bin"), files.map { it.id })
-        assertEquals(listOf("file", "12", "2027-01-15 11:00:00"), listOf("type", "size", "last-modified").map { files[1][it] })
-        assertEquals(listOf("directory", "directory"), listOf(files[0]["type"], files[2]["type"]))
+        assertEquals(listOf("home/rd-test", "bin", "home", "tmp", "vmlinuz"), files.map { it.id })
+        assertEquals(listOf("directory", "home"), listOf(files[0]["type"], files[0]["place"]))
+        assertEquals(listOf("file", "12", "2027-01-15 11:00:00"), listOf("type", "size", "last-modified").map { files[4][it] })
+        assertEquals(listOf("directory", null), listOf(files[1]["type"], files[1]["place"]))
 
         session.remove(MenuPath.parse("file"), listOf("tmp/rd-test.bin"))
         assertEquals(listOf("/tmp/rd-test.bin"), removed)
@@ -257,7 +257,6 @@ class LinuxHostTest {
         val sftp = object : SftpClient {
             override suspend fun list(path: String) = when (path) {
                 "/" -> listOf(RemoteFile("backup.rsc", 12, false, 1_800_000_000), RemoteFile("pub", 0, true, 1_800_000_000))
-                "/pub" -> listOf(RemoteFile("skin.json", 3, false, 1_800_000_060))
                 else -> error("no $path")
             }
             override suspend fun read(path: String) = ByteArray(0)
@@ -273,10 +272,9 @@ class LinuxHostTest {
         }
         val session = SshHostSession(host, device)
         val files = session.rows("file")
-        assertEquals(listOf("backup.rsc", "pub", "pub/skin.json"), files.map { it.id })
+        assertEquals(listOf("backup.rsc", "pub"), files.map { it.id })
         assertEquals(listOf("file", "12", "2027-01-15 08:00:00"), listOf("type", "size", "last-modified").map { files[0][it] })
         assertEquals("directory", files[1]["type"])
-        assertEquals(listOf("pub/skin.json", "file", "2027-01-15 08:01:00"), listOf("name", "type", "last-modified").map { files[2][it] })
 
         session.remove(MenuPath.parse("file"), listOf("pub/skin.json"))
         assertEquals(listOf("/pub/skin.json"), removed)

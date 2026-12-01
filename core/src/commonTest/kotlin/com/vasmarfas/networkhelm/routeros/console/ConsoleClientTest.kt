@@ -1467,4 +1467,30 @@ class ConsoleClientTest {
         assertEquals("1", round["tx-bits-per-second"])
         assertTrue(sent.single().contains("/interface/monitor-traffic interface=ether1 once"), "$sent")
     }
+
+    @Test
+    fun oneLineReadsTheDeviceOfARouterThatSerializes() = runTest {
+        val sent = mutableListOf<String>()
+        val client = client { command ->
+            sent += command
+            """{"version":"7.25 (stable)","architecture":"x86_64","board":"CHR","identity":"rd-test","policy":["local","read","write","!sniff"],""" +
+                """"packages":["routeros","container"],"mode":{"mode":"enterprise","container":false},"id":"rd-test-id"}"""
+        }
+        val device = assertNotNull(deviceAtOnce(client, "rd-radius+ct", ApiEncoding.Utf8))
+        assertEquals(listOf("rd-test", "7.25 (stable)", "x86_64", "CHR", "rd-test-id"), listOf(device.identity, device.version, device.architecture, device.board, device.id))
+        assertEquals(setOf("routeros", "container"), device.packages)
+        assertEquals(setOf("local", "read", "write"), device.policies)
+        assertEquals(mapOf("mode" to "enterprise", "container" to "false"), device.deviceMode)
+        assertEquals(1, sent.size)
+        assertTrue(":local u \"rd-radius\"" in sent.single(), sent.single())
+        // an identity such as 007 or 1.10 stays a string
+        assertTrue("options=json.no-string-conversion" in sent.single(), sent.single())
+    }
+
+    @Test
+    fun aRouterThatCannotRunTheLineGoesTheLongWay() = runTest {
+        assertEquals(null, deviceAtOnce(client { "!syntax error (line 1 column 30)" }, "admin", ApiEncoding.Utf8))
+        assertEquals(null, deviceAtOnce(client { """{"version":"7.16.2 (stable)","identity":"rd-test"}""" }, "admin", ApiEncoding.Utf8))
+        assertEquals(null, deviceAtOnce(client { "not json" }, "admin", ApiEncoding.Utf8))
+    }
 }

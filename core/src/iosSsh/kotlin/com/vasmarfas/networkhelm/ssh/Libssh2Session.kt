@@ -26,7 +26,9 @@ import com.vasmarfas.networkhelm.ssh.libssh2.LIBSSH2_SFTP_ATTRIBUTES
 import com.vasmarfas.networkhelm.ssh.libssh2.LIBSSH2_SFTP_HANDLE
 import com.vasmarfas.networkhelm.ssh.libssh2.LIBSSH2_SFTP_OPENDIR
 import com.vasmarfas.networkhelm.ssh.libssh2.LIBSSH2_SFTP_OPENFILE
+import com.vasmarfas.networkhelm.ssh.libssh2.LIBSSH2_SFTP_STAT
 import com.vasmarfas.networkhelm.ssh.libssh2.LIBSSH2_SFTP_S_IFDIR
+import com.vasmarfas.networkhelm.ssh.libssh2.LIBSSH2_SFTP_S_IFLNK
 import com.vasmarfas.networkhelm.ssh.libssh2.LIBSSH2_SFTP_S_IFMT
 import com.vasmarfas.networkhelm.ssh.libssh2.SSH_DISCONNECT_BY_APPLICATION
 import com.vasmarfas.networkhelm.ssh.libssh2.libssh2_channel_close
@@ -61,6 +63,7 @@ import com.vasmarfas.networkhelm.ssh.libssh2.libssh2_sftp_readdir_ex
 import com.vasmarfas.networkhelm.ssh.libssh2.libssh2_sftp_rename_ex
 import com.vasmarfas.networkhelm.ssh.libssh2.libssh2_sftp_rmdir_ex
 import com.vasmarfas.networkhelm.ssh.libssh2.libssh2_sftp_shutdown
+import com.vasmarfas.networkhelm.ssh.libssh2.libssh2_sftp_stat_ex
 import com.vasmarfas.networkhelm.ssh.libssh2.libssh2_sftp_unlink_ex
 import com.vasmarfas.networkhelm.ssh.libssh2.libssh2_sftp_write
 import com.vasmarfas.networkhelm.ssh.libssh2.libssh2_userauth_password_ex
@@ -511,13 +514,25 @@ private class Libssh2Sftp(private val ssh: Libssh2Session, private val sftp: CPo
                     if (length == 0L) break
                     val entry = name.decodeToString(0, length.toInt())
                     if (entry == "." || entry == "..") continue
-                    val directoryFlag = attributes.permissions and LIBSSH2_SFTP_S_IFMT.convert() == LIBSSH2_SFTP_S_IFDIR.convert<ULong>()
+                    val type = attributes.permissions and LIBSSH2_SFTP_S_IFMT.convert()
+                    val directoryFlag = type == LIBSSH2_SFTP_S_IFDIR.convert<ULong>() || type == LIBSSH2_SFTP_S_IFLNK.convert<ULong>() && linkedFolder("${path.trimEnd('/')}/$entry")
                     files += RemoteFile(entry, attributes.filesize.toLong(), directoryFlag, attributes.mtime.toLong())
                 }
             }
             return files
         } finally {
             closeHandle(directory)
+        }
+    }
+
+    // a link to a folder opens as the folder: /bin, /lib and /sbin of newer distributions lead to /usr
+    private suspend fun linkedFolder(path: String): Boolean = memScoped {
+        val target = alloc<LIBSSH2_SFTP_ATTRIBUTES>()
+        try {
+            ssh.call("stat") { libssh2_sftp_stat_ex(sftp, path, path.encodeToByteArray().size.convert(), LIBSSH2_SFTP_STAT, target.ptr).toLong() }
+            target.permissions and LIBSSH2_SFTP_S_IFMT.convert() == LIBSSH2_SFTP_S_IFDIR.convert<ULong>()
+        } catch (e: DeviceException) {
+            false
         }
     }
 

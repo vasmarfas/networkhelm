@@ -23,8 +23,10 @@ import com.vasmarfas.networkhelm.FakeRouter
 import com.vasmarfas.networkhelm.Shell
 import com.vasmarfas.networkhelm.app.AppSettings
 import com.vasmarfas.networkhelm.app.BarItem
+import com.vasmarfas.networkhelm.app.FileStorage
 import com.vasmarfas.networkhelm.app.MemoryStorage
 import com.vasmarfas.networkhelm.app.Services
+import com.vasmarfas.networkhelm.app.drawsInMemory
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.MenuSchema
@@ -48,6 +50,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
 import javax.imageio.ImageIO
+import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -133,6 +136,19 @@ class SettingsDialogTest {
         waitUntil(timeoutMillis = 5_000) { !settings.current.checkUpdates }
         onNodeWithTag("check-updates").performScrollTo().performClick()
         waitUntil(timeoutMillis = 5_000) { settings.current.checkUpdates }
+    }
+
+    @Test
+    fun drawingWithoutTheGraphicsCardIsReadFromTheFileBeforeTheNextStart() = runDesktopComposeUiTest(900, 1000) {
+        Locale.setDefault(Locale.ENGLISH)
+        val file = File(createTempDirectory("networkhelm-settings").toFile(), "settings.json")
+        val settings = AppSettings(FileStorage(file.parentFile))
+        setContent { NetworkHelmTheme { SettingsDialog(settings, rendering = true) {} } }
+        assertFalse(drawsInMemory(file))
+        onNodeWithTag("software-rendering").performScrollTo().performClick()
+        waitUntil(timeoutMillis = 5_000) { drawsInMemory(file) }
+        file.writeText("{")
+        assertFalse(drawsInMemory(file))
     }
 
     @Test

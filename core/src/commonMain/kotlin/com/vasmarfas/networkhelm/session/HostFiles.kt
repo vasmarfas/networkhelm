@@ -10,23 +10,13 @@ import com.vasmarfas.networkhelm.ssh.SshSession
 internal class HostFiles(private val ssh: SshSession) {
     private var places: Places? = null
 
-    private class Places(val folders: List<String>, val offset: String)
+    private class Places(val home: String?, val offset: String)
 
+    // the root of the host, whose folders the window lists as they open. The home folder comes first with place=home for the button that leads to it
     suspend fun read(): List<Item> {
         val places = places()
-        return sftp { client ->
-            places.folders.flatMap { folder ->
-                val name = folder.drop(1)
-                val files = client.list(folder)
-                if (name.isEmpty()) {
-                    files.map { item(it.name, it, places.offset) } + files.filter { it.directory }.flatMap { directory ->
-                        client.list("/${directory.name}").map { item("${directory.name}/${it.name}", it, places.offset) }
-                    }
-                } else {
-                    listOf(Item(name, mapOf("name" to name, "type" to "directory"))) + files.map { item("$name/${it.name}", it, places.offset) }
-                }
-            }
-        }
+        val home = places.home?.let { Item(it, mapOf("name" to it, "type" to "directory", "place" to "home")) }
+        return listOfNotNull(home) + sftp { client -> client.list("/").map { item(it.name, it, places.offset) } }
     }
 
     suspend fun remove(names: List<String>) = sftp { client -> names.forEach { client.remove("/$it") } }
@@ -42,11 +32,10 @@ internal class HostFiles(private val ssh: SshSession) {
         places?.let { return it }
         val found = try {
             val lines = ssh.exec("pwd; date +%z").output.lines().map(String::trim)
-            val home = lines.getOrNull(0)?.takeIf { it.startsWith("/") && it.length > 1 }
-            Places(listOfNotNull(home, "/tmp").distinct(), lines.getOrNull(1).orEmpty())
+            Places(lines.getOrNull(0)?.takeIf { it.startsWith("/") && it.length > 1 }?.drop(1), lines.getOrNull(1).orEmpty())
         } catch (e: DeviceException) {
             if (e.category != ErrorCategory.Unsupported) throw e
-            Places(listOf("/"), "")
+            Places(null, "")
         }
         return found.also { places = it }
     }

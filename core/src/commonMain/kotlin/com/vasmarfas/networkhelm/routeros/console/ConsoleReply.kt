@@ -103,12 +103,12 @@ private fun table(text: String): List<Map<String, String>> = when (val json = Js
     else -> emptyList()
 }
 
-private fun row(json: JsonObject): Map<String, String> = buildMap {
+internal fun row(json: JsonObject): Map<String, String> = buildMap {
     for ((key, element) in json) text(element)?.let { put(key, it) }
 }
 
 // :serialize writes a time of a day or more as the date that many seconds after 1970
-private fun text(json: JsonElement): String? = when (json) {
+internal fun text(json: JsonElement): String? = when (json) {
     is JsonNull -> null
     is JsonArray -> json.joinToString(",") { text(it).orEmpty() }
     is JsonObject -> json.toString()

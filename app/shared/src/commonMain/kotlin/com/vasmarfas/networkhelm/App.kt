@@ -179,7 +179,7 @@ private fun Routers(shell: Shell, tabsInTitle: Boolean) {
             }, onSync = if (shell.services.syncLock == null) null else ({
                 shell.settingsShown = false
                 shell.syncShown = true
-            }), syncOn = shell.synchronisation.setup.collectAsState().value != null, themeEditor = shell.themeEditor, updates = shell.services.releases != null, tables = shell.tables) { shell.settingsShown = false }
+            }), syncOn = shell.synchronisation.setup.collectAsState().value != null, themeEditor = shell.themeEditor, updates = shell.services.releases != null, rendering = shell.services.renderChoice, tables = shell.tables) { shell.settingsShown = false }
         }
         if (shell.toolsShown) ToolsDialog(router = tab?.session?.takeIf { it.device.platform == Platform.RouterOs && wifiStacks(it.device.packages).isNotEmpty() }) { shell.toolsShown = false }
         if (shell.accessShown) shell.services.browserAccess?.let { BrowserAccessDialog(it) { shell.accessShown = false } }

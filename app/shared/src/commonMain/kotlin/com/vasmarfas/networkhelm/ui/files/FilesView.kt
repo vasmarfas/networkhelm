@@ -66,9 +66,11 @@ import com.composables.icons.lucide.ChevronsDownUp
 import com.composables.icons.lucide.ChevronsUpDown
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.FilePlus
+import com.composables.icons.lucide.FolderClock
 import com.composables.icons.lucide.FolderDown
 import com.composables.icons.lucide.FolderUp
 import com.composables.icons.lucide.HardDrive
+import com.composables.icons.lucide.House
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.RefreshCw
@@ -148,6 +150,7 @@ import networkhelm.app.shared.generated.resources.files_expand_below
 import networkhelm.app.shared.generated.resources.files_export
 import networkhelm.app.shared.generated.resources.files_filtered_empty
 import networkhelm.app.shared.generated.resources.files_forward
+import networkhelm.app.shared.generated.resources.files_home
 import networkhelm.app.shared.generated.resources.files_name_hint
 import networkhelm.app.shared.generated.resources.files_name_taken
 import networkhelm.app.shared.generated.resources.files_new
@@ -166,6 +169,7 @@ import networkhelm.app.shared.generated.resources.files_selected_size
 import networkhelm.app.shared.generated.resources.files_send
 import networkhelm.app.shared.generated.resources.files_space
 import networkhelm.app.shared.generated.resources.files_space_free
+import networkhelm.app.shared.generated.resources.files_tmp
 import networkhelm.app.shared.generated.resources.files_too_big
 import networkhelm.app.shared.generated.resources.files_up
 import networkhelm.app.shared.generated.resources.files_upload
@@ -217,6 +221,7 @@ internal fun FilesView(
         session.watch(path).rows().drop(1).atMostEvery(150.milliseconds).catch { (it as? DeviceException)?.let { e -> problem = fileFailure(e) } }
     }.collectAsState(null).value
     val feed = remember(arrived) { arrived.orEmpty().mapNotNull(::entryOf) }
+    val home = remember(arrived) { arrived?.firstOrNull { it["place"] == "home" }?.get("name")?.trim('/') }
 
     val state = rememberKeptTable<String>(tables, name)
     val kept = "files-tree/${session.device.id ?: session.device.identity}"
@@ -529,6 +534,10 @@ internal fun FilesView(
                 IconButton(Lucide.ArrowLeft, stringResource(Res.string.files_back), ::goBack, Modifier.testTag("folder-back"), enabled = back.isNotEmpty())
                 IconButton(Lucide.ArrowRight, stringResource(Res.string.files_forward), ::goForward, Modifier.testTag("folder-forward"), enabled = forward.isNotEmpty())
                 IconButton(Lucide.ArrowUp, stringResource(Res.string.files_up), ::up, Modifier.testTag("folder-up"), enabled = root.isNotEmpty())
+                if (home != null) {
+                    IconButton(Lucide.House, stringResource(Res.string.files_home), { reveal(home) }, Modifier.testTag("files-home"))
+                    IconButton(Lucide.FolderClock, stringResource(Res.string.files_tmp), { reveal("tmp") }, Modifier.testTag("files-tmp"))
+                }
                 IconButton(Lucide.RefreshCw, stringResource(Res.string.files_refresh), { refresh++ }, Modifier.testTag("files-refresh"))
                 IconButton(Lucide.ChevronsUpDown, stringResource(Res.string.files_expand_all), { expanded.addAll(tree.folders) }, Modifier.testTag("files-expand-all"))
                 IconButton(Lucide.ChevronsDownUp, stringResource(Res.string.files_collapse_all), { expanded.clear() }, Modifier.testTag("files-collapse-all"))

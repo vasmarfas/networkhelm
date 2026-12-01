@@ -17,7 +17,7 @@ class HostFilesLabTest {
     private val files = MenuPath.parse("file")
 
     @Test
-    fun theFilesOfTheRootAndOfItsDirectoriesAreListedAndRemoved() = runBlocking {
+    fun theFilesOfTheRootAreListedAndRemovedWithThoseOfItsDirectories() = runBlocking {
         val lab = Lab.require("chr.host", "chr.user", "chr.password")
         withTimeout(60.seconds) {
             val ssh = connectNative(lab.getValue("chr.host"), lab.getValue("chr.user"), lab.getValue("chr.password"), this)
@@ -29,7 +29,8 @@ class HostFilesLabTest {
                 try {
                     names.forEach { ssh.sftp().write("/$it", ByteArray(3)) }
                     val items = listed()
-                    assertEquals(listOf("file" to "3", "file" to "3"), names.map { items[it]?.get("type") to items[it]?.get("size") }, items.keys.toString())
+                    assertEquals("file" to "3", items[names[0]]?.get("type") to items[names[0]]?.get("size"), items.keys.toString())
+                    assertTrue(ssh.sftp().list("/$directory").any { it.name == "rd-test-8291-nested.txt" })
                 } finally {
                     session.remove(files, names)
                 }

@@ -553,6 +553,31 @@ class FilesTest {
     }
 
     @Test
+    fun aHostOpensAtItsRootAndItsButtonsLeadToTheHomeFolderAndTmp() = runDesktopComposeUiTest(1100, 700) {
+        Locale.setDefault(Locale.ENGLISH)
+        val sftp = Sftp(
+            mapOf(
+                "/" to listOf(RemoteFile("bin", 7, true, 1_800_000_000), RemoteFile("home", 0, true, 1_800_000_000), RemoteFile("tmp", 0, true, 1_800_000_000), RemoteFile("vmlinuz", 12, false, 1_800_000_000)),
+                "/home" to listOf(RemoteFile("rd-test", 0, true, 1_800_000_000)),
+                "/home/rd-test" to listOf(RemoteFile("notes.txt", 12, false, 1_800_000_000)),
+                "/tmp" to listOf(RemoteFile("rd-test.log", 3, false, 1_800_000_000)),
+            ),
+        )
+        val device = DeviceInfo(Platform.Ssh, "rd-test-host", "", "", "", emptySet(), setOf("read", "write"))
+        val storage = MemoryStorage()
+        val tab = RouterTab(SshHostSession(Ssh(sftp, "/home/rd-test\n+0000\n"), device), "192.0.2.50", bundledPacks().values, storage, TableLayouts(storage))
+        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}) } }
+        tab.open(MenuEntry("Files", "file"))
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("vmlinuz")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(listOf("bin", "home", "tmp").all { onAllNodes(hasText(it)).fetchSemanticsNodes().isNotEmpty() })
+        assertTrue(onAllNodes(hasText("notes.txt")).fetchSemanticsNodes().isEmpty(), "the home folder stays closed until asked")
+        onNodeWithTag("files-home").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("notes.txt")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("files-tmp").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("rd-test.log")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
     fun aFolderOpensWithADoubleClickAndTakesTheUpload() = runDesktopComposeUiTest(1100, 700) {
         Locale.setDefault(Locale.ENGLISH)
         val sftp = Sftp()

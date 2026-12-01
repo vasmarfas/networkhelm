@@ -25,6 +25,9 @@ import kotlin.concurrent.thread
 
 fun desktopServices(): Services {
     val directory = applicationDirectory()
+    // Skia picks the way it draws at the first window, before the settings load; a launcher that names it, as the one for Windows 7 does, keeps it
+    val renderChoice = System.getProperty("skiko.renderApi") == null
+    if (renderChoice && drawsInMemory(File(directory, "settings.json"))) System.setProperty("skiko.renderApi", "SOFTWARE")
     System.getenv("LOCALAPPDATA")?.let { File(it, "NetworkHelm\\portable") }?.takeIf { it.isDirectory }?.let { copies ->
         thread(isDaemon = true, priority = Thread.MIN_PRIORITY) { removeUnpackedCopies(copies) }
     }
@@ -40,6 +43,7 @@ fun desktopServices(): Services {
         secrets,
         refreshNeighbors = ::requestMndpRefresh,
         sshAgent = true,
+        renderChoice = renderChoice,
         connectOpenWrt = ::connectOpenWrtWithForms,
         connect = { login, trust, scope -> connectWithSsh(login, trust, scope, schemas, login.nativeSide(scope)) },
         browserAccess = DesktopGateway(File(directory, "gateway"), webApp(), storage, secrets, trust),
@@ -57,6 +61,13 @@ fun desktopServices(): Services {
 private fun webApp(): File? = System.getProperty("compose.application.resources.dir")?.let { File(it, "web") }?.takeIf { File(it, "index.html").isFile }
 
 private const val PORTABLE_DATA = "NetworkHelm data"
+
+// a file this version cannot read is reported when the settings load
+internal fun drawsInMemory(settings: File) = try {
+    settings.isFile && AppSettings.json.decodeFromString(Settings.serializer(), settings.readText()).softwareRendering
+} catch (e: IllegalArgumentException) {
+    false
+}
 
 // the portable EXE of 1.4 unpacked every version into the local application data and left it there, the data of the user stayed beside the EXE
 internal fun removeUnpackedCopies(root: File) {

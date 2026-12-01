@@ -158,11 +158,20 @@ private fun DemoBuilder.linuxSystemDemo() {
         linuxAnswer("output=Reading package lists...\nThe following packages will be upgraded:\n  libssl3 openssl pve-manager tzdata\n4 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\nThis is a demo host: nothing was installed.")
     })
     list("file", writable = false) {
-        row(".id=/home/admin", "name=/home/admin", "type=directory")
-        row(".id=/home/admin/compose", "name=/home/admin/compose", "type=directory", "size=4096", "last-modified=2026-10-02 18:40:12")
-        row(".id=/home/admin/notes.md", "name=/home/admin/notes.md", "type=file", "size=2214", "last-modified=2026-11-12 21:03:44")
-        row(".id=/home/admin/backup.sh", "name=/home/admin/backup.sh", "type=file", "size=1180", "last-modified=2026-09-28 10:15:09")
-        row(".id=/home/admin/wg0-phone.conf", "name=/home/admin/wg0-phone.conf", "type=file", "size=342", "last-modified=2026-11-03 19:22:51")
+        row(".id=home/admin", "name=home/admin", "type=directory", "place=home")
+        row(".id=bin", "name=bin", "type=directory", "size=7", "last-modified=2026-06-14 09:12:40")
+        row(".id=boot", "name=boot", "type=directory", "size=4096", "last-modified=2026-11-02 07:31:18")
+        row(".id=etc", "name=etc", "type=directory", "size=4096", "last-modified=2026-11-19 12:04:01")
+        row(".id=home", "name=home", "type=directory", "size=4096", "last-modified=2026-06-14 09:20:55")
+        row(".id=root", "name=root", "type=directory", "size=4096", "last-modified=2026-11-18 22:47:10")
+        row(".id=tmp", "name=tmp", "type=directory", "size=4096", "last-modified=2026-11-20 08:15:02")
+        row(".id=usr", "name=usr", "type=directory", "size=4096", "last-modified=2026-06-14 09:12:40")
+        row(".id=var", "name=var", "type=directory", "size=4096", "last-modified=2026-06-14 09:18:33")
+        row(".id=home/admin/compose", "name=home/admin/compose", "type=directory", "size=4096", "last-modified=2026-10-02 18:40:12")
+        row(".id=home/admin/notes.md", "name=home/admin/notes.md", "type=file", "size=2214", "last-modified=2026-11-12 21:03:44")
+        row(".id=home/admin/backup.sh", "name=home/admin/backup.sh", "type=file", "size=1180", "last-modified=2026-09-28 10:15:09")
+        row(".id=home/admin/wg0-phone.conf", "name=home/admin/wg0-phone.conf", "type=file", "size=342", "last-modified=2026-11-03 19:22:51")
+        row(".id=tmp/vzdump-qemu-100.log", "name=tmp/vzdump-qemu-100.log", "type=file", "size=18240", "last-modified=2026-11-20 03:00:41")
     }
 }
 

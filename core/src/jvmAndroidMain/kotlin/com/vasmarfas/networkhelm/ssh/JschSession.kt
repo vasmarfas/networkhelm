@@ -293,7 +293,14 @@ private class JschSftp(private val channel: ChannelSftp, private val later: Coro
     override suspend fun list(path: String): List<RemoteFile> = withContext(Dispatchers.IO) {
         channel.ls(path)
             .filter { it.filename != "." && it.filename != ".." }
-            .map { RemoteFile(it.filename, it.attrs.size, it.attrs.isDir, it.attrs.mTime.toLong()) }
+            .map { RemoteFile(it.filename, it.attrs.size, it.attrs.isDir || it.attrs.isLink && linkedFolder("${path.trimEnd('/')}/${it.filename}"), it.attrs.mTime.toLong()) }
+    }
+
+    // a link to a folder opens as the folder: /bin, /lib and /sbin of newer distributions lead to /usr
+    private fun linkedFolder(path: String): Boolean = try {
+        channel.stat(path).isDir
+    } catch (e: SftpException) {
+        false
     }
 
     override suspend fun read(path: String): ByteArray = moving { channel.get(path).use { it.readBytes() } }

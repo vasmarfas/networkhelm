@@ -57,6 +57,7 @@ data class Settings(
     val terminalLines: Int = 10000,
     val hidePasswords: Boolean = true,
     val checkUpdates: Boolean = true,
+    val softwareRendering: Boolean = false,
 )
 
 val LocalSettings = staticCompositionLocalOf { Settings() }
@@ -218,12 +219,12 @@ class AppSettings(private val storage: Storage, clock: HlcClock = HlcClock()) {
         private const val THEMES = "themes.json"
         private val serializer = ListSerializer(ThemeFile.serializer())
 
-        // the settings that stay on the device, as they follow its screen; the language, the theme and its colours, the comments of
+        // the settings that stay on the device, as they follow its screen and graphics card; the language, the theme and its colours, the comments of
         // tables, the confirmations, the hidden passwords and the check for updates go to the other devices, and so does a setting of a
         // newer version
         val DEVICE_SETTINGS = setOf(
             "scale", "probe", "tablesAsTabs", "rowSpacing", "columnLines", "listsBelow", "menuBelow", "connectSplit", "resourceBar", "barAbove",
-            "barOrder", "barHidden", "barInterface", "terminalLines",
+            "barOrder", "barHidden", "barInterface", "terminalLines", "softwareRendering",
         )
 
         val json = Json {

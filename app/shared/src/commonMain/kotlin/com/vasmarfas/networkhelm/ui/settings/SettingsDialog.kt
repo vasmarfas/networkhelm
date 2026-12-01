@@ -128,6 +128,8 @@ import networkhelm.app.shared.generated.resources.settings_rows
 import networkhelm.app.shared.generated.resources.settings_rows_theme
 import networkhelm.app.shared.generated.resources.settings_scale
 import networkhelm.app.shared.generated.resources.settings_separators
+import networkhelm.app.shared.generated.resources.settings_software_rendering
+import networkhelm.app.shared.generated.resources.settings_software_rendering_hint
 import networkhelm.app.shared.generated.resources.settings_system_colours
 import networkhelm.app.shared.generated.resources.settings_system_colours_hint
 import networkhelm.app.shared.generated.resources.settings_tables_as_tabs
@@ -157,6 +159,7 @@ fun SettingsDialog(
     syncOn: Boolean = false,
     themeEditor: MutableState<ThemeFile?> = remember { mutableStateOf(null) },
     updates: Boolean = true,
+    rendering: Boolean = false,
     tables: TableLayouts? = null,
     onClose: () -> Unit,
 ) {
@@ -323,6 +326,11 @@ fun SettingsDialog(
                 if (updates) {
                     Toggle(current.checkUpdates, stringResource(Res.string.settings_check_updates), stringResource(Res.string.settings_check_updates_hint), "check-updates") { on ->
                         act { settings.change { it.copy(checkUpdates = on) } }
+                    }
+                }
+                if (rendering) {
+                    Toggle(current.softwareRendering, stringResource(Res.string.settings_software_rendering), stringResource(Res.string.settings_software_rendering_hint), "software-rendering") { on ->
+                        act { settings.change { it.copy(softwareRendering = on) } }
                     }
                 }
                 if (onSync != null) {

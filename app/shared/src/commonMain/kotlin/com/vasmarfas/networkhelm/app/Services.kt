@@ -49,6 +49,8 @@ class Services(
     val browserAccess: BrowserAccess? = null,
     val scan: ((List<String>) -> Flow<Found>)? = { sweep(it) },
     val sshAgent: Boolean = false,
+    // the app draws through the graphics card and can draw in memory from the next start instead
+    val renderChoice: Boolean = false,
     val connectOpenWrt: suspend (OpenWrtLogin, TrustPolicy) -> DeviceSession = { login, trust ->
         if (login.protocol == OpenWrtProtocol.Ssh) throw DeviceException(ErrorCategory.Unsupported, "SSH is not available on this platform")
         connectOverUbus(login, trust)

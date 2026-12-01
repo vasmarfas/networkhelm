@@ -2,9 +2,11 @@ package com.vasmarfas.networkhelm.routeros.console
 
 import com.vasmarfas.networkhelm.model.Capabilities
 import com.vasmarfas.networkhelm.model.DeviceInfo
+import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.SafeModeKind
 import com.vasmarfas.networkhelm.routeros.RouterOsSession
 import com.vasmarfas.networkhelm.routeros.RouterOsVersion
+import com.vasmarfas.networkhelm.routeros.api.ApiConnectionClosedException
 import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
 import com.vasmarfas.networkhelm.routeros.api.ApiTrapException
 import com.vasmarfas.networkhelm.routeros.api.call
@@ -18,6 +20,10 @@ import com.vasmarfas.networkhelm.ssh.ShellChannel
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.uidefs.WebAccess
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 
 internal const val CONSOLE_COLUMNS = 4000
 internal const val CONSOLE_ROWS = 100
@@ -44,7 +50,7 @@ suspend fun connectRouterOsConsole(
             if (understood(client, dialect)) {
                 stage(Stage.Device)
                 client.warm(scope)
-                val device = readDevice(client, user)
+                val device = (if (dialect == Dialect.Serialize) deviceAtOnce(client, user, encoding) else null) ?: readDevice(client, user)
                 RouterOsSession(client, device, capabilities(device, dialect), ConsoleFilesSsh(ssh, ConsoleFiles(client, dialect, encoding)), schemaCache, scope = scope, web = web, native = native)
             } else {
                 null
@@ -75,6 +81,53 @@ private suspend fun answers(probe: suspend () -> Boolean) = try {
 
 private suspend fun serializes(client: ConsoleClient) =
     RouterOsVersion.parse(client.call(listOf("/execute", "=script=:put [/system resource get version]")).done["ret"].orEmpty())?.let { it >= SERIALIZING } == true
+
+// one line asks what readDevice asks in seven, so a slow router pays one line. The console has answered in the dialect of 7.17 by then,
+// and a line it refuses or does not answer leaves the long way to readDevice
+internal suspend fun deviceAtOnce(client: ConsoleClient, user: String, encoding: ApiEncoding): DeviceInfo? {
+    val answer = try {
+        client.call(listOf("/execute", "=script=" + deviceScript(quoted(user.substringBefore('+'), encoding)))).done["ret"]
+    } catch (e: ApiTrapException) {
+        null
+    } catch (e: ApiConnectionClosedException) {
+        null
+    } ?: return null
+    val json = try {
+        Json.parseToJsonElement(answer) as? JsonObject
+    } catch (e: SerializationException) {
+        null
+    } ?: return null
+    val version = json["version"]?.let(::text) ?: return null
+    if (RouterOsVersion.parse(version)?.let { it >= SERIALIZING } != true) return null
+    return DeviceInfo(
+        platform = Platform.RouterOs,
+        identity = json["identity"]?.let(::text).orEmpty(),
+        version = version,
+        architecture = json["architecture"]?.let(::text).orEmpty(),
+        board = json["board"]?.let(::text).orEmpty(),
+        packages = (json["packages"] as? JsonArray)?.mapNotNull(::text)?.toSet().orEmpty(),
+        policies = json["policy"]?.let(::text).orEmpty().split(',').filter { it.isNotEmpty() && !it.startsWith("!") }.toSet(),
+        deviceMode = (json["mode"] as? JsonObject)?.let(::row).orEmpty(),
+        id = json["id"]?.let(::text)?.takeIf { it.isNotEmpty() },
+    )
+}
+
+// an account of RADIUS has no local user, and its group stands among the active users
+private fun deviceScript(user: String) = listOf(
+    ":local u $user",
+    ":local g \"\"",
+    ":do {:set g [/user/get [find name=\$u] group]} on-error={}",
+    ":if (\$g = \"\") do={:do {:set g [/user/active/get ([/user/active/find name=\$u]->0) group]} on-error={}}",
+    ":local p \"\"",
+    ":do {:set p [/user/group/get [find name=\$g] policy]} on-error={}",
+    ":local k [:toarray \"\"]",
+    ":do {:foreach i in=[/system/package/find] do={:local e [/system/package/get \$i]; :if ((\$e->\"disabled\") != true && (\$e->\"available\") != true) do={:set k (\$k, (\$e->\"name\"))}}} on-error={}",
+    ":local m [:toarray \"\"]",
+    ":do {:set m [/system/device-mode/get]} on-error={}",
+    ":local l \"\"",
+    ":do {:local c [/system/license/get]; :if ([:len (\$c->\"software-id\")] > 0) do={:set l (\$c->\"software-id\")} else={:set l (\$c->\"system-id\")}} on-error={}",
+    ":put [:serialize to=json options=json.no-string-conversion value={\"version\"=[/system/resource/get version]; \"architecture\"=[/system/resource/get architecture-name]; \"board\"=[/system/resource/get board-name]; \"identity\"=[/system/identity/get name]; \"policy\"=\$p; \"packages\"=\$k; \"mode\"=\$m; \"id\"=\$l}]"
+).joinToString("; ")
 
 private fun capabilities(device: DeviceInfo, dialect: Dialect): Capabilities {
     val version = RouterOsVersion.parse(device.version)
