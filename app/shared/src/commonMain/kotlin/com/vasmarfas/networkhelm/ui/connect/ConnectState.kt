@@ -260,6 +260,7 @@ class ConnectState(
     val passphrase = TextFieldState()
     val keyEncrypted: Boolean get() = key?.second?.let(::sshKeyEncrypted) == true
     var agent by mutableStateOf(false)
+    var radius by mutableStateOf(false)
     var via by mutableStateOf("")
     val sshAddress = TextFieldState()
     val agentAvailable: Boolean get() = services.sshAgent
@@ -330,6 +331,7 @@ class ConnectState(
         key = null
         passphrase.setTextAndPlaceCursorAtEnd("")
         agent = router.agent
+        radius = router.radius
         via = router.via
         sshAddress.setTextAndPlaceCursorAtEnd(router.ssh)
         snmpAuth = router.snmpAuth
@@ -486,6 +488,7 @@ class ConnectState(
         val chosen = key
         val phrase = passphrase.text.toString().takeIf { keyEncrypted }
         val byAgent = agent && services.sshAgent
+        val asRadius = radius
         val through = via
         val hidden = snmpPrivacy
         val snmp = SnmpUser(name, snmpAuth.takeIf { secret.isNotEmpty() }, secret, snmpPriv.takeIf { hidden != null }, hidden.orEmpty())
@@ -526,7 +529,7 @@ class ConnectState(
                         access == Access.Tcp8291 -> {
                             val connector = services.connectTcp8291
                                 ?: throw DeviceException(ErrorCategory.Unsupported, "TCP 8291")
-                            connector(toHost, toPort, name, password, encoding, scope + Dispatchers.Default)
+                            connector(toHost, toPort, name, password, encoding, asRadius, scope + Dispatchers.Default)
                         }
                         login != null -> services.connect(login, reach, scope + Dispatchers.Default)
                         openWrt != null -> services.connectOpenWrt(OpenWrtLogin(toHost, name, password, openWrt, toPort, chosen?.second, byAgent, sshPort, phrase), reach)
@@ -651,7 +654,7 @@ class ConnectState(
             return
         }
         val ssh = if (protocol.kind == DeviceKind.Keenetic) sshAddress.text.toString().trim() else ""
-        val router = SavedRouter(fullAddress(), user.text.toString(), protocol, group.text.toString().trim(), comment.text.toString().trim(), encoding, agent, via, snmpAuth, snmpPriv, ssh)
+        val router = SavedRouter(fullAddress(), user.text.toString(), protocol, group.text.toString().trim(), comment.text.toString().trim(), encoding, agent, via, snmpAuth, snmpPriv, ssh, radius)
         if (parseAddress(router.address) == null && !isMacAddress(router.address)) {
             problem = Problem.Address
             return

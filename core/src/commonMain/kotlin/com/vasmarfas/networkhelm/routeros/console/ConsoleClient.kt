@@ -56,8 +56,11 @@ private const val LONGEST_WAIT_MILLIS = 30_000L
 private const val SHARED_MOST = 40
 private const val CRASHED = "Console has crashed"
 
+// every console is a login of its own, and a server of RADIUS may count them against the sessions it allows an account
+const val CONSOLES = 4
+
 class ConsoleClient internal constructor(
-    private val size: Int = 4,
+    private val size: Int = CONSOLES,
     internal val dialect: Dialect = Dialect.Serialize,
     private val encoding: ApiEncoding = ApiEncoding.Utf8,
     private val alive: () -> Boolean = { true },

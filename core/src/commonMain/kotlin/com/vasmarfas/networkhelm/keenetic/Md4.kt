@@ -1,7 +1,7 @@
 package com.vasmarfas.networkhelm.keenetic
 
-// MD4 of RFC 1320, for the NT hash of a password that the VPN servers of Keenetic check with MS-CHAP
-internal fun md4(message: ByteArray): ByteArray {
+// MD4 of RFC 1320, for the NT hash of a password that the VPN servers of Keenetic check with MS-CHAP and the login of RADIUS over 8291 answers
+fun md4(message: ByteArray): ByteArray {
     val padded = ByteArray(((message.size + 8) / 64 + 1) * 64)
     message.copyInto(padded)
     padded[message.size] = 0x80.toByte()

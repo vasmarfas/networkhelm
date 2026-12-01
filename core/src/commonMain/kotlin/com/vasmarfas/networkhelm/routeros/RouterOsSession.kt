@@ -160,6 +160,8 @@ class RouterOsSession(
 
     override fun nativeStands(path: MenuPath) = nativeWindows.stands(path)
 
+    override val warmable: Boolean get() = inspect != null
+
     override var passwordExpired = client.passwordExpired
         private set
 

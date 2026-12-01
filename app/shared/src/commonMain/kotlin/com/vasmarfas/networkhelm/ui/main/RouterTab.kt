@@ -60,6 +60,7 @@ import com.vasmarfas.networkhelm.ui.terminal.Consoles
 import com.vasmarfas.networkhelm.ui.terminal.TelnetCall
 import com.vasmarfas.networkhelm.ui.workspace.WindowState
 import com.vasmarfas.networkhelm.ui.workspace.WorkspaceState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -759,12 +760,15 @@ class RouterTab(
     private var cut = false
 
     // the menu is read once for a tab, so a return from the tab of another router finds the windows as they were left
-    // and asks the router nothing; a read that the link cut short is made again
+    // and asks the router nothing; a read that the link cut short is made again. The warming goes after the menu and the windows,
+    // and a return to the tab goes on with it from the cache
     suspend fun openMenu() {
-        if (loaded) return
-        cut = false
-        loadMenu()
-        loaded = !cut
+        if (!loaded) {
+            cut = false
+            loadMenu()
+            loaded = !cut
+        }
+        if (loaded) warm()
     }
 
     suspend fun loadMenu() {
@@ -774,6 +778,32 @@ class RouterTab(
         } finally {
             stage = null
         }
+    }
+
+    // the schemas of the windows of the menu are asked right after the login, once for a version of RouterOS and its packages, as WinBox takes
+    // its descriptions at the first login to a version: a window then opens at once from the cache of the version
+    private suspend fun warm() {
+        if (!grows || !session.warmable) return
+        val device = base.device
+        val warmed = "warmed-" + "${device.version} ${device.architecture} ${device.packages.sorted().joinToString(" ")}".map { if (it.isLetterOrDigit() || it in ".-_") it else '_' }.joinToString("") + ".txt"
+        if (storage.read(warmed) != null) return
+        val paths = flatten(menu.orEmpty()).mapNotNull { it.path }.distinct().map(MenuPath::parse).filter { !session.nativeStands(it) }
+        try {
+            paths.forEachIndexed { at, path ->
+                stage = Stage.Warming(at + 1, paths.size)
+                try {
+                    session.describe(path)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // a schema the router does not give is asked again when its window opens, and shows its error there
+                    if ((e as? DeviceException)?.category == ErrorCategory.ConnectionLost) return
+                }
+            }
+        } finally {
+            stage = null
+        }
+        storage.keep(warmed, device.version)
     }
 
     private suspend fun readMenu() {

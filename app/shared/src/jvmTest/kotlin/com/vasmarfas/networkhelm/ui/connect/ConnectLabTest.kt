@@ -88,7 +88,7 @@ class ConnectLabTest {
         Locale.setDefault(Locale.ENGLISH)
         val services = Services(
             MemoryStorage(), MemoryTrustStore(), neighbors = null,
-            connectTcp8291 = { address, port, user, pass, encoding, scope -> withContext(Dispatchers.Default) { connectNativeHost(address, port, user, pass, encoding, scope) } },
+            connectTcp8291 = { address, port, user, pass, encoding, radius, scope -> withContext(Dispatchers.Default) { connectNativeHost(address, port, user, pass, encoding, scope, radius) } },
         )
         var opened: DeviceSession? = null
         setContent {

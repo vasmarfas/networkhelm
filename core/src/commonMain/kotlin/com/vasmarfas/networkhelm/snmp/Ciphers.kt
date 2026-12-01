@@ -48,7 +48,7 @@ fun hmac(hash: (ByteArray) -> ByteArray, key: ByteArray, message: ByteArray): By
     return hash(ByteArray(64) { (block[it].toInt() xor 0x5C).toByte() } + inner)
 }
 
-internal class Des(key: ByteArray) {
+class Des(key: ByteArray) {
     private val keys = subkeys(bits(key, 0))
 
     fun encrypt(block: ByteArray) = crypt(block, keys)

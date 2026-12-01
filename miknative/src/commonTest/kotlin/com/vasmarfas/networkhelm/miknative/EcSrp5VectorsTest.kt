@@ -33,6 +33,30 @@ class EcSrp5VectorsTest {
     }
 
     @Test
+    fun theAnswersOfMsChapV2AreThoseOfRfc2759() {
+        val authenticator = hex("5b5d7c7d7b3f2f3e3c2c602132262628")
+        val peer = hex("21402324255e262a28295f2b3a337c7e")
+        val response = ntResponse(authenticator, peer, "User", "clientPass")
+        assertContentEquals(hex("82309ecd8d708b5ea08faa3981cd83544233114a3d85d6df"), response)
+        assertEquals("S=407A5589115FD0D6209F510FE9C04566932CDA56", authenticatorResponse(authenticator, peer, "User", "clientPass", response))
+    }
+
+    // the key of the router and the challenges it gave the RADIUS server come from a login of rd-radius to CHR 7.25,
+    // the answer, the S= response and the keys from the same login with another password
+    @Test
+    fun aLoginOfRadiusAnswersTheChallengesOfTheSharedKeyAndKeysTheChannelWithIt() {
+        val client = EcSrp5Client("rd-radius", "rd-test-radius", U256.fromBytes(hex("09d696e0b726df2dbf8d59cb9ab10eaf121d82036de2ac97c941b69553c9a1e2")), radius = true)
+        assertContentEquals("rd-radius".encodeToByteArray() + hex("00016a2c2293b1984d283e7e33fe8e28fa4193b1413e30c067e9ddb0f574dfba9701"), client.hello())
+        assertContentEquals(hex("6503ac9258cecb01d55af3324a803b0b7ea68e2023aa30d3"), client.confirm(hex("069c65e5c03b26e65886f892014932adb766b27cd22d860d241ba08e4cedae7000")))
+        assertTrue(client.verify(hex("00") + "S=DD53152F4B25ADB997E871543DC1574E1ED088FB".encodeToByteArray()))
+        assertKeys(
+            client.keys(),
+            send = "91c74801f0df9a6452bb4658761db025" to "fc70e3cca41e99dd3421430c6fd2838a88176fa2",
+            receive = "e361b5bc65e5dca45918664c97ce5025" to "8356e405e3fd8479830b7c3f365eaa209c9e7d88",
+        )
+    }
+
+    @Test
     fun aLoginGivesTheConfirmationsAndKeysOfTheVectors() {
         val keys = login(
             ephemeral = "5704de18fc6045e4d08c3a261162795689ba6a0383964109350f8fad3c4ad972",

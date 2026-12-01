@@ -30,7 +30,7 @@ fun androidServices(context: Context): Services {
         refreshNeighbors = ::requestMndpRefresh,
         connectOpenWrt = ::connectOpenWrtWithForms,
         connect = { login, trust, scope -> connectWithSsh(login, trust, scope, schemas, login.nativeSide(scope)) },
-        connectTcp8291 = { host, port, user, pass, encoding, scope -> connectNativeHost(host, port, user, pass, encoding, scope, schemas) },
+        connectTcp8291 = { host, port, user, pass, encoding, radius, scope -> connectNativeHost(host, port, user, pass, encoding, scope, radius, schemas) },
         releases = ::fetchReleases,
         changelog = ::fetchChangelog,
         localNetwork = { localNetworkAllowed(context) },

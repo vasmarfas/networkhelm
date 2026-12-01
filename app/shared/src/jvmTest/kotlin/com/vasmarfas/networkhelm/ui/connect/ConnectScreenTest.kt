@@ -79,6 +79,8 @@ import com.vasmarfas.networkhelm.routeros.api.ApiTrapException
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.Login
 import com.vasmarfas.networkhelm.session.SafeMode
+import com.vasmarfas.networkhelm.session.Stage
+import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.snmp.AuthProtocol
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.MemoryTrustStore
@@ -90,6 +92,7 @@ import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
 import com.vasmarfas.networkhelm.winbox.WinBoxSession
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -1283,8 +1286,8 @@ class ConnectScreenTest {
             MemoryStorage(),
             MemoryTrustStore(),
             null,
-            connectTcp8291 = { host, port, user, pass, _, _ ->
-                asked += listOf(host, "$port", user, pass)
+            connectTcp8291 = { host, port, user, pass, _, radius, _ ->
+                asked += listOf(host, "$port", user, pass, "$radius")
                 router
             },
         )
@@ -1298,7 +1301,64 @@ class ConnectScreenTest {
         onNodeWithTag("password").performTextInput("secret")
         onNodeWithText("Connect").performClick()
         waitUntil { opened }
-        assertEquals(listOf("192.0.2.45", "8291", "rd-test", "secret"), asked)
+        assertEquals(listOf("192.0.2.45", "8291", "rd-test", "secret", "false"), asked)
+    }
+
+    @Test
+    fun anAccountOfRadiusIsTickedForTheConnectionAndKeptWithTheRouter() = runDesktopComposeUiTest(1100, 760) {
+        Locale.setDefault(Locale.ENGLISH)
+        val asked = mutableListOf<Boolean>()
+        val services = Services(
+            MemoryStorage(),
+            MemoryTrustStore(),
+            null,
+            connectTcp8291 = { _, _, _, _, _, radius, _ ->
+                asked += radius
+                router
+            },
+        )
+        val saved = SavedRouters(services.storage)
+        var opened = false
+        setContent { NetworkHelmTheme(dark = true) { ConnectScreen(services, saved, rememberCoroutineScope(), TableLayouts(services.storage)) { _, _, _ -> opened = true } } }
+        onNodeWithTag("protocol").performClick()
+        onAllNodes(hasText("TCP 8291 (WinBox port)")).onLast().performClick()
+        onNodeWithTag("address").performTextInput("192.0.2.46")
+        onNodeWithTag("password").performTextInput("secret")
+        onNodeWithText("RADIUS account").performClick()
+        onNodeWithText("Connect").performClick()
+        waitUntil { opened }
+        assertEquals(listOf(true), asked)
+        onNodeWithText("Save").performClick()
+        waitUntil(timeoutMillis = 5_000) { saved.routers.value.isNotEmpty() }
+        assertTrue(saved.routers.value.single().radius)
+    }
+
+    @Test
+    fun theStatusListsTheStagesDoneWithTheirTimesAndTheOneGoingOn() = runDesktopComposeUiTest(1100, 760) {
+        Locale.setDefault(Locale.ENGLISH)
+        val release = CompletableDeferred<Unit>()
+        val services = Services(
+            MemoryStorage(),
+            MemoryTrustStore(),
+            null,
+            connectTcp8291 = { _, _, _, _, _, _, _ ->
+                stage(Stage.LoggingIn)
+                stage(Stage.Console)
+                stage(Stage.Device)
+                release.await()
+                router
+            },
+        )
+        setContent { NetworkHelmTheme(dark = true) { ConnectScreen(services, SavedRouters(services.storage), rememberCoroutineScope(), TableLayouts(services.storage)) { _, _, _ -> } } }
+        onNodeWithTag("protocol").performClick()
+        onAllNodes(hasText("TCP 8291 (WinBox port)")).onLast().performClick()
+        onNodeWithTag("address").performTextInput("192.0.2.47")
+        onNodeWithText("Connect").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("reading the device...", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        for (done in listOf("opening the connection ", " ms, logging in ", " ms, opening the console ", " ms, reading the device...")) {
+            assertTrue(onAllNodes(hasText(done, substring = true)).fetchSemanticsNodes().isNotEmpty(), done)
+        }
+        release.complete(Unit)
     }
 
     @Test
@@ -1310,7 +1370,7 @@ class ConnectScreenTest {
             MemoryStorage(),
             MemoryTrustStore(),
             null,
-            connectTcp8291 = { host, port, _, _, _, _ ->
+            connectTcp8291 = { host, port, _, _, _, _, _ ->
                 asked += "$host:$port"
                 router
             },
@@ -1337,7 +1397,7 @@ class ConnectScreenTest {
                 given += encoding
                 router
             },
-            connectTcp8291 = { _, _, _, _, encoding, _ ->
+            connectTcp8291 = { _, _, _, _, encoding, _, _ ->
                 given += encoding
                 router
             },

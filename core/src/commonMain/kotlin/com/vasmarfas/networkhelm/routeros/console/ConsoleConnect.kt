@@ -34,11 +34,12 @@ suspend fun connectRouterOsConsole(
     encoding: ApiEncoding = ApiEncoding.Utf8,
     web: WebAccess? = null,
     native: NativeSide? = null,
+    consoles: Int = CONSOLES,
 ): RouterOsSession? {
     stage(Stage.Console)
     val open: suspend () -> ShellChannel = { ssh.shell("xterm-256color", CONSOLE_COLUMNS, CONSOLE_ROWS) }
     for (dialect in dialects) {
-        val client = ConsoleClient(dialect = dialect, encoding = encoding, alive = { ssh.connected }, open = open)
+        val client = ConsoleClient(size = consoles, dialect = dialect, encoding = encoding, alive = { ssh.connected }, open = open)
         val session = try {
             if (understood(client, dialect)) {
                 stage(Stage.Device)

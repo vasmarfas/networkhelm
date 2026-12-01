@@ -31,6 +31,9 @@ interface DeviceSession {
     // whether the native channel serves the window of a query under a console path; a router that refused the query has given the window back to the console
     fun nativeStands(path: MenuPath): Boolean = true
 
+    // the schemas of its menus stay in a cache of the version, so asking them right after the login makes the windows open at once
+    val warmable: Boolean get() = false
+
     suspend fun forgetStructure() {}
 
     // what the device offers changed, as packages put on a Linux host: the menu is read again

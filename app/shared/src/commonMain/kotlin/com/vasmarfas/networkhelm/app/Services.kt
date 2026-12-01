@@ -59,7 +59,7 @@ class Services(
     val connectMacTelnet: (suspend (mac: String, user: String, pass: String, link: String?, encoding: ApiEncoding, scope: CoroutineScope) -> DeviceSession)? = null,
     // iOS does not tell apps the MAC of the device, and the router sends its answers of MAC-Telnet to the MAC the client names
     val typedMac: Boolean = false,
-    val connectTcp8291: (suspend (host: String, port: Int, user: String, pass: String, encoding: ApiEncoding, scope: CoroutineScope) -> DeviceSession)? = null,
+    val connectTcp8291: (suspend (host: String, port: Int, user: String, pass: String, encoding: ApiEncoding, radius: Boolean, scope: CoroutineScope) -> DeviceSession)? = null,
     val readWinBoxBook: (ByteArray) -> List<WinBoxSession>? = WinBoxAddressBook::read,
     val releases: (suspend () -> String?)? = null,
     val changelog: (suspend (version: String) -> String?)? = null,

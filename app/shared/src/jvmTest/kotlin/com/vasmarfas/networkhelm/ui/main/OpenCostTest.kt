@@ -1,5 +1,8 @@
 package com.vasmarfas.networkhelm.ui.main
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -16,12 +19,15 @@ import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.packs.MenuEntry
 import com.vasmarfas.networkhelm.packs.bundledPacks
 import com.vasmarfas.networkhelm.session.DeviceSession
+import com.vasmarfas.networkhelm.session.Stage
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
 import com.vasmarfas.networkhelm.ui.workspace.WindowState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
 import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -145,5 +151,59 @@ class OpenCostTest {
         assertFalse(settings.shown, "the form of DNS showed before its values")
         after(100)
         assertTrue(settings.shown, "the form of DNS did not show after a while")
+    }
+
+    @Test
+    fun theWindowsOfTheMenuAreAskedRightAfterTheLoginOnceForAVersion() = runDesktopComposeUiTest(1280, 800) {
+        Locale.setDefault(Locale.ENGLISH)
+        val router = FakeRouter(mapOf("interface" to interfaces))
+        val asked = mutableListOf<String>()
+        val session = object : DeviceSession by router {
+            override val warmable = true
+
+            override fun nativeStands(path: MenuPath) = false
+
+            override suspend fun outline(path: MenuPath): MenuSchema = when (path.toString()) {
+                "" -> MenuSchema(path, NodeKind.Directory, listOf("interface", "ip"), emptyList(), emptyList())
+                "ip" -> MenuSchema(path, NodeKind.Directory, listOf("address"), emptyList(), emptyList())
+                else -> router.describe(path)
+            }
+
+            override suspend fun describe(path: MenuPath): MenuSchema = router.describe(path).also { asked += path.toString() }
+        }
+        val storage = MemoryStorage()
+        var tab by mutableStateOf(RouterTab(session, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage)))
+        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}) } }
+        waitUntil(timeoutMillis = 10_000) { runBlocking { storage.read("warmed-7.26_x86_64_routeros.txt") } != null }
+        assertTrue("interface" in asked && "ip/address" in asked, asked.toString())
+        assertEquals(asked.size, asked.toSet().size, "a window was asked twice")
+        asked.clear()
+        tab = RouterTab(session, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        waitUntil(timeoutMillis = 10_000) { tab.menu != null && tab.stage == null }
+        assertTrue(asked.isEmpty(), "a version warmed before was asked again: $asked")
+    }
+
+    @Test
+    fun theMenuCountsTheSectionsItChecksUnderItself() = runDesktopComposeUiTest(1280, 800) {
+        Locale.setDefault(Locale.ENGLISH)
+        val router = FakeRouter(mapOf("interface" to interfaces))
+        val gate = CompletableDeferred<Unit>()
+        val session = object : DeviceSession by router {
+            override suspend fun outline(path: MenuPath): MenuSchema {
+                if (path.toString() == "ip") gate.await()
+                return when (path.toString()) {
+                    "" -> MenuSchema(path, NodeKind.Directory, listOf("interface", "ip"), emptyList(), emptyList())
+                    "ip" -> MenuSchema(path, NodeKind.Directory, listOf("address"), emptyList(), emptyList())
+                    else -> router.describe(path)
+                }
+            }
+        }
+        val storage = MemoryStorage()
+        val tab = RouterTab(session, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}) } }
+        waitUntil(timeoutMillis = 10_000) { (tab.stage as? Stage.Checking)?.let { it.done == it.total - 1 } == true }
+        assertTrue(onAllNodes(hasText("Menu sections", substring = true)).fetchSemanticsNodes().isNotEmpty())
+        gate.complete(Unit)
+        waitUntil(timeoutMillis = 10_000) { tab.menu != null && tab.stage == null }
     }
 }

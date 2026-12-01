@@ -307,6 +307,20 @@ class RouterOsSessionTest {
     }
 
     @Test
+    fun anAccountOfRadiusTakesThePoliciesOfTheGroupItIsActiveWith() = runTest {
+        val link = object : RouterOsClient by Link() {
+            override suspend fun call(words: List<String>): ApiResult = when (words.first()) {
+                "/system/resource/print" -> ApiResult(listOf(mapOf("version" to "7.25", "architecture-name" to "x86_64", "board-name" to "CHR")), emptyMap())
+                "/system/identity/print" -> ApiResult(listOf(mapOf("name" to "rd-test")), emptyMap())
+                "/user/active/print" -> ApiResult(listOf(mapOf("group" to "full")), emptyMap())
+                "/user/group/print" -> ApiResult(listOf(mapOf("policy" to "read,write,!sniff")), emptyMap())
+                else -> ApiResult(emptyList(), emptyMap())
+            }
+        }
+        assertEquals(setOf("read", "write"), readDevice(link, "rd-radius").policies)
+    }
+
+    @Test
     fun manyRowsAreRemovedInLinesThatFitTheConsole() = runTest {
         val link = Link()
         RouterOsSession(link, device, capabilities).remove(MenuPath.parse("ip/firewall/address-list"), (1..450).map { "*$it" })

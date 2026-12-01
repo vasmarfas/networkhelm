@@ -13,11 +13,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class SavedRouter(
     val address: String,
@@ -32,6 +35,9 @@ data class SavedRouter(
     val snmpPriv: PrivProtocol = PrivProtocol.Aes,
     // the address and port of SSH of a Keenetic, for its command line
     val ssh: String = "",
+    // an account of RADIUS logs in over 8291 with MS-CHAPv2, which the login gives only where it is asked to. Left out while off:
+    // the records and the file of a router stay as versions up to 1.4 read them
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val radius: Boolean = false,
 )
 
 class SavedRouters(private val storage: Storage, clock: HlcClock = HlcClock()) {

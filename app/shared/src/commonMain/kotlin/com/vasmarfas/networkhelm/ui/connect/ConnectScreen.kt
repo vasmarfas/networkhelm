@@ -187,6 +187,7 @@ import networkhelm.app.shared.generated.resources.connect_plain_community
 import networkhelm.app.shared.generated.resources.connect_plain_warning
 import networkhelm.app.shared.generated.resources.connect_probe_shut
 import networkhelm.app.shared.generated.resources.connect_protocol
+import networkhelm.app.shared.generated.resources.connect_radius
 import networkhelm.app.shared.generated.resources.connect_remember
 import networkhelm.app.shared.generated.resources.connect_remember_community
 import networkhelm.app.shared.generated.resources.connect_remove
@@ -561,6 +562,12 @@ private fun Form(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Checkbox(state.remember, { state.remember = it })
                 Text(stringResource(if (community) Res.string.connect_remember_community else Res.string.connect_remember), Modifier.clickable { state.remember = !state.remember }.hand(), color = palette.muted)
+            }
+        }
+        if (state.protocol == Access.Tcp8291) Labeled("") {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Checkbox(state.radius, { state.radius = it }, Modifier.testTag("radius"))
+                Text(stringResource(Res.string.connect_radius), Modifier.clickable { state.radius = !state.radius }.hand(), color = palette.muted)
             }
         }
         val ownSsh = state.protocol != Access.Tcp8291 && state.protocol != Access.MacTelnet

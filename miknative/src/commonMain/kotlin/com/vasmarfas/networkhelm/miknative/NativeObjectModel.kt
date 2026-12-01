@@ -866,4 +866,11 @@ private fun scaled(number: Long, scale: Int?): String {
 suspend fun openNativeObjects(host: String, port: Int, user: String, password: String, scope: CoroutineScope): NativeObjects =
     NativeObjectModel(NativeConnection.open(host, user, password, scope, port))
 
-fun RouterOsLogin.nativeSide(scope: CoroutineScope) = NativeSide { port -> openNativeObjects(host, nativePort ?: port, user, password, scope) }
+// an account of RADIUS logs in over this port only with the box of TCP 8291, so the windows of another login read through it
+fun RouterOsLogin.nativeSide(scope: CoroutineScope) = NativeSide { port ->
+    try {
+        openNativeObjects(host, nativePort ?: port, user, password, scope)
+    } catch (e: NoLocalUserException) {
+        throw DeviceException(ErrorCategory.Unsupported, "this connection has no native channel", e)
+    }
+}

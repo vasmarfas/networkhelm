@@ -124,8 +124,10 @@ internal suspend fun readDevice(client: RouterOsClient, user: String): DeviceInf
     )
 }
 
+// an account of RADIUS has no local user: the group the RADIUS server gave it stands in the list of active users
 private suspend fun policies(client: RouterOsClient, user: String): Set<String> {
     val group = optional { client.call("/user/print", "=.proplist=group", "?name=$user").rows.firstOrNull()?.get("group") }
+        ?: optional { client.call("/user/active/print", "=.proplist=group", "?name=$user").rows.firstOrNull()?.get("group") }
         ?: return emptySet()
     val policy = optional { client.call("/user/group/print", "=.proplist=policy", "?name=$group").rows.firstOrNull()?.get("policy") }
         ?: return emptySet()

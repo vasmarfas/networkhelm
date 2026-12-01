@@ -35,7 +35,7 @@ fun iosServices(): Services {
         typedMac = broadcasts,
         syncFolder = ::bookmarkedFolder,
         connect = { login, trust, scope -> connectWithSsh(login, trust, scope, native = login.nativeSide(scope)) },
-        connectTcp8291 = ::connectNativeHost,
+        connectTcp8291 = { host, port, user, pass, encoding, radius, scope -> connectNativeHost(host, port, user, pass, encoding, scope, radius) },
     )
 }
 

@@ -245,6 +245,21 @@ class NativeSessionTest {
     }
 
     @Test
+    fun aConsoleRefusedToAnAccountOfRadiusSaysWhyAndKeepsTheWordsOfTheRouter() = session({ message ->
+        when (message.numbers(M2Key.To)) {
+            listOf(76L) -> reply(message, M2Key.ErrorCode to M2Value.U32(0xFE0009), M2Key.Error to M2Value.Text("simultaneous user session limit reached"))
+            else -> reply(message, 5 to M2Value.Text("info"))
+        }
+    }) { connection, _ ->
+        val radius = NativeSsh.open({ connection }, "secret", radius = true)
+        val error = assertFailsWith<DeviceException> { radius.shell("xterm", 80, 24) }
+        assertEquals(ErrorCategory.General, error.category, "a refusal in words is retried as before")
+        assertTrue(error.message.orEmpty().startsWith("the console did not open: simultaneous user session limit reached. Over TCP 8291"), error.message)
+        val local = NativeSsh.open({ connection }, "secret")
+        assertEquals("simultaneous user session limit reached", assertFailsWith<DeviceException> { local.shell("xterm", 80, 24) }.message)
+    }
+
+    @Test
     fun theSshAdapterGivesTheConsoleAndTheFilesAndRefusesTheRest() = session(consoleRouter()) { connection, _ ->
         val ssh = NativeSsh.open({ connection }, "secret")
         assertEquals(ErrorCategory.Unsupported, assertFailsWith<DeviceException> { ssh.exec("ls") }.category)

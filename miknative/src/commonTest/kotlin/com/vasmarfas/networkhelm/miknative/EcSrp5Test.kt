@@ -97,12 +97,18 @@ class EcSrp5Test {
     }
 
     @Test
-    fun aKeyWithoutASaltIsTheAnswerToANameTheRouterDoesNotKnowAndGetsNoProof() {
-        val client = EcSrp5Client("admin", "secret")
-        val key = EcSrp5Server("admin", "secret", salt).challenge(client.hello()).copyOf(33)
-        val refusal = assertFailsWith<DeviceException> { client.confirm(key) }
-        assertEquals(ErrorCategory.PermissionDenied to "wrong user name or password", refusal.category to refusal.message)
+    fun aKeyWithoutASaltGetsAnAnswerOfMsChapOnlyWhereTheLoginIsOfRadius() {
+        val client = EcSrp5Client("admin+ct", "secret")
+        val key = EcSrp5Server("admin+ct", "secret", salt).challenge(client.hello()).copyOf(33)
+        // the windows of a login over the API take this refusal for a router with no native channel
+        val refusal = assertFailsWith<NoLocalUserException> { client.confirm(key) }
+        assertEquals(ErrorCategory.PermissionDenied, refusal.category)
+        assertEquals("the router has no local user admin. If it is a RADIUS account, tick RADIUS account for the connection", refusal.message)
         assertEquals(ErrorCategory.Unsupported, assertFailsWith<DeviceException> { client.confirm(key.copyOf(40)) }.category)
+        val radius = EcSrp5Client("admin+ct", "secret", radius = true)
+        val answer = radius.confirm(EcSrp5Server("admin+ct", "secret", salt).challenge(radius.hello()).copyOf(33))
+        assertEquals(24, answer.size)
+        assertFalse(radius.verify("invalid user name or password (6)".encodeToByteArray()))
     }
 
     @Test

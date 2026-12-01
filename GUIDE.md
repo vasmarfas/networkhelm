@@ -80,6 +80,8 @@ A new MikroTik usually has the login `admin`, with an empty password or one prin
 
 When the password of the user has expired (RouterOS asks for a new one after `/user/expire-password`), the program offers to set it right after the login. "Skip" goes on with the old one, and the router asks again at the next login. The question comes through the console of the router, so it is seen over TCP 8291, SSH and MAC-Telnet, not over the API.
 
+An account of RADIUS, a user the router checks with a RADIUS server (`/user aaa use-radius=yes`), logs in over TCP 8291 when "RADIUS account" is ticked in the connection window. The router then asks the RADIUS server with MS-CHAPv2, so the server has to take it. The box is off by default: without it the program never answers with MS-CHAPv2, against which anyone in the middle of the connection could try passwords. The console of the router logs in once more over the same connection, so the RADIUS server has to allow the account two sessions at a time (shared-users in User Manager), and one more for each open terminal. Over the API, REST and SSH such an account logs in without the box.
+
 To move to encryption, first connect another way. If the first attempt gives an error about TLS (API-SSL is on and has no certificate), pick "API (8728)" in the "Protocol" list. When the connection opens, click the "Not encrypted" mark in the main window: the "Prepare router" window opens. It has four steps, each of which you can tick or untick, and the commands run when you press Apply:
 
 - issue a self-signed certificate and turn on API-SSL (8729);

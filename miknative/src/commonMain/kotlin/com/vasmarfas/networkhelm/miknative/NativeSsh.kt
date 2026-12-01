@@ -24,6 +24,7 @@ class NativeSsh private constructor(
     private val password: String,
     private val open: suspend () -> NativeConnection,
     private val backoff: Backoff,
+    private val radius: Boolean,
 ) : SshSession {
     private val lock = Mutex()
 
@@ -34,8 +35,18 @@ class NativeSsh private constructor(
 
     override suspend fun process(command: String): ByteStream = throw unsupported("processes")
 
-    override suspend fun shell(term: String, columns: Int, rows: Int): ShellChannel =
-        NativeTerminal.open(live(), password, term, columns, rows)
+    override suspend fun shell(term: String, columns: Int, rows: Int): ShellChannel {
+        val link = live()
+        return try {
+            NativeTerminal.open(link, password, term, columns, rows)
+        } catch (e: DeviceException) {
+            // the console logs in once more, and a RADIUS server that allows the account one session refuses that login.
+            // A refusal without words is the router giving no console, a refusal in words is the text of the router; the category stays
+            if (!radius || e.category != ErrorCategory.PermissionDenied && e.category != ErrorCategory.General) throw e
+            val words = if (e.category == ErrorCategory.PermissionDenied) "" else ": ${e.message}"
+            throw DeviceException(e.category, "the console did not open$words. Over TCP 8291 the console logs in once more, and a RADIUS server that allows the account one session refuses that login. Allow the account two sessions or connect over the API or SSH", e)
+        }
+    }
 
     override suspend fun sftp(): SftpClient = NativeFiles(live())
 
@@ -83,11 +94,11 @@ class NativeSsh private constructor(
     private fun unsupported(what: String) = DeviceException(ErrorCategory.Unsupported, "the native channel has no $what")
 
     companion object {
-        suspend fun open(open: suspend () -> NativeConnection, password: String, time: TimeSource = TimeSource.Monotonic): NativeSsh {
+        suspend fun open(open: suspend () -> NativeConnection, password: String, time: TimeSource = TimeSource.Monotonic, radius: Boolean = false): NativeSsh {
             // the console is the session itself, so after a reboot of the router it has to be back within half a minute;
             // only an open that got as far as the login costs the router anything
             val backoff = Backoff(time, 30.seconds) { it is DeviceException }
-            return NativeSsh(backoff.opening(open), password, open, backoff)
+            return NativeSsh(backoff.opening(open), password, open, backoff, radius)
         }
     }
 }
@@ -99,9 +110,10 @@ suspend fun connectNative(
     scope: CoroutineScope,
     port: Int = DEFAULT_PORT,
     via: RomonTarget? = null,
+    radius: Boolean = false,
 ): NativeSsh = NativeSsh.open(
     {
-        val connection = NativeConnection.open(host, user, password, scope, port)
+        val connection = NativeConnection.open(host, user, password, scope, port, radius)
         try {
             via?.let { connection.relay(it) }
         } catch (e: Exception) {
@@ -111,4 +123,5 @@ suspend fun connectNative(
         connection
     },
     via?.password ?: password,
+    radius = radius,
 )

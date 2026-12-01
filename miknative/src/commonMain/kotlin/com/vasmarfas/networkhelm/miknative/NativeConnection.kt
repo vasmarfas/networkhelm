@@ -178,13 +178,13 @@ class NativeConnection private constructor(
     companion object {
         // a router with too many logins at once says so or closes the connection, and such a login is tried again;
         // a refusal of the name or the password is believed at once: a wrong password is tried once
-        suspend fun open(host: String, user: String, password: String, scope: CoroutineScope, port: Int = DEFAULT_PORT): NativeConnection {
+        suspend fun open(host: String, user: String, password: String, scope: CoroutineScope, port: Int = DEFAULT_PORT, radius: Boolean = false): NativeConnection {
             var dropped: LoginDropped? = null
             repeat(LOGIN_ATTEMPTS) { attempt ->
                 if (attempt > 0) delay(100L shl attempt)
                 val stream = openTcp(host, port)
                 try {
-                    return open(stream, user, password, scope)
+                    return open(stream, user, password, scope, radius = radius)
                 } catch (e: LoginDropped) {
                     stream.close()
                     dropped = e
@@ -202,10 +202,11 @@ class NativeConnection private constructor(
             password: String,
             scope: CoroutineScope,
             loginTimeoutMillis: Long = LOGIN_TIMEOUT_MILLIS,
+            radius: Boolean = false,
         ): NativeConnection {
             val frames = FrameReader(stream)
             val keys = try {
-                stream.within(loginTimeoutMillis) { login(stream, frames, user, password) }
+                stream.within(loginTimeoutMillis) { login(stream, frames, user, password, radius) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: DeviceException) {
@@ -253,8 +254,8 @@ class NativeConnection private constructor(
             }
         }
 
-        private suspend fun login(stream: ByteStream, frames: FrameReader, user: String, password: String): StreamKeys {
-            val srp = EcSrp5Client(user, password)
+        private suspend fun login(stream: ByteStream, frames: FrameReader, user: String, password: String, radius: Boolean): StreamKeys {
+            val srp = EcSrp5Client(user, password, radius = radius)
             stream.write(encodeFrame(TAG_ENCRYPTED, srp.hello()))
             val challenge = frames.nextOrRefuse()
             if (challenge.tag != TAG_ENCRYPTED) throw DeviceException(ErrorCategory.Unsupported, "the router does not speak EC-SRP5")
