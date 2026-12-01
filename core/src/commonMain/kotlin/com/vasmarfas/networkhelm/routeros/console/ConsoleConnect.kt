@@ -16,7 +16,6 @@ import com.vasmarfas.networkhelm.routeros.schema.SchemaCache
 import com.vasmarfas.networkhelm.session.NativeSide
 import com.vasmarfas.networkhelm.session.Stage
 import com.vasmarfas.networkhelm.session.stage
-import com.vasmarfas.networkhelm.ssh.ShellChannel
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.uidefs.WebAccess
 import kotlinx.coroutines.CoroutineScope
@@ -43,9 +42,8 @@ suspend fun connectRouterOsConsole(
     consoles: Int = CONSOLES,
 ): RouterOsSession? {
     stage(Stage.Console)
-    val open: suspend () -> ShellChannel = { ssh.shell("xterm-256color", CONSOLE_COLUMNS, CONSOLE_ROWS) }
     for (dialect in dialects) {
-        val client = ConsoleClient(size = consoles, dialect = dialect, encoding = encoding, alive = { ssh.connected }, open = open)
+        val client = ConsoleClient(size = consoles, dialect = dialect, encoding = encoding, alive = { ssh.connected }, open = { ssh.shell("xterm-256color", CONSOLE_COLUMNS, CONSOLE_ROWS) })
         val session = try {
             if (understood(client, dialect)) {
                 stage(Stage.Device)
@@ -63,6 +61,22 @@ suspend fun connectRouterOsConsole(
         client.close()
     }
     return null
+}
+
+// a router whose build was seen over its console gives the device it gave then, and the console opens at the first line asked of it
+internal fun knownRouterOs(
+    ssh: SshSession,
+    device: DeviceInfo,
+    dialect: Dialect,
+    scope: CoroutineScope,
+    schemaCache: SchemaCache = MemorySchemaCache(),
+    encoding: ApiEncoding = ApiEncoding.Utf8,
+    web: WebAccess? = null,
+    native: NativeSide? = null,
+    consoles: Int = CONSOLES,
+): RouterOsSession {
+    val client = ConsoleClient(size = consoles, dialect = dialect, encoding = encoding, alive = { ssh.connected }, open = { ssh.shell("xterm-256color", CONSOLE_COLUMNS, CONSOLE_ROWS) })
+    return RouterOsSession(client, device, capabilities(device, dialect), ConsoleFilesSsh(ssh, ConsoleFiles(client, dialect, encoding)), schemaCache, scope = scope, web = web, native = native)
 }
 
 internal suspend fun understood(client: ConsoleClient, dialect: Dialect): Boolean = when (dialect) {

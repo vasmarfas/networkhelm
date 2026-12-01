@@ -6,6 +6,8 @@ import kotlin.concurrent.Volatile
 enum class FakeMacAuthMode {
     MTWEI,
     MD5,
+    // a user the router checks with a RADIUS server: the key comes without a salt, and the answer is the NT response of MS-CHAPv2
+    RADIUS,
 }
 
 class FakeMacServer(
@@ -90,13 +92,15 @@ class FakeMacServer(
     private fun handleControlBlock(block: ParsedControlBlock) {
         when (block.type) {
             MacTelnetControlType.BEGIN_AUTH -> {
-                if (authMode == FakeMacAuthMode.MTWEI) {
+                if (authMode != FakeMacAuthMode.MD5) {
                     srpServer = EcSrp5Server(expectedUser, expectedPassword, ByteArray(16) { (it + 1).toByte() })
                 }
             }
             MacTelnetControlType.PASSWORD_SALT -> {
                 val srp = srpServer
-                if (authMode == FakeMacAuthMode.MTWEI && srp != null) {
+                if (authMode == FakeMacAuthMode.RADIUS && srp != null) {
+                    sendServerData(encodeControlBlock(MacTelnetControlType.PASSWORD_SALT, srp.challenge(block.value).copyOf(33)))
+                } else if (authMode == FakeMacAuthMode.MTWEI && srp != null) {
                     val challenge = srp.challenge(block.value)
                     sendServerData(encodeControlBlock(MacTelnetControlType.PASSWORD_SALT, challenge))
                 } else if (authMode == FakeMacAuthMode.MD5) {
@@ -106,7 +110,9 @@ class FakeMacServer(
             MacTelnetControlType.PASSWORD -> {
                 var authOk = false
                 val srp = srpServer
-                if (authMode == FakeMacAuthMode.MTWEI && srp != null) {
+                if (authMode == FakeMacAuthMode.RADIUS) {
+                    authOk = block.value.size == 24
+                } else if (authMode == FakeMacAuthMode.MTWEI && srp != null) {
                     val clientProof = block.value
                     authOk = srp.confirm(clientProof) != null
                 } else if (authMode == FakeMacAuthMode.MD5) {

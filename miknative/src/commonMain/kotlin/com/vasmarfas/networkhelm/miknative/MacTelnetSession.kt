@@ -50,6 +50,7 @@ class MacTelnetSession internal constructor(
     private val destinationAddress: String = BROADCAST,
     private val keepAliveMillis: Long = KEEPALIVE_MS,
     private val scope: CoroutineScope,
+    private val radius: Boolean = false,
 ) : ShellChannel {
 
     private enum class State {
@@ -196,7 +197,7 @@ class MacTelnetSession internal constructor(
         state = State.AUTH_BEGIN_SENT
         var blocks = encodeControlBlock(MacTelnetControlType.BEGIN_AUTH)
         if (offerMtwei) {
-            val client = EcSrp5Client(identityUser(), password)
+            val client = EcSrp5Client(identityUser(), password, radius = radius)
             srpClient = client
             blocks += encodeControlBlock(MacTelnetControlType.PASSWORD_SALT, client.hello())
         }
@@ -252,7 +253,8 @@ class MacTelnetSession internal constructor(
 
         val passwordValue = when {
             salt.size == 16 -> macTelnetMd5(password, salt)
-            salt.size == 49 -> {
+            // 33 bytes are a key without a salt, the answer of a router whose user is checked by RADIUS
+            salt.size == 49 || salt.size == 33 -> {
                 val client = srpClient ?: run {
                     fail(DeviceException(ErrorCategory.Unsupported, "router requested EC-SRP5 but MTWEI was not initialized"))
                     return
@@ -498,6 +500,7 @@ suspend fun connectMacTelnet(
     transports: () -> MacTelnetTransport = ::macTelnetTransport,
     terminalType: String = "vt102",
     keepAliveMillis: Long = KEEPALIVE_MS,
+    radius: Boolean = false,
 ): MacTelnetSsh {
     suspend fun login(sink: MacTelnetTransport, term: String, columns: Int, rows: Int, key: Int): MacTelnetSession {
         val session = MacTelnetSession(
@@ -513,6 +516,7 @@ suspend fun connectMacTelnet(
             destinationAddress = destinationAddress,
             keepAliveMillis = keepAliveMillis,
             scope = scope,
+            radius = radius,
         )
         sink.onMessage { bytes, _, _ ->
             session.handlePacket(bytes)
@@ -546,6 +550,7 @@ suspend fun connectMacNative(
     transport: MacTelnetTransport = macTelnetTransport(),
     destinationAddress: String = BROADCAST,
     timeoutMillis: Long = NATIVE_START_MS,
+    radius: Boolean = false,
 ): NativeConnection {
     val session = MacTelnetSession(
         sink = transport,
@@ -561,7 +566,7 @@ suspend fun connectMacNative(
     try {
         session.start()
         withTimeout(timeoutMillis) { session.readyDeferred.await() }
-        return NativeConnection.open(session, user, password, scope)
+        return NativeConnection.open(session, user, password, scope, radius = radius)
     } catch (e: TimeoutCancellationException) {
         session.close()
         throw DeviceException(ErrorCategory.ConnectionLost, "MAC-Telnet connection to $destinationMac timed out", e)

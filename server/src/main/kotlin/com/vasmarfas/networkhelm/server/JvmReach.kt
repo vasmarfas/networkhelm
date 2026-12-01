@@ -11,7 +11,7 @@ import com.vasmarfas.networkhelm.routeros.schema.SchemaCache
 
 fun jvmReach(schemas: SchemaCache) = Reach(
     connectNative = { login, scope -> connectNativeHost(login.host, login.port, login.user, login.password, login.encoding, scope, login.radius, schemas) },
-    connectMacTelnet = { login, scope -> connectMacTelnetOnInterface(login.mac, login.user, login.password, login.interfaceName, login.encoding, scope, schemas) },
+    connectMacTelnet = { login, scope -> connectMacTelnetOnInterface(login.mac, login.user, login.password, login.interfaceName, login.encoding, scope, schemas, login.radius) },
     interfaces = ::macTelnetInterfaces,
     neighbors = { mndpSightings() },
     refreshNeighbors = ::requestMndpRefresh,

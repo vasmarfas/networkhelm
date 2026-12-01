@@ -38,6 +38,8 @@ data class SavedRouter(
     // an account of RADIUS logs in over 8291 with MS-CHAPv2, which the login gives only where it is asked to. Left out while off:
     // the records and the file of a router stay as versions up to 1.4 read them
     @EncodeDefault(EncodeDefault.Mode.NEVER) val radius: Boolean = false,
+    // the console of RouterOS opens at every login over 8291, as up to 1.4
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val console: Boolean = false,
 )
 
 class SavedRouters(private val storage: Storage, clock: HlcClock = HlcClock()) {

@@ -7,6 +7,7 @@ import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
 import com.vasmarfas.networkhelm.routeros.schema.MemorySchemaCache
 import com.vasmarfas.networkhelm.routeros.schema.SchemaCache
 import com.vasmarfas.networkhelm.session.DeviceSession
+import com.vasmarfas.networkhelm.session.TextStore
 import com.vasmarfas.networkhelm.transport.DatagramSocket
 import com.vasmarfas.networkhelm.transport.ipv4Interfaces
 import kotlinx.coroutines.CancellationException
@@ -65,9 +66,20 @@ internal actual fun macTelnetTransport(): MacTelnetTransport = UdpMacTelnetTrans
 
 // iOS tells apps neither the MAC of the device nor lets them pick the interface of a broadcast, so the network of the
 // Wi-Fi or of a wired adapter carries it, and the MAC is the one the user typed: the router sends its answers to it
-suspend fun connectMacTelnetFrom(macStr: String, ownMac: String, user: String, pass: String, encoding: ApiEncoding, scope: CoroutineScope, schemaCache: SchemaCache = MemorySchemaCache()): DeviceSession {
+suspend fun connectMacTelnetFrom(
+    macStr: String,
+    ownMac: String,
+    user: String,
+    pass: String,
+    encoding: ApiEncoding,
+    scope: CoroutineScope,
+    schemaCache: SchemaCache = MemorySchemaCache(),
+    radius: Boolean = false,
+    known: TextStore? = null,
+    console: Boolean = false,
+): DeviceSession {
     val link = ipv4Interfaces().firstNotNullOfOrNull { network ->
         network.broadcast?.takeUnless { cellular(network.name) }?.let { MacBroadcastInterface(network.name, network.name, network.address, it, MacAddress.parse(ownMac)) }
     } ?: throw DeviceException(ErrorCategory.ConnectionLost, "No broadcast network interface available")
-    return connectMacTelnetHost(MacAddress.parse(macStr), user, pass, link, encoding, scope, schemaCache)
+    return connectMacTelnetHost(MacAddress.parse(macStr), user, pass, link, encoding, scope, schemaCache, radius, known, console)
 }

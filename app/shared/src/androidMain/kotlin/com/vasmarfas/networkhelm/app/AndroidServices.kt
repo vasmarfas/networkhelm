@@ -22,15 +22,17 @@ import java.io.File
 
 fun androidServices(context: Context): Services {
     val schemas = FileSchemaCache(File(context.filesDir, "schema"))
+    val storage = FileStorage(context.filesDir)
     return Services(
-        FileStorage(context.filesDir),
+        storage,
         FileTrustStore(File(context.filesDir, "known-routers")),
         mndpSightings().multicastLocked(context),
         KSafeSecrets(KSafe(context, fileName = "routers")),
         refreshNeighbors = ::requestMndpRefresh,
         connectOpenWrt = ::connectOpenWrtWithForms,
         connect = { login, trust, scope -> connectWithSsh(login, trust, scope, schemas, login.nativeSide(scope)) },
-        connectTcp8291 = { host, port, user, pass, encoding, radius, scope -> connectNativeHost(host, port, user, pass, encoding, scope, radius, schemas) },
+        connectTcp8291 = { host, port, user, pass, encoding, radius, console, scope -> connectNativeHost(host, port, user, pass, encoding, scope, radius, schemas, storage, console) },
+        knownLogins = true,
         releases = ::fetchReleases,
         changelog = ::fetchChangelog,
         localNetwork = { localNetworkAllowed(context) },

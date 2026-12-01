@@ -311,4 +311,4 @@ class Offers(
 class NativeLogin(val host: String, val port: Int, val user: String, val password: String, val encoding: ApiEncoding = ApiEncoding.Utf8, val radius: Boolean = false)
 
 @Serializable
-class MacTelnetLogin(val mac: String, val user: String, val password: String, val interfaceName: String?, val encoding: ApiEncoding = ApiEncoding.Utf8)
+class MacTelnetLogin(val mac: String, val user: String, val password: String, val interfaceName: String?, val encoding: ApiEncoding = ApiEncoding.Utf8, val radius: Boolean = false)

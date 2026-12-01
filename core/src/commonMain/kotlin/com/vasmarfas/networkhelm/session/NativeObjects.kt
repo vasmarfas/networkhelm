@@ -16,8 +16,13 @@ data class RouterFacts(
     val addons: List<String> = emptyList(),
 )
 
+// what a login over 8291 knows a router by without its console: its build, packages and the rights of the user as text, and its identity
+data class RouterMark(val build: String, val identity: String)
+
 interface NativeObjects {
     suspend fun read(spec: PackNative, limit: Int? = null): List<Item>?
+
+    suspend fun mark(): RouterMark? = null
 
     // the table as the router sends it to a subscription, a page at a time as the pages come; null where the router does not send it that way
     suspend fun dump(spec: PackNative, expected: Int, page: suspend (List<Item>) -> Unit): List<Item>? = null

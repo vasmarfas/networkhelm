@@ -57,11 +57,14 @@ class Services(
     },
     val connectLogin: suspend (Login, TrustPolicy) -> DeviceSession = { login, trust -> login.connect(trust) },
     val networkInterfaces: (() -> List<String>)? = null,
-    // link: the label from networkInterfaces, or the MAC of this device that the user typed where typedMac is set
-    val connectMacTelnet: (suspend (mac: String, user: String, pass: String, link: String?, encoding: ApiEncoding, scope: CoroutineScope) -> DeviceSession)? = null,
+    // link: the label from networkInterfaces, or the MAC of this device that the user typed where typedMac is set. console: the console of the
+    // router opens at every login, where without it a router logged in before over its console is known by its mark
+    val connectMacTelnet: (suspend (mac: String, user: String, pass: String, link: String?, encoding: ApiEncoding, radius: Boolean, console: Boolean, scope: CoroutineScope) -> DeviceSession)? = null,
     // iOS does not tell apps the MAC of the device, and the router sends its answers of MAC-Telnet to the MAC the client names
     val typedMac: Boolean = false,
-    val connectTcp8291: (suspend (host: String, port: Int, user: String, pass: String, encoding: ApiEncoding, radius: Boolean, scope: CoroutineScope) -> DeviceSession)? = null,
+    val connectTcp8291: (suspend (host: String, port: Int, user: String, pass: String, encoding: ApiEncoding, radius: Boolean, console: Boolean, scope: CoroutineScope) -> DeviceSession)? = null,
+    // the logins over 8291 keep the device of a router in the storage of this device, so the connection offers the console at every login
+    val knownLogins: Boolean = false,
     val readWinBoxBook: (ByteArray) -> List<WinBoxSession>? = WinBoxAddressBook::read,
     val releases: (suspend () -> String?)? = null,
     val changelog: (suspend (version: String) -> String?)? = null,

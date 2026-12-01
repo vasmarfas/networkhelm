@@ -84,6 +84,7 @@ import com.vasmarfas.networkhelm.ui.files.fileDrop
 import com.vasmarfas.networkhelm.ui.kit.Button
 import com.vasmarfas.networkhelm.ui.kit.Checkbox
 import com.vasmarfas.networkhelm.ui.kit.DropdownItem
+import com.vasmarfas.networkhelm.ui.kit.Hint
 import com.vasmarfas.networkhelm.ui.kit.IconButton
 import com.vasmarfas.networkhelm.ui.kit.LabelWidth
 import com.vasmarfas.networkhelm.ui.kit.Labeled
@@ -136,6 +137,8 @@ import networkhelm.app.shared.generated.resources.connect_address
 import networkhelm.app.shared.generated.resources.connect_address_hint
 import networkhelm.app.shared.generated.resources.connect_comment
 import networkhelm.app.shared.generated.resources.connect_connecting
+import networkhelm.app.shared.generated.resources.connect_console
+import networkhelm.app.shared.generated.resources.connect_console_hint
 import networkhelm.app.shared.generated.resources.connect_encoding
 import networkhelm.app.shared.generated.resources.connect_export
 import networkhelm.app.shared.generated.resources.connect_group
@@ -564,10 +567,20 @@ private fun Form(
                 Text(stringResource(if (community) Res.string.connect_remember_community else Res.string.connect_remember), Modifier.clickable { state.remember = !state.remember }.hand(), color = palette.muted)
             }
         }
-        if (state.protocol == Access.Tcp8291) Labeled("") {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Checkbox(state.radius, { state.radius = it }, Modifier.testTag("radius"))
-                Text(stringResource(Res.string.connect_radius), Modifier.clickable { state.radius = !state.radius }.hand(), color = palette.muted)
+        if (state.protocol == Access.Tcp8291 || state.protocol == Access.MacTelnet) {
+            Labeled("") {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Checkbox(state.radius, { state.radius = it }, Modifier.testTag("radius"))
+                    Text(stringResource(Res.string.connect_radius), Modifier.clickable { state.radius = !state.radius }.hand(), color = palette.muted)
+                }
+            }
+            if (state.knownLogins) Labeled("") {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Checkbox(state.console, { state.console = it }, Modifier.testTag("console-at-login"))
+                    Hint(stringResource(Res.string.connect_console_hint)) {
+                        Text(stringResource(Res.string.connect_console), Modifier.clickable { state.console = !state.console }.hand(), color = palette.muted)
+                    }
+                }
             }
         }
         val ownSsh = state.protocol != Access.Tcp8291 && state.protocol != Access.MacTelnet

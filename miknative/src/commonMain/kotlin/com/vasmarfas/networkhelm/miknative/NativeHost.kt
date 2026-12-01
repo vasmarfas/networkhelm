@@ -2,22 +2,29 @@ package com.vasmarfas.networkhelm.miknative
 
 import com.vasmarfas.networkhelm.model.DeviceInfo
 import com.vasmarfas.networkhelm.model.Platform
+import com.vasmarfas.networkhelm.routeros.RouterOsSession
 import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
 import com.vasmarfas.networkhelm.routeros.console.CONSOLES
 import com.vasmarfas.networkhelm.routeros.console.connectRouterOsConsole
+import com.vasmarfas.networkhelm.routeros.console.connectRouterOsKnown
+import com.vasmarfas.networkhelm.routeros.console.knownName
+import com.vasmarfas.networkhelm.routeros.console.rememberRouterOs
 import com.vasmarfas.networkhelm.routeros.schema.MemorySchemaCache
 import com.vasmarfas.networkhelm.routeros.schema.SchemaCache
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.NativeSide
 import com.vasmarfas.networkhelm.session.SshHostSession
 import com.vasmarfas.networkhelm.session.Stage
+import com.vasmarfas.networkhelm.session.TextStore
 import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.ssh.Jump
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.openTcp
 import com.vasmarfas.networkhelm.uidefs.WebAccess
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
+// known is where the device of a login over the console waits for the next login. With console the console opens at every login, as before 1.5
 suspend fun connectNativeHost(
     host: String,
     port: Int,
@@ -27,21 +34,30 @@ suspend fun connectNativeHost(
     scope: CoroutineScope,
     radius: Boolean = false,
     schemaCache: SchemaCache = MemorySchemaCache(),
+    known: TextStore? = null,
+    console: Boolean = false,
 ): DeviceSession {
     stage(Stage.LoggingIn)
     val native = connectNative(host, user, password, scope, port, radius = radius)
+    val side = native.side(port)
+    val web = WebAccess(host) { webPort -> openTcp(host, webPort) }.takeIf { host != Jump.LOOPBACK }
     // one console for an account of RADIUS, so that it takes two sessions of the server with the login of the windows
-    return consoleHost(
-        native,
-        user,
-        encoding,
-        scope,
-        DeviceInfo(Platform.Ssh, "RouterOS", "TCP 8291", "", "", emptySet(), setOf("read", "write")),
-        schemaCache,
-        WebAccess(host) { webPort -> openTcp(host, webPort) }.takeIf { host != Jump.LOOPBACK },
-        native.side(port),
-        consoles = if (radius) 1 else CONSOLES,
-    )
+    val consoles = if (radius) 1 else CONSOLES
+    val name = knownName(host, port, user)
+    // a router behind another one comes at a port of the tunnel that changes with every login
+    val kept = known?.takeIf { host != Jump.LOOPBACK }
+    if (kept != null && !console) {
+        val session = try {
+            connectRouterOsKnown(native, kept, name, side, port, scope, schemaCache, encoding, web, consoles)
+        } catch (e: Exception) {
+            native.close()
+            throw e
+        }
+        if (session != null) return session
+    }
+    val session = consoleHost(native, user, encoding, scope, DeviceInfo(Platform.Ssh, "RouterOS", "TCP 8291", "", "", emptySet(), setOf("read", "write")), schemaCache, web, side, consoles)
+    if (kept != null && session is RouterOsSession) scope.launch { rememberRouterOs(session, kept, name, side, port) }
+    return session
 }
 
 suspend fun connectNativeHost(host: String, port: Int, user: String, password: String, scope: CoroutineScope): DeviceSession =

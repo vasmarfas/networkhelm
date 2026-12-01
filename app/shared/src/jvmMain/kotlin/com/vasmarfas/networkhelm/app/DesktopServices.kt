@@ -48,8 +48,9 @@ fun desktopServices(): Services {
         connect = { login, trust, scope -> connectWithSsh(login, trust, scope, schemas, login.nativeSide(scope)) },
         browserAccess = DesktopGateway(File(directory, "gateway"), webApp(), storage, secrets, trust),
         networkInterfaces = ::macTelnetInterfaces,
-        connectMacTelnet = { mac, user, pass, iface, encoding, scope -> connectMacTelnetOnInterface(mac, user, pass, iface, encoding, scope, schemas) },
-        connectTcp8291 = { host, port, user, pass, encoding, radius, scope -> connectNativeHost(host, port, user, pass, encoding, scope, radius, schemas) },
+        connectMacTelnet = { mac, user, pass, iface, encoding, radius, console, scope -> connectMacTelnetOnInterface(mac, user, pass, iface, encoding, scope, schemas, radius, storage, console) },
+        connectTcp8291 = { host, port, user, pass, encoding, radius, console, scope -> connectNativeHost(host, port, user, pass, encoding, scope, radius, schemas, storage, console) },
+        knownLogins = true,
         // only a Mac App Store build runs in the sandbox, and the store updates it itself
         releases = if (System.getenv("APP_SANDBOX_CONTAINER_ID") == null) ::fetchReleases else null,
         changelog = ::fetchChangelog,

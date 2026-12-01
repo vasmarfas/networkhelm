@@ -94,7 +94,7 @@ class ConnectPasswordExpiredTest {
             MemoryStorage(),
             MemoryTrustStore(),
             null,
-            connectTcp8291 = { _, _, _, pass, _, _, _ ->
+            connectTcp8291 = { _, _, _, pass, _, _, _, _ ->
                 entered += pass
                 if (entered.size == 1) first else second
             },

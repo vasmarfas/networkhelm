@@ -6,6 +6,7 @@ import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
 import com.vasmarfas.networkhelm.routeros.schema.MemorySchemaCache
 import com.vasmarfas.networkhelm.routeros.schema.SchemaCache
 import com.vasmarfas.networkhelm.session.DeviceSession
+import com.vasmarfas.networkhelm.session.TextStore
 import kotlinx.coroutines.CoroutineScope
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -94,10 +95,21 @@ fun MacBroadcastInterface.label() = "$displayName, $address (${mac.format()})"
 
 fun macTelnetInterfaces(): List<String> = listBroadcastInterfaces().map { it.label() }
 
-suspend fun connectMacTelnetOnInterface(macStr: String, user: String, pass: String, ifaceName: String?, encoding: ApiEncoding, scope: CoroutineScope, schemaCache: SchemaCache = MemorySchemaCache()): DeviceSession {
+suspend fun connectMacTelnetOnInterface(
+    macStr: String,
+    user: String,
+    pass: String,
+    ifaceName: String?,
+    encoding: ApiEncoding,
+    scope: CoroutineScope,
+    schemaCache: SchemaCache = MemorySchemaCache(),
+    radius: Boolean = false,
+    known: TextStore? = null,
+    console: Boolean = false,
+): DeviceSession {
     val ifaces = listBroadcastInterfaces()
     val chosen = ifaces.firstOrNull { it.label() == ifaceName || it.name == ifaceName }
         ?: ifaces.firstOrNull()
         ?: throw DeviceException(ErrorCategory.ConnectionLost, "No broadcast network interface available")
-    return connectMacTelnetHost(MacAddress.parse(macStr), user, pass, chosen, encoding, scope, schemaCache)
+    return connectMacTelnetHost(MacAddress.parse(macStr), user, pass, chosen, encoding, scope, schemaCache, radius, known, console)
 }

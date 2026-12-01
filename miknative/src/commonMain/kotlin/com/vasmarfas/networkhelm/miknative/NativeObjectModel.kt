@@ -18,6 +18,7 @@ import com.vasmarfas.networkhelm.session.NativeRead
 import com.vasmarfas.networkhelm.session.NativeRun
 import com.vasmarfas.networkhelm.session.NativeSide
 import com.vasmarfas.networkhelm.session.RouterFacts
+import com.vasmarfas.networkhelm.session.RouterMark
 import com.vasmarfas.networkhelm.session.keepsWindow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -108,6 +109,14 @@ private const val BOARD_NAME = 0x15
 private const val BOARD_FAMILY = 0x17
 private const val INFO_CAPABILITIES = 0x28
 private const val CAPABILITY_MASK = 0x6D
+private val IDENTITY = listOf(24L, 1L)
+private const val IDENTITY_NAME = 0xC
+private val PACKAGES = listOf(24L, 23L)
+private val LICENSE = listOf(65L)
+// the software ID and serial number of a RouterBOARD and the system ID of a CHR tell apart two routers of one model, build and address
+private val LICENSE_IDS = listOf(0x1, 0xC, 0xD)
+// the numbers of a reply that tell the request and not the router
+private val REQUEST_KEYS = setOf(0xFF0001, 0xFF0002, 0xFF0003, 0xFF0006)
 
 class NativeObjectModel(private val connection: NativeConnection, private val owned: Boolean = true, private val time: TimeSource = TimeSource.Monotonic) : NativeObjects {
 
@@ -540,6 +549,25 @@ class NativeObjectModel(private val connection: NativeConnection, private val ow
         return RouterFacts(info.text(BOARD_NAME), info.text(BOARD_FAMILY), info.text(BOARD_ARCH), capabilities, asked(QUICK_SET, M2Value.U8(WORD_COMMAND))?.number(1))
     }
 
+    // the system info carries the rights of the user and whether the router expired the password (0x26), beside the board and the build,
+    // the packages give their versions and dates. A router that refuses one of them, or is slow to give them while the channel stays,
+    // is not known by them
+    override suspend fun mark(): RouterMark? {
+        val info = asked(SYSTEM_INFO, M2Value.U8(INFO_COMMAND)) ?: return null
+        return try {
+            withTimeoutOrNull(FACT_WAIT) {
+                val packages = records(PACKAGES) ?: return@withTimeoutOrNull null
+                val identity = single(IDENTITY).text(IDENTITY_NAME) ?: return@withTimeoutOrNull null
+                val license = single(LICENSE)
+                val ids = LICENSE_IDS.joinToString(" ") { license.text(it).orEmpty() }
+                RouterMark((listOf(info) + packages).joinToString("\n", transform = ::marked) + "\n" + ids, identity)
+            }
+        } catch (e: DeviceException) {
+            if (e.category == ErrorCategory.ConnectionLost && !connection.alive) throw e
+            null
+        }
+    }
+
     // a handler that refuses or stays silent leaves the fact unknown
     private suspend fun asked(handler: List<Long>, command: M2Value): M2Message? {
         val source = connection.newSource()
@@ -798,6 +826,23 @@ private fun ranges(values: LongArray, shown: (Long) -> String = Long::toString) 
 
 // the autonomous system sits in the high half of a community and the value in the low one
 private fun community(value: Long) = "${value ushr 16}:${value and 0xFFFF}"
+
+// a reply as text that stays the same while the router does
+private fun marked(message: M2Message): String =
+    message.fields.filter { it.key !in REQUEST_KEYS }.sortedBy { it.key }.joinToString(" ") { "${it.key.toString(16)}=${marked(it.value)}" }
+
+private fun marked(value: M2Value): String = when (value) {
+    is M2Value.Message -> "{${marked(value.value)}}"
+    is M2Value.Messages -> value.value.joinToString(",", "[", "]") { "{${marked(it)}}" }
+    is M2Value.Raw -> value.value.contentToString()
+    is M2Value.Raws -> value.value.joinToString(",", "[", "]") { it.contentToString() }
+    is M2Value.Address6 -> value.value.contentToString()
+    is M2Value.Address6s -> value.value.joinToString(",", "[", "]") { it.contentToString() }
+    is M2Value.U32s -> value.value.contentToString()
+    is M2Value.U64s -> value.value.contentToString()
+    is M2Value.Bools -> value.value.contentToString()
+    else -> value.toString()
+}
 
 private val PREFIXES = listOf("", "k", "M", "G")
 
