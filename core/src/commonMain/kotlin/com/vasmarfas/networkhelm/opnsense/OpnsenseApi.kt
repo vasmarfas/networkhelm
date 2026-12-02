@@ -3,8 +3,7 @@ package com.vasmarfas.networkhelm.opnsense
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.transport.ByteStream
-import com.vasmarfas.networkhelm.transport.closingAfter
-import com.vasmarfas.networkhelm.transport.httpRequest
+import com.vasmarfas.networkhelm.transport.KeptConnections
 import com.vasmarfas.networkhelm.transport.urlEncoded
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -15,6 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlin.io.encoding.Base64
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 fun interface OpnsenseCall {
     suspend fun call(method: String, path: String, body: JsonObject?): JsonElement
@@ -23,8 +23,13 @@ fun interface OpnsenseCall {
 // the backend of OPNsense gives an action 120 seconds, the rest is for the answer to come over a slow link
 private val REQUEST_TIME = 3.minutes
 
-class HttpsOpnsense(private val host: String, key: String, secret: String, private val open: suspend () -> ByteStream) : OpnsenseCall {
+// lighttpd keeps an idle connection for five seconds by default
+private val KEPT_IDLE = 4.seconds
+private const val KEPT_MOST = 4
+
+class HttpsOpnsense(host: String, key: String, secret: String, open: suspend () -> ByteStream) : OpnsenseCall {
     private val authorization = "Basic " + Base64.encode("$key:$secret".encodeToByteArray())
+    private val connections = KeptConnections(host, open, KEPT_MOST, KEPT_IDLE)
 
     override suspend fun call(method: String, path: String, body: JsonObject?): JsonElement {
         val headers = buildMap {
@@ -32,9 +37,7 @@ class HttpsOpnsense(private val host: String, key: String, secret: String, priva
             put("Accept", "application/json")
             if (body != null) put("Content-Type", "application/x-www-form-urlencoded")
         }
-        val response = open().closingAfter(REQUEST_TIME) { stream ->
-            httpRequest(stream, host, method, "/api/$path", headers, body?.let(::form).orEmpty().encodeToByteArray())
-        }
+        val response = connections.exchange(method, "/api/$path", headers, body?.let(::form).orEmpty().encodeToByteArray(), reads(method, path), REQUEST_TIME)
         val text = response.body.decodeToString()
         when (response.status) {
             200 -> return try {
@@ -48,6 +51,10 @@ class HttpsOpnsense(private val host: String, key: String, secret: String, priva
         }
     }
 }
+
+// a search or a get of the API only reads, as the log of the system does. Any other call counts as a change, which a repeat could make twice
+private fun reads(method: String, path: String) =
+    method == "GET" || path.substringAfterLast('/').let { it.startsWith("search") || it.startsWith("get") } || path.startsWith("diagnostics/log/")
 
 internal fun form(body: JsonObject): String = buildList { fields("", body) }.joinToString("&")
 

@@ -6,7 +6,7 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import com.composeunstyled.Text
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
-import com.vasmarfas.networkhelm.openwrt.RequestOutcomeUnknownException
+import com.vasmarfas.networkhelm.transport.RequestOutcomeUnknownException
 import com.vasmarfas.networkhelm.ui.files.fileFailure
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
 import kotlinx.coroutines.test.runTest

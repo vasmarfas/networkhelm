@@ -3,6 +3,7 @@ package com.vasmarfas.networkhelm.openwrt
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.transport.ByteStream
+import com.vasmarfas.networkhelm.transport.RequestOutcomeUnknownException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable

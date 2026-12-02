@@ -60,7 +60,10 @@ internal suspend fun openSnmp(client: SnmpClient, host: String, v3: Boolean): Sn
         client.get(listOf(SYS_DESCR))
     }.associate { it.oid to it.value }
     val board = text(system[SYS_DESCR]).lineSequence().first().take(80)
-    return SnmpSession(client, DeviceInfo(Platform.Snmp, text(system[SYS_NAME]).ifEmpty { host }, "", "", board, emptySet(), setOf("read", "write")), plain = plain)
+    return SnmpSession(
+        client, DeviceInfo(Platform.Snmp, text(system[SYS_NAME]).ifEmpty { host }, "", "", board, emptySet(), setOf("read", "write")), plain = plain,
+        agent = "$host ${text(system[SYS_DESCR])}",
+    )
 }
 
 class SnmpSession(
@@ -69,6 +72,7 @@ class SnmpSession(
     private val pollInterval: Duration = 3.seconds,
     private val time: TimeSource = TimeSource.Monotonic,
     private var plain: Boolean = false,
+    agent: String = "",
 ) : DeviceSession {
     override val capabilities = Capabilities(
         subscriptions = false,
@@ -89,10 +93,15 @@ class SnmpSession(
 
     private var cpu: LongArray? = null
 
-    private val mib = MibWindows(client, SnmpMib.standard, WalkBudget(), time)
+    // an agent with the 64-bit counters for every interface is not asked the 32-bit ones again, which puts two rows in one answer instead of one
+    private var wide = false
 
-    // the walk of the agent runs here, once, after the menu of the hand-made windows is shown
-    override suspend fun packs(store: TextStore?): List<Pack> = calls { mib.packs() }
+    private val mib = MibWindows(client, SnmpMib.standard, WalkBudget(), time, agent)
+
+    // the walk of the agent runs here, once, after the menu of the hand-made windows is shown, and the next login a day long takes it from the store
+    override suspend fun packs(store: TextStore?): List<Pack> = calls { mib.packs(store) }
+
+    override suspend fun forgetStructure() = mib.forget()
 
     override suspend fun describe(path: MenuPath): MenuSchema = calls {
         if (path.inMib) return@calls mib.describe(path)
@@ -281,8 +290,9 @@ class SnmpSession(
     }
 
     private suspend fun interfaces(): List<Item> {
-        val columns = client.columns(INTERFACE_COLUMNS)
-        fun value(column: Oid, index: List<Long>) = columns.getValue(column)[index]
+        val columns = client.columns(if (wide) INTERFACE_COLUMNS - NARROW_COUNTERS else INTERFACE_COLUMNS)
+        wide = columns.getValue(IF_DESCR).keys.all { columns.getValue(IF_HC_IN_OCTETS)[it] != null && columns.getValue(IF_HC_OUT_OCTETS)[it] != null }
+        fun value(column: Oid, index: List<Long>) = columns[column]?.get(index)
         return columns.getValue(IF_DESCR).keys.map { index ->
             val admin = number(value(IF_ADMIN, index))
             val oper = number(value(IF_OPER, index))
@@ -645,6 +655,7 @@ private val INTERFACE_COLUMNS = listOf(
     IF_OUT_OCTETS, IF_OUT_UCAST, IF_OUT_DISCARDS, IF_OUT_ERRORS, IF_NAME, IF_HC_IN_OCTETS, IF_HC_IN_UCAST, IF_HC_IN_MULTICAST,
     IF_HC_IN_BROADCAST, IF_HC_OUT_OCTETS, IF_HC_OUT_UCAST, IF_HC_OUT_MULTICAST, IF_HC_OUT_BROADCAST, IF_HIGH_SPEED, IF_ALIAS,
 )
+private val NARROW_COUNTERS = setOf(IF_IN_OCTETS, IF_IN_UCAST, IF_OUT_OCTETS, IF_OUT_UCAST)
 private val TRAFFIC = listOf(
     IF_HC_IN_OCTETS, IF_HC_OUT_OCTETS, IF_HC_IN_UCAST, IF_HC_IN_MULTICAST, IF_HC_IN_BROADCAST, IF_HC_OUT_UCAST, IF_HC_OUT_MULTICAST,
     IF_HC_OUT_BROADCAST, IF_IN_OCTETS, IF_OUT_OCTETS,

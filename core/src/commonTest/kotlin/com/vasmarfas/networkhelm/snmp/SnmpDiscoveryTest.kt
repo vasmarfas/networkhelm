@@ -8,6 +8,7 @@ import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.NodeKind
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.ValueType
+import com.vasmarfas.networkhelm.session.TextStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -120,6 +121,34 @@ class SnmpDiscoveryTest {
         assertTrue(agent.requests <= 6, "${agent.requests} requests")
         val session = SnmpSession(client, device)
         assertEquals(30, session.count(MenuPath.parse("mib/BRIDGE-MIB/dot1dBasePortTable")))
+    }
+
+    @Test
+    fun theNextLoginTakesTheWalkOfTheAgentFromTheStore() = runTest {
+        val store = object : TextStore {
+            val files = mutableMapOf<String, String>()
+
+            override suspend fun read(name: String) = files[name]
+
+            override suspend fun write(name: String, text: String) {
+                files[name] = text
+            }
+        }
+        val agent = bridge()
+        fun session(described: String) = SnmpSession(SnmpClient(agent, "rd-test"), device, agent = described)
+        val first = session("192.0.2.1 RouterOS CHR").packs(store)
+        val walked = agent.requests
+        val again = session("192.0.2.1 RouterOS CHR").packs(store)
+        assertEquals(walked, agent.requests)
+        assertEquals(first.map { pack -> pack.window.tabs.map { it.path } }, again.map { pack -> pack.window.tabs.map { it.path } })
+        session("192.0.2.1 RouterOS CHR 7.26").packs(store)
+        assertTrue(agent.requests > walked)
+        val forgetting = session("192.0.2.1 RouterOS CHR")
+        forgetting.packs(store)
+        forgetting.forgetStructure()
+        val before = agent.requests
+        forgetting.packs(store)
+        assertTrue(agent.requests > before)
     }
 
     @Test

@@ -34,6 +34,7 @@ class PfsenseLabTest {
         assertEquals(Lab.optional("pfsense.version") ?: "2.7.2", session.device.version)
         val failed = endpoints.map { it.path }.mapNotNull { path ->
             try {
+                if (!session.has(path)) return@mapNotNull "$path: not there"
                 session.describe(path)
                 session.watch(path).first()
                 null

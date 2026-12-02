@@ -3,7 +3,7 @@ package com.vasmarfas.networkhelm.ui.main
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.vasmarfas.networkhelm.model.LINK_LOST
-import com.vasmarfas.networkhelm.openwrt.RequestOutcomeUnknownException
+import com.vasmarfas.networkhelm.transport.RequestOutcomeUnknownException
 import com.vasmarfas.networkhelm.ui.sync.syncCloudErrorTemplates
 import com.vasmarfas.networkhelm.ui.sync.syncErrorTemplates
 import org.jetbrains.compose.resources.StringResource

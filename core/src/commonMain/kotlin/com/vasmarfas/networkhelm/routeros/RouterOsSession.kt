@@ -15,7 +15,6 @@ import com.vasmarfas.networkhelm.model.MenuSchema
 import com.vasmarfas.networkhelm.model.NodeKind
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.SafeModeKind
-import com.vasmarfas.networkhelm.openwrt.RequestOutcomeUnknownException
 import com.vasmarfas.networkhelm.packs.Pack
 import com.vasmarfas.networkhelm.packs.PackNative
 import com.vasmarfas.networkhelm.packs.bundledMenu
@@ -44,6 +43,7 @@ import com.vasmarfas.networkhelm.session.keep
 import com.vasmarfas.networkhelm.session.rounds
 import com.vasmarfas.networkhelm.ssh.SshService
 import com.vasmarfas.networkhelm.ssh.SshSession
+import com.vasmarfas.networkhelm.transport.RequestOutcomeUnknownException
 import com.vasmarfas.networkhelm.uidefs.UiMembers
 import com.vasmarfas.networkhelm.uidefs.UiSchema
 import com.vasmarfas.networkhelm.uidefs.WebAccess

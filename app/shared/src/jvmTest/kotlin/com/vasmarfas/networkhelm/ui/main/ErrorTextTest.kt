@@ -1,6 +1,6 @@
 package com.vasmarfas.networkhelm.ui.main
 
-import com.vasmarfas.networkhelm.openwrt.RequestOutcomeUnknownException
+import com.vasmarfas.networkhelm.transport.RequestOutcomeUnknownException
 import kotlinx.coroutines.test.runTest
 import org.w3c.dom.Element
 import java.io.File

@@ -33,6 +33,7 @@ class SnmpTest {
     ) : UdpLink {
         val values = mutableMapOf<Oid, ByteArray>()
         var requests = 0
+        val asked = mutableListOf<Oid>()
         private val replies = ArrayDeque<ByteArray>()
         private val muted = silentOn.map(::oid).toSet()
         private val locked = notWritable.map(::oid).toSet()
@@ -49,6 +50,7 @@ class SnmpTest {
             val (id, _, b, list) = children(datagram, pdu.start, pdu.end)
             val bound = children(datagram, list.start, list.end).map { binding -> children(datagram, binding.start, binding.end) }
             val names = bound.map { (name) -> Oid(decode(datagram, name)) }
+            asked += names
             if (names.any { it in muted }) return
             var refused = 0
             val bindings = when (pdu.tag) {
@@ -175,6 +177,16 @@ class SnmpTest {
         val before = agent.requests
         session.get(MenuPath.parse("system/resource"), null)
         assertTrue(agent.requests - before < 3 + 3, "the objects it left unanswered are not asked for again, ${agent.requests - before} requests")
+    }
+
+    @Test
+    fun anAgentWithTheWideCountersIsAskedThemAloneFromTheSecondRead() = runTest {
+        val agent = router()
+        val session = SnmpSession(SnmpClient(agent, "rd-test"), device)
+        assertEquals("1000", session.get(MenuPath.parse("interface"), "2")?.get("rx-byte"))
+        agent.asked.clear()
+        assertEquals("1000", session.get(MenuPath.parse("interface"), "2")?.get("rx-byte"))
+        assertTrue(agent.asked.none { it.under(oid("1.3.6.1.2.1.2.2.1.10")) }, "${agent.asked}")
     }
 
     @Test

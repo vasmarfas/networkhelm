@@ -13,7 +13,6 @@ import com.vasmarfas.networkhelm.model.ListEvent
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.SafeModeKind
-import com.vasmarfas.networkhelm.openwrt.RequestOutcomeUnknownException
 import com.vasmarfas.networkhelm.routeros.api.ApiClient
 import com.vasmarfas.networkhelm.routeros.api.ApiConnection
 import com.vasmarfas.networkhelm.routeros.api.ApiConnectionClosedException
@@ -27,6 +26,7 @@ import com.vasmarfas.networkhelm.routeros.api.RouterOsLink
 import com.vasmarfas.networkhelm.routeros.console.LINE_LIMIT
 import com.vasmarfas.networkhelm.routeros.console.consoleCall
 import com.vasmarfas.networkhelm.session.SafeMode
+import com.vasmarfas.networkhelm.transport.RequestOutcomeUnknownException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi

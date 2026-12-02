@@ -1,20 +1,10 @@
 package com.vasmarfas.networkhelm.openwrt
 
-import com.vasmarfas.networkhelm.model.DeviceException
-import com.vasmarfas.networkhelm.model.ErrorCategory
-import com.vasmarfas.networkhelm.transport.BufferedStream
 import com.vasmarfas.networkhelm.transport.ByteStream
 import com.vasmarfas.networkhelm.transport.HttpResponse
-import com.vasmarfas.networkhelm.transport.closingUnanswered
-import com.vasmarfas.networkhelm.transport.httpExchange
+import com.vasmarfas.networkhelm.transport.KeptConnections
 import com.vasmarfas.networkhelm.transport.httpLines
-import com.vasmarfas.networkhelm.transport.keepsAlive
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -23,7 +13,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 interface UbusWeb {
@@ -35,59 +24,17 @@ interface UbusWeb {
 // uhttpd serves three requests at once (max_requests) and keeps an idle connection for twenty seconds
 class SocketUbusWeb(
     private val host: String,
-    private val timeSource: TimeSource,
+    timeSource: TimeSource,
     private val open: suspend () -> ByteStream,
 ) : UbusWeb {
     constructor(host: String, open: suspend () -> ByteStream) : this(host, TimeSource.Monotonic, open)
 
-    private val slots = Semaphore(MAX_REQUESTS)
-    private val lock = Mutex()
-    private val idle = ArrayDeque<Pair<BufferedStream, TimeMark>>()
+    private val connections = KeptConnections(host, open, MAX_REQUESTS, MAX_IDLE, timeSource)
 
-    override suspend fun post(json: String): HttpResponse = slots.withPermit {
-        val body = json.encodeToByteArray()
-        val headers = mapOf("Content-Type" to "application/json")
-        val reading = reads(json)
-        // a change goes over a new connection: a pooled one that proves dead would leave it unknown whether the change was made
-        val kept = if (reading) {
-            lock.withLock {
-                while (idle.isNotEmpty()) {
-                    val (connection, since) = idle.removeLast()
-                    if (since.elapsedNow() < MAX_IDLE) return@withLock connection
-                    connection.close()
-                }
-                null
-            }
-        } else {
-            null
-        }
-        if (kept != null) exchange(kept, headers, body, reading)?.let { return@withPermit it }
-        exchange(BufferedStream(open()), headers, body, reading)
-            ?: throw if (reading) DeviceException(ErrorCategory.ConnectionLost, "the server closed the connection without an answer") else RequestOutcomeUnknownException()
-    }
+    override suspend fun post(json: String): HttpResponse =
+        connections.exchange("POST", "/ubus", mapOf("Content-Type" to "application/json"), json.encodeToByteArray(), reads(json), REQUEST_TIME)
 
     override fun lines(target: String, headers: Map<String, String>) = httpLines(open, host, target, headers)
-
-    private suspend fun exchange(connection: BufferedStream, headers: Map<String, String>, body: ByteArray, reading: Boolean): HttpResponse? {
-        val answer = try {
-            connection.closingUnanswered(REQUEST_TIME) { httpExchange(connection, host, "POST", "/ubus", headers, body) }
-        } catch (e: Throwable) {
-            connection.close()
-            if (!reading && e !is CancellationException && e is Exception && (e !is DeviceException || e.category == ErrorCategory.ConnectionLost)) throw RequestOutcomeUnknownException(e)
-            throw e
-        }
-        when {
-            answer == null -> connection.close()
-            answer.keepsAlive() -> try {
-                lock.withLock { idle.addLast(connection to timeSource.markNow()) }
-            } catch (e: CancellationException) {
-                connection.close()
-                throw e
-            }
-            else -> connection.close()
-        }
-        return answer
-    }
 
     private companion object {
         const val MAX_REQUESTS = 3
@@ -95,16 +42,6 @@ class SocketUbusWeb(
 
         // uhttpd gives a call of ubus 60 seconds (script_timeout), the rest is for the answer to come over a slow link
         val REQUEST_TIME = 2.minutes
-    }
-}
-
-class RequestOutcomeUnknownException(cause: Throwable? = null) : DeviceException(
-    ErrorCategory.ConnectionLost,
-    MESSAGE,
-    cause,
-) {
-    companion object {
-        const val MESSAGE = "the connection was lost after sending the request; its outcome is unknown"
     }
 }
 

@@ -15,20 +15,31 @@ import com.vasmarfas.networkhelm.packs.PackTab
 import com.vasmarfas.networkhelm.packs.PackWindow
 import com.vasmarfas.networkhelm.packs.packName
 import com.vasmarfas.networkhelm.routeros.schema.label
+import com.vasmarfas.networkhelm.session.TextStore
+import com.vasmarfas.networkhelm.session.keep
+import com.vasmarfas.networkhelm.session.peek
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Instant
 import kotlin.time.TimeSource
 
 internal const val MIB_PATH = "mib"
 
 internal val MenuPath.inMib: Boolean get() = segments.firstOrNull() == MIB_PATH
 
+private val KEPT = 1.days
+
 // the windows of what the walk found: a tab for each table and group of scalars of a module, and the subtrees the dictionary does not know as raw OIDs
+// agent: the address and the description of the agent, under which a walk is kept a day, so the next login opens the windows without one
 internal class MibWindows(
     private val client: SnmpClient,
     private val mib: SnmpMib,
     private val budget: WalkBudget,
     private val time: TimeSource,
+    private val agent: String = "",
+    private val clock: Clock = Clock.System,
 ) {
     private sealed interface View
 
@@ -42,36 +53,91 @@ internal class MibWindows(
 
     private val walking = Mutex()
     private var cached: List<Tab>? = null
+    private var store: TextStore? = null
+    private val signed = agent.replace('\r', ' ').replace('\n', ' ')
+    private val keptName get() = "snmp-walk-${mib.known.size}-${signed.hashCode().toUInt().toString(16)}.txt"
 
-    private suspend fun tabs(): List<Tab> = walking.withLock { cached ?: arranged(client.discover(mib, budget, time)).also { cached = it } }
+    private suspend fun tabs(): List<Tab> = walking.withLock { cached ?: (kept() ?: walked()).also { cached = it } }
 
-    private fun arranged(found: Discovery): List<Tab> = buildList {
+    private suspend fun walked(): List<Tab> {
+        val found = client.discover(mib, budget, time)
+        store?.takeIf { agent.isNotEmpty() }?.keep(
+            keptName,
+            buildString {
+                appendLine(clock.now().toEpochMilliseconds())
+                appendLine(signed)
+                for (scalar in found.scalars.keys) appendLine("s ${scalar.oid}")
+                for ((entry, columns) in found.tables) appendLine("t ${entry.oid} " + columns.joinToString(" ") { "${it.oid}" })
+                for (root in found.unknown) appendLine("u $root")
+            },
+        )
+        return arranged(found.scalars.keys, found.tables, found.unknown)
+    }
+
+    // a walk of another agent or another dictionary, an old one or a file cut short is made again
+    private suspend fun kept(): List<Tab>? {
+        val lines = store?.takeIf { agent.isNotEmpty() }?.peek(keptName)?.lines() ?: return null
+        val at = lines.firstOrNull()?.toLongOrNull() ?: return null
+        if (lines.getOrNull(1) != signed || clock.now() - Instant.fromEpochMilliseconds(at) >= KEPT) return null
+        val scalars = mutableListOf<MibObject>()
+        val tables = linkedMapOf<MibObject, Set<MibObject>>()
+        val unknown = linkedSetOf<Oid>()
+        try {
+            for (line in lines.drop(2).filter { it.isNotEmpty() }) {
+                val parts = line.split(' ')
+                when (parts.first()) {
+                    "s" -> scalars += mib[oid(parts[1])] ?: return null
+                    "t" -> tables[mib[oid(parts[1])] ?: return null] = parts.drop(2).map { mib[oid(it)] ?: return null }.toSet()
+                    "u" -> unknown += oid(parts[1])
+                    else -> return null
+                }
+            }
+        } catch (e: NumberFormatException) {
+            return null
+        }
+        return arranged(scalars, tables, unknown)
+    }
+
+    // the walk kept for the agent is made again
+    suspend fun forget() {
+        walking.withLock {
+            cached = null
+            store?.takeIf { agent.isNotEmpty() }?.keep(keptName, "")
+        }
+    }
+
+    private fun arranged(scalars: Collection<MibObject>, tables: Map<MibObject, Set<MibObject>>, unknown: Set<Oid>): List<Tab> = buildList {
         // an empty table has no rows to walk, so one that creates rows stands beside the objects found in its group
-        val groups = (found.scalars.keys.map { it.oid.parent() } + found.tables.keys.map { it.oid.parent().parent() }).toSet()
+        val groups = (scalars.map { it.oid.parent() } + tables.keys.map { it.oid.parent().parent() }).toSet()
         val creatable = mib.known.filter { it.kind == MibKind.Column && it.tc == "RowStatus" && it.writable }.mapNotNull { mib[it.oid.parent()] }
             .filter { it.oid.parent().parent() in groups }
-        for (entry in (found.tables.keys + creatable).distinct().sortedBy { it.oid }) {
+        for (entry in (tables.keys + creatable).distinct().sortedBy { it.oid }) {
             val table = mib[entry.oid.parent()] ?: continue
             if (table.name in COVERED) continue
             val all = mib.columns(entry)
             val status = all.firstOrNull { it.tc == "RowStatus" && it.writable }
-            val columns = if (status != null) all.filter { it.readable || it.writable } else all.filter { it in found.tables[entry].orEmpty() }
+            val columns = if (status != null) all.filter { it.readable || it.writable } else all.filter { it in tables[entry].orEmpty() }
             val parts = entry.index.mapNotNull(mib::named).filter { it !in columns }
             val invalid = all.firstOrNull { column -> column.writable && column.enums.values.any { it == "invalid" } }
             add(Tab(MenuPath(listOf(MIB_PATH, entry.module, table.name)), entry.module, table.name, TableView(entry, table.name, columns, parts, status, invalid)))
         }
-        for ((group, objects) in found.scalars.keys.groupBy { it.oid.parent() }) {
+        for ((group, objects) in scalars.groupBy { it.oid.parent() }) {
             val node = mib[group] ?: continue
             if (node.name in COVERED) continue
             add(Tab(MenuPath(listOf(MIB_PATH, node.module, node.name)), node.module, node.name, ScalarView(objects.sortedBy { it.oid })))
         }
-        for (root in found.unknown) {
+        for (root in unknown) {
             val window = mib.vendor(root) ?: mib.find(root.parent())?.name ?: "$root"
             add(Tab(MenuPath(listOf(MIB_PATH, RAW_PATH, "$root")), window, mib.describe(root), RawView(root)))
         }
     }
 
-    suspend fun packs(): List<Pack> = tabs().groupBy { it.window }.map { (window, tabs) ->
+    suspend fun packs(store: TextStore? = null): List<Pack> {
+        if (store != null) this.store = store
+        return windowPacks()
+    }
+
+    private suspend fun windowPacks(): List<Pack> = tabs().groupBy { it.window }.map { (window, tabs) ->
         Pack(
             platform = Platform.Snmp.packName,
             menu = listOf(MENU, window),
