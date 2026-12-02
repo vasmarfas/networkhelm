@@ -59,6 +59,15 @@ class UiOverlayTest {
     }
 
     @Test
+    fun aFieldOnlyTheBundledFormHasWithNoneBeforeItInTheRoutersListGoesBeforeItsSuccessor() {
+        val tabs = routerFirst(
+            listOf(pack(listOf("A"), PackPath(form = "ip/gadget"), PackFormTab("Advanced", listOf("layer7-protocol", GROUP_LINE, "content", "per-connection-classifier", "src-mac-address")))),
+            listOf(pack(listOf("A"), PackPath(form = "ip/gadget"), PackFormTab("Advanced", listOf("per-connection-classifier", "src-mac-address", "ttl")))),
+        ).single().forms.getValue("ip/gadget").tabs
+        assertEquals(listOf("layer7-protocol", "content", "per-connection-classifier", "src-mac-address", "ttl"), tabs.single().fields)
+    }
+
+    @Test
     fun aWindowOfTheObjectModelUnderTheTitleOfABundledTabTheRouterFoundNoMenuOfIsThatTab() {
         val have = Pack(menu = listOf("WiFi"), window = PackWindow("WiFi", listOf(PackTab("WiFi", "interface/wifi"), PackTab("Remote CAP", "interface/wifi/capsman/remote-cap"))))
         val said = Pack(menu = listOf("WiFi"), window = PackWindow("WiFi", listOf(PackTab("WiFi", "interface/wifi"), PackTab("Remote CAP", "native/138/17"), PackTab("Clients", "native/138/40"))))

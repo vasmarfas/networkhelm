@@ -20,7 +20,8 @@ env:
 jobs:
   build:
     name: IPA
-    runs-on: macos-latest
+    # the SDK of iOS 27.1 and newer gives the app the whole screen of iPhone Duo, macos-latest has Xcode 26
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7

@@ -34,6 +34,9 @@ interface DeviceSession {
     // the schemas of its menus stay in a cache of the version, so asking them right after the login makes the windows open at once
     val warmable: Boolean get() = false
 
+    // the forms of the windows the WinBox port mirrors take what the descriptions of the router give, as WinBox builds them, and ask the console the rest
+    fun schemasFromWindows(on: Boolean) = Unit
+
     suspend fun forgetStructure() {}
 
     // what the device offers changed, as packages put on a Linux host: the menu is read again

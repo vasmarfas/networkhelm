@@ -160,6 +160,32 @@ internal class NativeWindows(
 
     fun mirror(path: MenuPath): PackNative? = path.toString().let { mirrors[it] ?: inherited[it] }
 
+    val mirroring: Boolean get() = mirrors.isNotEmpty() || inherited.isNotEmpty()
+
+    // the arguments of a mirrored menu the description of its window types, as WinBox builds its form: text, flags, IPv4 and MAC addresses by
+    // their kind, a reference by the names of the rows of its table, read from the window of that table. The rest stays with the console: the
+    // descriptions name the values of enumerations in the words of WinBox, a number or a time the console also takes as a word, auto or none,
+    // has a range or a scale the descriptions do not give, and an IPv6 address may be a prefix there, as the link address of DHCP Relay
+    suspend fun typed(path: MenuPath): Map<String, Argument> {
+        val mirror = mirror(path)?.takeIf { !it.partial } ?: return emptyMap()
+        val refs = mirror.fields.filter { it.kind == "enm" && it.refers != null && it.names.isEmpty() }
+        val named = if (refs.isEmpty()) emptyMap() else listsOf(refs)
+        return mirror.fields.mapNotNull { field -> typed(field, named[field.name])?.let { field.name to it } }.toMap()
+    }
+
+    private fun typed(field: PackNativeField, named: Named?): Argument? {
+        if (field.names.isNotEmpty()) return null
+        val type = when {
+            field.refers != null -> if (field.kind == "enm" && named != null) ValueType.Enumeration() else return null
+            field.kind == "string" && !field.offered -> ValueType.Text()
+            field.kind == "bool" || field.kind == "flag" -> ValueType.YesNo
+            field.kind == "ipaddr" -> ValueType.Ip4
+            field.kind == "macaddr" -> ValueType.Mac
+            else -> return null
+        }
+        return Argument(field.name, type, choices = named?.names.orEmpty(), negatable = field.negation != null, notes = named?.notes.orEmpty())
+    }
+
     // as often as the window of the router reads the table of a menu again, and no more often than once a poll
     fun refresh(path: MenuPath): Duration? = path.toString().let { tables[it] ?: described[it] }?.refresh?.milliseconds?.coerceAtLeast(every)
 

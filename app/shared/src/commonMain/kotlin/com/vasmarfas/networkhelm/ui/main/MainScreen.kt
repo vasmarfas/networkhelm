@@ -243,6 +243,8 @@ fun MainScreen(
     onConnections: (() -> Unit)? = null,
 ) {
     val palette = Theme.palette
+    val fromWindows = LocalSettings.current.windowSchemas
+    LaunchedEffect(tab, fromWindows) { tab.session.schemasFromWindows(fromWindows) }
     LaunchedEffect(tab) { tab.openMenu() }
     LaunchedEffect(tab) { tab.keepLayout() }
     LaunchedEffect(tab) { tab.session.structure.collect { tab.loadMenu() } }

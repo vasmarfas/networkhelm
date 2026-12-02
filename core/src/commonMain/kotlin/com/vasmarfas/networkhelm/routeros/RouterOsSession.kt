@@ -141,9 +141,17 @@ class RouterOsSession(
     private val touched = MutableStateFlow(emptyMap<String, Int>())
 
     private val printing = PrintSchema(client)
+
+    @Volatile
+    private var fromWindows = true
+
     // a menu described tells the console which of its numbers :serialize gives under a scale
     private val schema: suspend (MenuPath) -> MenuSchema = inspect?.let { inspect ->
-        { path -> inspect.describe(path).also { described -> (client as? ConsoleClient)?.scale(path, described.arguments.mapNotNull { argument -> decimalScale(argument.type)?.let { argument.name to it } }.toMap()) } }
+        { path ->
+            inspect.describe(path, if (fromWindows) nativeWindows.typed(path) else emptyMap()).also { described ->
+                (client as? ConsoleClient)?.scale(path, described.arguments.mapNotNull { argument -> decimalScale(argument.type)?.let { argument.name to it } }.toMap())
+            }
+        }
     } ?: printing::describe
     private val outlined: suspend (MenuPath) -> MenuSchema = inspect?.let { it::outline } ?: printing::outline
 
@@ -160,7 +168,12 @@ class RouterOsSession(
 
     override fun nativeStands(path: MenuPath) = nativeWindows.stands(path)
 
-    override val warmable: Boolean get() = inspect != null
+    // with the forms from the descriptions a window asks the console little, at its first opening, as WinBox does, and nothing is warmed
+    override val warmable: Boolean get() = inspect != null && !(fromWindows && nativeWindows.mirroring)
+
+    override fun schemasFromWindows(on: Boolean) {
+        fromWindows = on
+    }
 
     override var passwordExpired = client.passwordExpired
         private set
@@ -219,14 +232,19 @@ class RouterOsSession(
             }
         }
         store?.read(name)?.let(::decodeUiPacks)?.let { return@deviceErrors standing(it, store.read(mirrorsName)?.let(::decodeUiMirrors).orEmpty()) }
+        // the walk runs behind the menu, so it gives the console of the router rests as the warming of the windows does: 86 % of a MIPS router for
+        // a minute at full speed
+        val breather = Breather(WALK_REST)
         val source = object : UiSchema {
-            override suspend fun members(path: MenuPath): UiMembers? = try {
-                outlined(path).let { UiMembers(it.children, it.commands) }
-            } catch (e: DeviceException) {
-                if (e.category == ErrorCategory.MissingItem) null else throw e
+            override suspend fun members(path: MenuPath): UiMembers? = breather.taken {
+                try {
+                    outlined(path).let { UiMembers(it.children, it.commands) }
+                } catch (e: DeviceException) {
+                    if (e.category == ErrorCategory.MissingItem) null else throw e
+                }
             }
 
-            override suspend fun properties(path: MenuPath): List<String> = schema.properties(path)
+            override suspend fun properties(path: MenuPath): List<String> = breather.taken { schema.properties(path) }
         }
         val entries = loadUiEntries(described, files)
         val known = uiKnownPaths(bundledMenu().items, bundled)
@@ -695,7 +713,8 @@ class RouterOsSession(
     }
 
     private companion object {
-        const val UI_PACKS = 22
+        const val UI_PACKS = 23
+        const val WALK_REST = 4
         // the way the windows are checked: the verdicts kept before it changed are made again
         const val UI_VERDICTS = 2
 

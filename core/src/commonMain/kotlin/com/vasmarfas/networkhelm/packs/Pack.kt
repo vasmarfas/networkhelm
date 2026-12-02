@@ -189,10 +189,12 @@ class PackNativeField(
     val separator: String? = null,
     val writable: Boolean = false,
     val depends: List<Map<String, String>> = emptyList(),
+    // a string whose dropdown offers the rows of another window, as the names of address lists
+    val offered: Boolean = false,
 ) {
     // the field stands in a form while one of these sets of other fields hold the values it names
     fun dependingOn(depends: List<Map<String, String>>) =
-        PackNativeField(name, key, kind, names, scale, postfix, refers, letter, flag, pair, range, negation, members, parts, separator, writable, depends)
+        PackNativeField(name, key, kind, names, scale, postfix, refers, letter, flag, pair, range, negation, members, parts, separator, writable, depends, offered)
 }
 
 const val NATIVE_NO_KEY = -1

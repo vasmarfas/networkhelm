@@ -90,7 +90,14 @@ private fun mergedForm(have: PackForm, said: PackForm): PackForm {
         val fields = tab.fields.toMutableList()
         for (field in own.fields.filter { it != GROUP_LINE && it !in named }) {
             val before = own.fields.takeWhile { it != field }.lastOrNull { it != GROUP_LINE && it in fields }
-            fields.add(if (before == null) fields.size else fields.indexOf(before) + 1, field)
+            // with no field before it in the router's list the field goes before the first one after it there, as Layer7 Protocol of a rule
+            val after = own.fields.dropWhile { it != field }.drop(1).firstOrNull { it != GROUP_LINE && it in fields }
+            val at = when {
+                before != null -> fields.indexOf(before) + 1
+                after != null -> fields.indexOf(after)
+                else -> fields.size
+            }
+            fields.add(at, field)
         }
         own.withTitle(tab.title, fields)
     }

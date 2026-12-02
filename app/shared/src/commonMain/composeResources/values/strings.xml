@@ -610,6 +610,8 @@
     <string name="settings_hide_passwords_hint">Passwords, secrets and keys of the router stand as dots in tables, dialogs and the journal of edits. The eye in a field shows its value.</string>
     <string name="settings_probe">Recognize the device and check which protocols answer while the address is typed</string>
     <string name="settings_probe_hint">The client opens a TCP connection to each port, reads the greeting of SSH and asks the web server for its first page, without logging in. A router that guards against password guessing may still count that as an attempt and block the address.</string>
+    <string name="settings_window_schemas">Window forms from the descriptions of the router</string>
+    <string name="settings_window_schemas_hint">Over TCP 8291 a window takes the kinds of its fields from the descriptions the router gives WinBox and asks the console only for the rest, as numbers and the words of its lists, once for a version of RouterOS. The windows are not warmed after the login: each asks at its first opening. Off: the schema of each window comes from the console, and right after the login the windows are warmed with rests that leave the router four fifths of its console.</string>
     <string name="settings_check_updates">Check for new versions of NetworkHelm</string>
     <string name="settings_check_updates_hint">At start the client asks GitHub (api.github.com) for the latest release of the project and shows a button when it is newer than this one. The request carries the version of the program and your IP address, as any request to the network does. With the setting off there is no request.</string>
     <string name="settings_software_rendering">Draw without the graphics card</string>

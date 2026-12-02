@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -929,6 +930,13 @@ class UiPacksTest {
         assertEquals(0xFF001E, mirror.fields.single { it.name == "managed" }.key)
         // the console calls Not by Dst. same-not-by-dst, so the window of a rule is left to the console
         assertTrue(mirror.partial)
+    }
+
+    @Test
+    fun theMirrorMarksTextWhoseDropdownOffersTheRowsOfAnotherWindow() = runTest {
+        assertFalse(natMirror().fields.single { it.name == "chain" }.offered)
+        val listed = natMirror(natText.replace("{name:'Chain',type:'string',id:'s27',width:60}", "{name:'Chain',type:'string',id:'s27',width:60,values:{type:'dynamic',path:[20,6]}}"))
+        assertTrue(listed.fields.single { it.name == "chain" }.offered)
     }
 
     @Test

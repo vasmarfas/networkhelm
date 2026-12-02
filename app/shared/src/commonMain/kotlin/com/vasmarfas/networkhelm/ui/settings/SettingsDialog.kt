@@ -147,6 +147,8 @@ import networkhelm.app.shared.generated.resources.settings_terminal
 import networkhelm.app.shared.generated.resources.settings_theme
 import networkhelm.app.shared.generated.resources.settings_title
 import networkhelm.app.shared.generated.resources.settings_unreadable
+import networkhelm.app.shared.generated.resources.settings_window_schemas
+import networkhelm.app.shared.generated.resources.settings_window_schemas_hint
 import networkhelm.app.shared.generated.resources.sync_settings
 import networkhelm.app.shared.generated.resources.sync_settings_off
 import networkhelm.app.shared.generated.resources.sync_settings_on
@@ -356,6 +358,9 @@ fun SettingsDialog(
                 }
                 Toggle(current.hidePasswords, stringResource(Res.string.settings_hide_passwords), stringResource(Res.string.settings_hide_passwords_hint), "hide-passwords") { on ->
                     act { settings.change { it.copy(hidePasswords = on) } }
+                }
+                Toggle(current.windowSchemas, stringResource(Res.string.settings_window_schemas), stringResource(Res.string.settings_window_schemas_hint), "window-schemas") { on ->
+                    act { settings.change { it.copy(windowSchemas = on) } }
                 }
                 Toggle(current.probe, stringResource(Res.string.settings_probe), stringResource(Res.string.settings_probe_hint), "probe") { on ->
                     act { settings.change { it.copy(probe = on) } }

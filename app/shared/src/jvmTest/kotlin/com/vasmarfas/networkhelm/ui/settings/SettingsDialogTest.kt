@@ -139,6 +139,16 @@ class SettingsDialogTest {
     }
 
     @Test
+    fun theFormsOfTheWindowsFromTheDescriptionsAreOnAndCanBeSwitchedOff() = runDesktopComposeUiTest(900, 1000) {
+        Locale.setDefault(Locale.ENGLISH)
+        val settings = AppSettings(MemoryStorage())
+        setContent { NetworkHelmTheme { SettingsDialog(settings) {} } }
+        assertTrue(settings.current.windowSchemas)
+        onNodeWithTag("window-schemas").performScrollTo().performClick()
+        waitUntil(timeoutMillis = 5_000) { !settings.current.windowSchemas }
+    }
+
+    @Test
     fun drawingWithoutTheGraphicsCardIsReadFromTheFileBeforeTheNextStart() = runDesktopComposeUiTest(900, 1000) {
         Locale.setDefault(Locale.ENGLISH)
         val file = File(createTempDirectory("networkhelm-settings").toFile(), "settings.json")

@@ -129,6 +129,15 @@ private val flows = listOf("dst-address", "dst-address-and-port", "src-address",
 private val adjusted = setOf("new-ttl", "new-hop-limit")
 private val adjustment = ValueType.Adjustment(listOf("set", "increment", "decrement"), ValueType.Integer(0, 255))
 
+// the fields argument() shapes by their name, as lists, spans and rates, which the plainer kind of the descriptions of the window would lose
+private fun shaped(menu: List<String>, name: String): Boolean {
+    val joined = menu.joinToString("/")
+    return name in ticked || name in lined || name in ported || name in offsets || name in adjusted ||
+        name == "subject-alt-name" || name == "dst-limit" || name == "connection-bytes" || name == "signal-range" ||
+        name == "address" && menu in prefixed || name == "target" && menu.firstOrNull() == "queue" || menu.take(2) == listOf("ip", "kid-control") ||
+        rangedIn[joined] == name || name in linedIn[joined].orEmpty() || name in negatedIn[joined].orEmpty()
+}
+
 class InspectSchema(
     private val link: RouterOsLink,
     private val cache: SchemaCache,
@@ -155,7 +164,8 @@ class InspectSchema(
         }
     }
 
-    suspend fun describe(path: MenuPath): MenuSchema = coroutineScope {
+    // known: arguments the descriptions of the window already typed, which go without a question to the console
+    suspend fun describe(path: MenuPath, known: Map<String, Argument> = emptyMap()): MenuSchema = coroutineScope {
         val shape = shape(path)
         val commands = shape.commands
         when {
@@ -173,7 +183,13 @@ class InspectSchema(
                 }
                 val kind = if ("count-only" in print) NodeKind.List else NodeKind.Settings
                 val fields = (add.map { "add" to it } + set.map { "set" to it }).distinctBy { it.second }.filter { it.second !in commandOnly }
-                val arguments = fields.map { (command, name) -> async { argument(path.segments + command, name, name in optional) } }.awaitAll()
+                // a flag the console can take away may be one written without a value, as blackhole of a route, which only the console tells
+                val arguments = fields.map { (command, name) ->
+                    async {
+                        known[name]?.takeIf { (name !in optional || it.type != ValueType.YesNo) && !shaped(path.segments, name) }?.let { if (name in optional) it.copy(optional = true) else it }
+                            ?: argument(path.segments + command, name, name in optional)
+                    }
+                }.awaitAll()
                     .sortedBy { leading.indexOf(it.name).takeIf { at -> at >= 0 } ?: if (it.optional) leading.size + 1 else leading.size }
                 MenuSchema(path, kind, shape.submenus, commands, arguments, "follow-only" in print)
             }

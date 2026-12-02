@@ -452,7 +452,7 @@ private fun consoleField(field: PackNativeField, postfix: String? = null): PackN
         else -> field.kind
     },
     field.names, field.scale, null, field.refers, field.letter, field.flag, field.pair, field.range, field.negation,
-    field.members.map(::consoleField), field.parts.map(::consoleField), field.separator,
+    field.members.map(::consoleField), field.parts.map(::consoleField), field.separator, offered = field.offered,
 )
 
 private class Natives(val spec: PackNative, val named: Map<String, String>, val parts: Map<String, List<String>>, val controllers: Map<UiNode, PackNativeField> = emptyMap()) {

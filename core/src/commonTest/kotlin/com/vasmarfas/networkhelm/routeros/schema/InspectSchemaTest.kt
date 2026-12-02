@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.routeros.schema
 
+import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.NodeKind
 import com.vasmarfas.networkhelm.model.ValueType
@@ -79,6 +80,41 @@ class InspectSchemaTest {
         val fresh = MemorySchemaCache()
         runCatching { InspectSchema(empty, fresh, "7.22.2").describe(MenuPath.parse("tool/bandwidth-test")) }
         assertEquals(emptyMap(), fresh.load("7.22.2"))
+    }
+
+    @Test
+    fun argumentsTheDescriptionsTypedAreNotAskedOfTheConsole() = runTest {
+        val router = Router(vlan)
+        val known = mapOf(
+            "disabled" to Argument("disabled", ValueType.YesNo),
+            "mtu" to Argument("mtu", ValueType.Integer(scaled = true)),
+            "interface" to Argument("interface", ValueType.Enumeration(), choices = listOf("ether1", "vlan10")),
+        )
+        val schema = InspectSchema(router, MemorySchemaCache(), "7.26 x86_64 routeros").describe(MenuPath.parse("interface/vlan"), known)
+        assertEquals(listOf("name", "interface", "disabled", "vlan-id", "mtu"), schema.arguments.map { it.name })
+        assertEquals(listOf("ether1", "vlan10"), schema.argument("interface")?.choices)
+        assertEquals(ValueType.Integer(scaled = true), schema.argument("mtu")?.type)
+        assertTrue(schema.argument("mtu")?.optional == true, "what unset offers stays optional")
+        assertEquals(ValueType.Integer(1, 4094, scaled = true), schema.argument("vlan-id")?.type, "a field the descriptions did not type is asked")
+        assertEquals(
+            listOf("syntax:interface,vlan,add,name", "syntax:interface,vlan,add,vlan-id"),
+            router.asked.filter { it.startsWith("syntax:") || it.startsWith("completion:interface,vlan,add") }.sorted(),
+        )
+        // a flag the console can take away may be one without a value, so the console is asked for it
+        val flag = InspectSchema(Router(vlan), MemorySchemaCache(), "7.26 x86_64 routeros").describe(MenuPath.parse("interface/vlan"), mapOf("mtu" to Argument("mtu", ValueType.YesNo)))
+        assertEquals(ValueType.Integer(0, 65536, scaled = true), flag.argument("mtu")?.type)
+        // the interfaces of a LED are a list the console shows as one value, and keep that shape
+        val leds = Router(
+            mapOf(
+                "child:system,leds" to child("self dir leds", "child cmd add", "child cmd print"),
+                "child:system,leds,print" to child("self cmd print", "child arg count-only"),
+                "child:system,leds,add" to child("self cmd add", "child arg interface"),
+                "syntax:system,leds,add,interface" to syntax("0||"),
+                "completion:system,leds,add,interface" to completion("ether1", "wlan1"),
+            ),
+        )
+        val led = InspectSchema(leds, MemorySchemaCache(), "7.26 x86_64 routeros").describe(MenuPath.parse("system/leds"), mapOf("interface" to Argument("interface", ValueType.Enumeration(), choices = listOf("ether1"))))
+        assertIs<ValueType.Many>(led.argument("interface")?.type)
     }
 
     @Test
