@@ -19,6 +19,7 @@ import com.vasmarfas.networkhelm.packs.PackNativeField
 import com.vasmarfas.networkhelm.packs.PackNativeRef
 import com.vasmarfas.networkhelm.packs.PackPath
 import com.vasmarfas.networkhelm.packs.PackWindow
+import com.vasmarfas.networkhelm.packs.QUERY_NO_COMMAND
 import com.vasmarfas.networkhelm.session.Backoff
 import com.vasmarfas.networkhelm.session.NativeObjects
 import com.vasmarfas.networkhelm.session.NativeRun
@@ -343,6 +344,7 @@ internal class NativeWindows(
             field.kind == "enm" && choices.isNotEmpty() -> ValueType.Enumeration(closed = true)
             // a number with names, as the protocol of a rule, offers the names and takes any number besides
             (field.kind == "number" || field.kind == "integer") && choices.isNotEmpty() -> ValueType.Enumeration()
+            field.secret -> ValueType.Secret
             field.kind == "string" && choices.isNotEmpty() -> ValueType.Enumeration()
             field.kind == "set" && choices.isNotEmpty() -> ValueType.Enumeration(multiple = true, closed = true)
             // a group is open or closed by the flag under its id, as TOS of a rule
@@ -397,6 +399,8 @@ internal class NativeWindows(
                 throw e
             }
             val started = run ?: return@flow
+            // a command window sends its command once, and the answer to it is all there is
+            if (query.poll == QUERY_NO_COMMAND) return@flow
             var pass = 0
             var shown: List<Item>? = null
             while (true) {
@@ -471,7 +475,7 @@ internal class NativeWindows(
         var shown: List<Item>? = null
         while (true) {
             val started = time.markNow()
-            val items = read(spec, null).orEmpty().filter { filter?.matches(it) != false }
+            val items = read(spec, spec.most).orEmpty().filter { filter?.matches(it) != false }
             if (items != shown) emit(ListEvent.Snapshot(items))
             shown = items
             delay(maxOf(period, started.elapsedNow() * 9))

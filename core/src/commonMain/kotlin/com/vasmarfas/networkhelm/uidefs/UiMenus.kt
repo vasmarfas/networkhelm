@@ -42,7 +42,8 @@ private fun fills(node: UiNode, identity: String?, typed: Boolean): List<PackFil
         val link = linkOf(item) ?: return null
         val to = link.text("dst")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         when (link.text("conv")) {
-            null, in handedOver -> fill += PackFill(to, link.text("src")?.trim() ?: identity)
+            // a field id without a source takes the id of the row, as a command window of a row is told its row
+            null, in handedOver -> fill += PackFill(to, link.text("src")?.trim() ?: if (to == "id") ".id" else identity)
             "put" -> if (!(link.flag("bool") && link.number("val") == 0L) && !(typed && to == "Type")) return null
             else -> return null
         }
@@ -50,8 +51,8 @@ private fun fills(node: UiNode, identity: String?, typed: Boolean): List<PackFil
     return fill
 }
 
-internal fun menuLinks(menus: List<UiMenu>, entries: List<UiNode>, packs: List<Pack>): List<PackLink> = menus.mapNotNull { menu ->
-    val path = if (menu.client != null) "" else target(menu, packs) ?: return@mapNotNull null
+internal fun menuLinks(menus: List<UiMenu>, entries: List<UiNode>, packs: List<Pack>, hidden: Map<List<String>, String> = emptyMap()): List<PackLink> = menus.mapNotNull { menu ->
+    val path = if (menu.client != null) "" else target(menu, packs) ?: menu.tab?.let { hidden[listOf(squeezed(menu.entry), squeezed(it))] } ?: return@mapNotNull null
     PackLink(menu.label, path, menu.client, fill = menu.fill, autostart = menu.autostart, global = menu.global, item = menu.client == null && menu.fill.isNotEmpty() && window(menu, entries)?.kind == "map")
 }.distinctBy { it.title to it.path to it.window }
 
@@ -61,7 +62,8 @@ private fun target(menu: UiMenu, packs: List<Pack>): String? {
     val wanted = squeezed(menu.tab ?: menu.entry)
     return packs.filter { pack -> pack.menu.map(::squeezed) == place }.firstNotNullOfOrNull { pack ->
         pack.window.tabs.firstOrNull { squeezed(it.title) == wanted }?.path ?: pack.window.tabs.singleOrNull()?.path?.takeIf { wanted == place.last() }
-    }
+    } ?: packs.firstOrNull { pack -> pack.menu.map(::squeezed) == place + wanted }?.window?.tabs?.firstOrNull()?.path
+    // a query or an action of the entry, as Download Backup a row of Cloud Backup opens, is a pack of its own under the entry
 }
 
 private fun window(menu: UiMenu, entries: List<UiNode>): UiNode? {

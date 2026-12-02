@@ -147,6 +147,31 @@ class UiFormTest {
     }
 
     @Test
+    fun theFieldWithoutANameInTheStatusBarIsTheStatusOfTheRow() {
+        val form = uiForm(
+            window(
+                "{title:'Interface',type:'item',c:[{name:'General',type:'tab'},{name:'Name',type:'string',id:'s1'}," +
+                    "{type:'statusbar',c:[{type:'enm',id:'u44c',values:{type:'static',map:['unknown','link ok']}},{name:'Speed',type:'string',id:'s2',width:80}]}]}",
+            ),
+        )
+        val status = form.extras.single()
+        assertEquals("Status Bar" to true, status.label to status.readonly)
+        assertEquals(listOf("Speed"), form.columns.map { it.label })
+    }
+
+    @Test
+    fun theButtonsOfAWindowKeepTheOrderOfItsDescription() {
+        val form = uiForm(
+            window(
+                "{title:'Interface',type:'item',c:[{name:'General',type:'tab'},{name:'Name',type:'string',id:'s1'},{name:'Torch',type:'contextmenu',open:'Torch'}," +
+                    "{name:'Reset Traffic Counters',type:'doit',cmd:10},{name:'Cable Test',type:'contextmenu',open:'Interfaces'},{name:'Blink',type:'doit',cmd:2}]}",
+            ),
+        )
+        assertEquals(listOf("Torch" to 0, "Cable Test" to 2), form.buttons.map { it.label to it.at })
+        assertEquals(listOf("Reset Traffic Counters" to 1, "Blink" to 3), form.doits.map { it.title to it.at })
+    }
+
+    @Test
     fun aButtonOutsideAToolbarIsAButtonOfTheWindowWhateverFieldItFollows() {
         val form = uiForm(
             window(

@@ -646,4 +646,10 @@ class NativeWindowsTest {
         assertEquals(listOf(row("*9", "read")), native(Side(silent)).mirrored(spec, 1) { pages += it })
         assertEquals(1, silent.reads)
     }
+
+    @Test
+    fun aSecretOfTheWinBoxPortIsAHiddenField() = runTest {
+        val spec = PackNative(listOf(13, 1), listOf(PackNativeField("password", 0x3, "string", writable = true, secret = true)), single = true, edit = true)
+        assertEquals(ValueType.Secret, native(Side()).schema(MenuPath.parse("native/13/1"), spec).arguments.single().type)
+    }
 }

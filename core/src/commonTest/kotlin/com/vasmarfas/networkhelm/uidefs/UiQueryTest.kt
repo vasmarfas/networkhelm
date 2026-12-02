@@ -7,6 +7,7 @@ import com.vasmarfas.networkhelm.packs.PackNative
 import com.vasmarfas.networkhelm.packs.PackPath
 import com.vasmarfas.networkhelm.packs.PackTab
 import com.vasmarfas.networkhelm.packs.PackWindow
+import com.vasmarfas.networkhelm.packs.QUERY_NO_COMMAND
 import com.vasmarfas.networkhelm.session.RouterFacts
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -299,5 +300,29 @@ class UiQueryTest {
     fun aHiddenWindowWhoseEntryHasNoWindowOnTheListIsLeftOut() {
         val made = withQueries(uiQueries(entries(disks), RouterFacts(board = "x86")), emptyList())
         assertTrue(made.isEmpty())
+    }
+
+    @Test
+    fun aCommandWindowOfAButtonIsAQueryOfOneCommandWithItsFieldsAndTheIdOfTheRow() {
+        val container = "[{name:'Container',c:[{name:'Container',title:'Container',type:'map',path:[146,1],c:[{name:'Name',type:'string',id:'sfe0010',width:100}," +
+            "{name:'Repull',type:'contextmenu',link:[{dst:'id'}],open:'Container',tab:'Repull'}]}," +
+            "{title:'Repull',type:'doit',path:[146],cmd:4,hide:1,c:[{name:'id',type:'number',id:'ufe0001',nonpublic:1},{name:'File',type:'string',id:'s1'}]}]}]"
+        val pack = uiQueries(entries(container), RouterFacts(board = "x86")).single { it.window.title == "Repull" }
+        val query = assertNotNull(pack.paths.values.single().native?.query)
+        assertEquals(listOf(4L, QUERY_NO_COMMAND, QUERY_NO_COMMAND), listOf(query.start, query.cancel, query.poll))
+        assertEquals(listOf("file", "id"), query.request.map { it.name })
+        assertTrue(query.close)
+        assertTrue(pack.hidden)
+    }
+
+    @Test
+    fun theFieldsOfAPasswordAreStringsTheFormHidesAndAWindowOfItsOwnEntryStandsInTheMenu() {
+        val password = "[{name:'Password',group:'System',c:[{title:'Change',type:'doit',path:[13,1],cmd:3,c:[{name:'Old Password',type:'password',id:'s1b'}," +
+            "{name:'New Password',type:'password',id:'s3'},{name:'Confirm Password',type:'password',id:'s16'}]}]}]"
+        val pack = uiQueries(entries(password), RouterFacts(board = "x86")).single()
+        val query = assertNotNull(pack.paths.values.single().native?.query)
+        assertEquals(listOf("old-password", "new-password", "confirm-password"), query.request.map { it.name })
+        assertTrue(query.request.all { it.secret && it.kind == "string" && it.writable })
+        assertEquals(listOf("System", "Password") to false, pack.menu to pack.hidden)
     }
 }

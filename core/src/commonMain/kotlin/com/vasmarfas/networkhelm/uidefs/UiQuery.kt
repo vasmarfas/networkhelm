@@ -23,7 +23,7 @@ private const val GET_ALL = 0xFE0004L
 private const val REFRESH = 1_000L
 private const val LIMIT_MOST = 100_000
 
-private val toolKinds = setOf("query", "action")
+private val toolKinds = setOf("query", "action", "doit")
 
 // windows that change data or settings of the router with no way back: the handler and the title say which
 private val risky = setOf(
@@ -58,10 +58,12 @@ private fun queryPack(entry: UiNode, tool: UiNode, handled: Map<List<Long>, UiNo
     val title = tool.label ?: return null
     if (!tool.shown(facts)) return null
     val action = tool.kind == "action"
-    val start = tool.number("startcmd") ?: START
+    // a command window, as Reboot or Repull of a container: its fields are the request of one command, sent once with no run to follow
+    val once = tool.kind == "doit"
+    val start = if (once) tool.number("cmd") ?: return null else tool.number("startcmd") ?: START
     val names = Names()
 
-    val form = uiForm(UiNode("request", emptyMap(), tool.attrs["request"]?.let(::uiNodes).orEmpty().map(::plain)))
+    val form = uiForm(UiNode("request", emptyMap(), (if (once) tool.children else tool.attrs["request"]?.let(::uiNodes).orEmpty()).map(::plain)))
     val request = LinkedHashMap<String, PackNativeField>()
     val placed = LinkedHashMap<UiField, String>()
     val notes = LinkedHashMap<String, String>()
@@ -77,6 +79,12 @@ private fun queryPack(entry: UiNode, tool: UiNode, handled: Map<List<Long>, UiNo
         request[name] = native
         placed[field] = name
         byNode[field.node] = native
+    }
+    // the row a command window works on goes in the field id the description keeps out of sight, which the menu of the row fills
+    if (once) {
+        tool.children.firstOrNull { it.flag("nonpublic") && it.name == "id" }?.let { node ->
+            names.of("id")?.let { name -> nativeField(UiField("id", node.kind.orEmpty(), false, null, node), name, handled, editable = true)?.let { request[name] = it } }
+        }
     }
     val only = ArrayList<PackCondition>()
     for ((field, name) in placed) {
@@ -97,7 +105,7 @@ private fun queryPack(entry: UiNode, tool: UiNode, handled: Map<List<Long>, UiNo
         if (field.node.flag("req")) required += name
     }
 
-    val result = uiForm(UiNode("result", emptyMap(), tool.children))
+    val result = uiForm(UiNode("result", emptyMap(), if (once) emptyList() else tool.children))
     val read = LinkedHashMap<String, PackNativeField>()
     val columns = ArrayList<String>()
     // a table whose fields have no width in the description shows them all
@@ -146,9 +154,9 @@ private fun queryPack(entry: UiNode, tool: UiNode, handled: Map<List<Long>, UiNo
 
     val key = keyOf(handler, action, if (start != QUERY_NO_COMMAND) start else tool.number("pollcmd") ?: tool.number("getallcmd") ?: start, title, taken)
     val query = PackQuery(
-        action, request.values.toList(), start, tool.number("cancelcmd") ?: CANCEL,
-        if (action) tool.number("pollcmd") ?: POLL else tool.number("getallcmd") ?: GET_ALL,
-        tool.number("autorefresh") ?: REFRESH, tool.number("autolimit")?.takeIf { it in 1..LIMIT_MOST }?.toInt(), uptime, optional, required, results, status, tool.text("confirm"), notes, tool.flag("autoclose"),
+        action, request.values.toList(), start, if (once) QUERY_NO_COMMAND else tool.number("cancelcmd") ?: CANCEL,
+        if (once) QUERY_NO_COMMAND else if (action) tool.number("pollcmd") ?: POLL else tool.number("getallcmd") ?: GET_ALL,
+        tool.number("autorefresh") ?: REFRESH, tool.number("autolimit")?.takeIf { it in 1..LIMIT_MOST }?.toInt(), uptime, optional, required, results, status, tool.text("confirm"), notes, once || tool.flag("autoclose"),
     )
     val tabs = formTabs(form) { item, _ -> listOfNotNull(placed[item]) }
     fun of(kinds: Set<String>) = read.values.filter { it.kind in kinds || it.kind == "tuple" && it.parts.isNotEmpty() && it.parts.all { part -> part.kind in kinds } }.map { it.name }
@@ -168,7 +176,8 @@ private fun queryPack(entry: UiNode, tool: UiNode, handled: Map<List<Long>, UiNo
     val group = entry.text("group") ?: entry.text("section")
     val owner = (entry.attrs["owner"] as? JgObject)?.fields
     val entryTitle = entry.text("dname") ?: entry.label ?: return null
-    val standalone = owner == null && entry.children.none { it.usable() }
+    // an entry of tools alone is the first of them in the menu, as Change of Password, the others open from its window
+    val standalone = owner == null && entry.children.none { it.usable() } && entry.children.firstOrNull { it.kind in toolKinds && it.shown(facts) } === tool
     val ownerMenu = if (owner == null) listOfNotNull(group, entryTitle) else listOfNotNull((owner["group"] as? JgString)?.text, (owner["title"] as? JgString)?.text)
     val shown = if (standalone) entryTitle else title
     return Pack(
@@ -181,13 +190,13 @@ private fun queryPack(entry: UiNode, tool: UiNode, handled: Map<List<Long>, UiNo
     )
 }
 
-// a secret is a string the client never shows back, a titled cell of the grid is a heading that the fields after it stand under, the history an address offers is no list to choose from,
+// a titled cell of the grid is a heading that the fields after it stand under, the history an address offers is no list to choose from,
 // and a label is a line of text that stands in the form where the description puts it
 private fun plain(node: UiNode): UiNode = when {
     node.kind == "label" && node.name != null -> UiNode("string", node.attrs + ("note" to JgNumber(1.0)), emptyList())
     node.kind == "gridcell" && node.name != null && node.children.isEmpty() -> UiNode("tab", node.attrs + ("inline" to JgNumber(1.0)), emptyList())
     node.kind == "addr" -> UiNode("addr", node.attrs - "values", node.children)
-    else -> UiNode(if (node.kind == "secret") "string" else node.kind, node.attrs, node.children.map(::plain))
+    else -> UiNode(node.kind, node.attrs, node.children.map(::plain))
 }
 
 private fun keyOf(handler: List<Long>, action: Boolean, command: Long, title: String, taken: MutableSet<String>): String {
@@ -259,6 +268,8 @@ fun withQueries(packs: List<Pack>, bundled: Collection<Pack>): List<Pack> {
         val spec = query.paths.getValue(key).native ?: continue
         if (!query.hidden) {
             val target = upgraded[query.menu] ?: kept.firstOrNull { it.menu == query.menu } ?: bundled.firstOrNull { it.menu == query.menu }
+            // a command window of the router, as Reboot, leaves the bundled window of its menu as it is, which keeps its console
+            if (spec.query?.poll == QUERY_NO_COMMAND && target != null && target in bundled) continue
             val tab = target?.window?.tabs?.let { tabs -> tabs.firstOrNull { squeezed(it.title) == squeezed(query.window.title) } ?: tabs.singleOrNull() }
             if (target == null || tab == null) {
                 made += query

@@ -48,6 +48,9 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
@@ -162,7 +165,25 @@ internal fun InternalWindow(
                         material -> Theme.type.strong.copy(fontSize = 14.sp, lineHeight = 20.sp)
                         else -> Theme.type.strong
                     }
-                    DisableSelection { Text(window.title, titleWidth, style = titleStyle, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    // the row of a window stands after the name of its window in a chip, Interface > ether1, as WinBox shows it
+                    val row = window.title.substringAfterLast(" > ", "")
+                    DisableSelection {
+                        if (row.isEmpty()) {
+                            Text(window.title, titleWidth, style = titleStyle, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else {
+                            Row(titleWidth.clearAndSetSemantics { text = AnnotatedString(window.title) }, verticalAlignment = Alignment.CenterVertically) {
+                                Text(window.title.substringBeforeLast(" > ") + " >", style = titleStyle, color = titleColor, maxLines = 1)
+                                Text(
+                                    row,
+                                    Modifier.padding(start = 6.dp).background(palette.accent.copy(alpha = 0.3f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp),
+                                    style = titleStyle,
+                                    color = titleColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                     inTitle?.let { Row(Modifier.weight(1f).fillMaxHeight()) { DisableSelection { it(window, titleColor) } } }
                     onDetach?.let { TitleButton(Lucide.ExternalLink, titleColor, it) }
                     TitleButton(Lucide.Minus, titleColor, onMinimize)

@@ -120,8 +120,10 @@ import com.vasmarfas.networkhelm.ui.chart.Chart
 import com.vasmarfas.networkhelm.ui.chart.Legend
 import com.vasmarfas.networkhelm.ui.chart.Ring
 import com.vasmarfas.networkhelm.ui.chart.Series
+import com.vasmarfas.networkhelm.ui.chart.bitRate
 import com.vasmarfas.networkhelm.ui.chart.bits
 import com.vasmarfas.networkhelm.ui.chart.display
+import com.vasmarfas.networkhelm.ui.chart.halves
 import com.vasmarfas.networkhelm.ui.chart.limit
 import com.vasmarfas.networkhelm.ui.form.FieldEditor
 import com.vasmarfas.networkhelm.ui.form.FormState
@@ -344,7 +346,9 @@ fun ItemForm(
     // listen says nothing when counters move, so the read-only fields are printed again every second
     val formTabs = spec.form?.tabs.orEmpty()
     // the status of an element stands at the bottom of its window, as in WinBox, and not again among its fields
-    val bottom = "status" in spec.shown?.readonly.orEmpty() && formTabs.none { "status" in it.fields }
+    // a described window takes the line of its status bar, link ok of an interface
+    val statusField = if (spec.described && STATUS_BAR in spec.shown?.readonly.orEmpty()) STATUS_BAR else "status"
+    val bottom = statusField in spec.shown?.readonly.orEmpty() && formTabs.none { statusField in it.fields }
     val counted = formTabs.filter { it.path == null && it.monitor == null }.flatMap { it.fields }.filter { it in spec.shown?.readonly.orEmpty() }
     LaunchedEffect(session, spec.path, id, counted, linked) {
         val element = id ?: return@LaunchedEffect
@@ -544,7 +548,7 @@ fun ItemForm(
                 }
                 split(Modifier.weight(1f).fillMaxWidth()) { fields ->
                     // WinBox keeps the actions of a described window in its panel whatever the tab, Torch and Blink of an interface beside its General tab too
-                    val actions = spec.shown?.actions.orEmpty().filter { it.command in current.commands && (!it.selection || id != null) && it.depends.hold(form, current) && (spec.described || it.tabs.isEmpty() || shown.any { index -> tabs[index].title in it.tabs }) }
+                    val actions = spec.shown?.actions.orEmpty().filter { it.command in current.commands && (!it.selection || id != null || spec.described) && it.depends.hold(form, current) && (spec.described || it.tabs.isEmpty() || shown.any { index -> tabs[index].title in it.tabs }) }
                     val links = present(session, spec.shown?.links.orEmpty()).filter { it.depends.hold(form, current) }
                     fun open(link: PackLink) {
                         val element = form.value("name") ?: id
@@ -632,7 +636,10 @@ fun ItemForm(
                                 // the id of a section of UCI would read Name beside the name option, as in the table
                                 val section = (".name" to "Section").takeIf { described?.argument("name") != null }
                                 val labels = tab.fields.filter { it.startsWith(prefix) }.associateWith { label(it.removePrefix(prefix)) } + renamed + listOfNotNull(section) + spec.labels
-                                fun live(field: String) = (reported[field] ?: owner.value(field))?.let { display(field, it) }
+                                // a rate of bits the WinBox port gives keeps its unit, 0 bps of FP Tx Rate as Tx Rate
+                                fun live(field: String) = (reported[field] ?: owner.value(field))?.let { value ->
+                                    if (field in spec.shown?.bits.orEmpty()) halves(value) { it.toDoubleOrNull()?.let(::bitRate) } else display(field, value)
+                                }
                                 val gates = spec.form?.gates { described?.argument(it) != null || owner.value(it) != null }.orEmpty()
                                 // a described window shows a pair of rates or counters in one line, Tx/Rx Rate of an interface, as WinBox does
                                 val lines = when {
@@ -645,7 +652,7 @@ fun ItemForm(
                                         line = true
                                         continue
                                     }
-                                    if (field == "status" && bottom && source == null) continue
+                                    if (field == statusField && bottom && source == null) continue
                                     if (field == CHANGELOG_FIELD && source == null) {
                                         if (above && line) GroupLine()
                                         above = true
@@ -717,7 +724,8 @@ fun ItemForm(
                     // the windows a row opens from the menu of its table, as Torch of an interface on that interface, stand among the actions of a described window
                     val menu = if (spec.described && id != null) present(session, spec.shown?.menu.orEmpty()).filter { !it.global && it.window == null } else emptyList()
                     val panelLinks = (links.filter { it.beside == null && it.below == null } + menu).distinctBy { it.title }
-                    val canCopy = inList && "add" in current.commands
+                    // WinBox offers Copy on a new row of a described window too, a second new row with the values typed so far
+                    val canCopy = (inList || spec.described && current.kind == NodeKind.List) && "add" in current.commands
                     val canRemove = inList && "remove" in current.commands && form.value("default") != "true"
                     val canReset = autoset.isEmpty() && "reset" in current.commands && (current.kind == NodeKind.Settings || id != null && form.value("default") == "true")
                     val typing = compact && WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -725,9 +733,9 @@ fun ItemForm(
                         val wide = Modifier.fillMaxWidth().padding(bottom = 4.dp)
                         val plain = classic && !compact
                         @Composable
-                        fun command(title: String, icon: ImageVector, tint: Color? = null, tag: String? = null, onClick: () -> Unit) {
+                        fun command(title: String, icon: ImageVector?, tint: Color? = null, tag: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
                             val marked = tag?.let { Modifier.testTag(it) } ?: Modifier
-                            if (plain) Button(title, onClick, wide.then(marked)) else ToolbarButton(title, icon, onClick, marked, tint = tint)
+                            if (plain) Button(title, onClick, wide.then(marked), enabled = enabled) else ToolbarButton(title, icon, onClick, marked, enabled = enabled, tint = tint)
                         }
                         if (classic) {
                             if (saves) Button(stringResource(Res.string.form_ok), { scope.launch { if (apply() && output == null) onClose() } }, wide, enabled = !busy && !unconfirmed() && !misfit(), primary = true)
@@ -747,7 +755,15 @@ fun ItemForm(
                             command(stringResource(Res.string.list_remove), Lucide.X) { if (confirm) removing = true else remove() }
                         }
                         if (canReset && !locked) command(stringResource(Res.string.form_reset), Lucide.RotateCcw) { resetting = true }
-                        if (panelActions.isNotEmpty()) {
+                        // WinBox lists the actions and the windows of a described window as words in the order of its description, Torch, Reset Traffic
+                        // Counters, Cable Test, Blink of an interface, and those of a row stay grey on a new one
+                        if (spec.described && (panelActions.isNotEmpty() || panelLinks.isNotEmpty())) {
+                            if (!compact && !plain) Text(stringResource(Res.string.form_actions), Modifier.padding(top = 10.dp, bottom = 2.dp), style = Theme.type.strong)
+                            for (entry in (panelActions.map { it.at to it } + panelLinks.map { it.at to it }).sortedBy { it.first }.map { it.second }) when (entry) {
+                                is PackAction -> command(entry.title, null, tag = "action-${entry.command}", enabled = !entry.selection || id != null) { act(entry) }
+                                is PackLink -> command(entry.title, null, tag = "link-${entry.title}") { open(entry) }
+                            }
+                        } else if (panelActions.isNotEmpty()) {
                             if (!compact && !plain) {
                                 Row(Modifier.padding(top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(stringResource(Res.string.form_actions), style = Theme.type.strong)
@@ -758,11 +774,8 @@ fun ItemForm(
                                 command(action.title, icon?.vector ?: Lucide.Zap, tint = palette.tintOf(icon), tag = "action-${action.command}") { act(action) }
                             }
                         }
-                        // WinBox lists the windows a row opens among its actions, as Torch and Cable Test of an interface
-                        if (panelLinks.isNotEmpty()) {
-                            if (!compact && !plain && !(spec.described && panelActions.isNotEmpty())) {
-                                Text(stringResource(if (spec.described) Res.string.form_actions else Res.string.form_configuration), Modifier.padding(top = 10.dp, bottom = 2.dp), style = Theme.type.strong)
-                            }
+                        if (!spec.described && panelLinks.isNotEmpty()) {
+                            if (!compact && !plain) Text(stringResource(Res.string.form_configuration), Modifier.padding(top = 10.dp, bottom = 2.dp), style = Theme.type.strong)
                             for (link in panelLinks) command(link.title, Theme.icons["link/${link.title}"]?.vector ?: Lucide.Settings, tag = "link-${link.title}") { open(link) }
                         }
                     }
@@ -781,28 +794,31 @@ fun ItemForm(
                     }
                 }
                 val flagged = spec.shown.letters().map { it.first }.filter { form.router[it] == "true" }
-                val status = (form.value("status")?.takeIf { bottom } ?: monitored["status"])
-                    ?.let { "${spec.labels["status"] ?: label("status")}: $it" }
+                val status = (form.value(statusField)?.takeIf { bottom } ?: monitored["status"])
+                    ?.let { if (spec.described) it else "${spec.labels["status"] ?: label("status")}: $it" }
                 val standing = form.router[".inactive"]?.let { if (it == "true") "INACTIVE" else "ACTIVE" }
                 if (classic) {
                     StateCells(flagged, current.argument("disabled") != null, problem, status, standing)
                 } else Column(Modifier.fillMaxWidth().background(palette.raised).padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     problem?.let { Text(deviceMessage(it), Modifier.fillMaxWidth().testTag("problem"), color = palette.danger, style = Theme.type.small, maxLines = 3) }
+                    // the status line of a described window stands above its buttons, as link ok of an interface in WinBox
+                    if (spec.described) status?.let { Text(it, Modifier.fillMaxWidth().testTag("status"), style = Theme.type.small, color = palette.muted, textAlign = TextAlign.Center, maxLines = 1) }
                     if (!compact || flagged.isNotEmpty() || status != null || standing != null) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             standing?.let { state ->
                                 val up = state == "ACTIVE"
                                 Text(state, Modifier.background(if (up) palette.success else palette.badge, RoundedCornerShape(3.dp)).padding(horizontal = 6.dp).testTag("standing"), style = Theme.type.small, color = if (up) palette.on(palette.success) else palette.muted)
                             }
+                            // WinBox lights the flags of a described window green, RUNNING and SLAVE of a port of a bridge
                             for (property in flagged) {
                                 Text(
                                     property.uppercase(),
-                                    Modifier.background(palette.badge, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp),
+                                    Modifier.background(if (spec.described) palette.success else palette.badge, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp),
                                     style = Theme.type.small,
-                                    color = palette.muted,
+                                    color = if (spec.described) palette.on(palette.success) else palette.muted,
                                 )
                             }
-                            status?.let { Text(it, Modifier.testTag("status"), style = Theme.type.small, color = palette.muted, maxLines = 1) }
+                            status?.takeIf { !spec.described }?.let { Text(it, Modifier.testTag("status"), style = Theme.type.small, color = palette.muted, maxLines = 1) }
                             Box(Modifier.weight(1f))
                             if (!compact) dialogButtons(Modifier)
                         }
@@ -876,6 +892,9 @@ private val flagged = setOf("comment", "disabled", "default")
 
 // a window the router describes for its own port, where WinBox opens an unset field with its plus button
 private val ItemSpec.described get() = path.segments.firstOrNull() == NATIVE_PATHS
+
+// the field the line of the status bar of a described window reads under, as UiForm names it
+private const val STATUS_BAR = "status-bar"
 
 // a property a newer release or a package brought, which print shows and inspect does not list
 internal fun unlisted(shown: PackPath?, layout: PackForm, schema: MenuSchema, printed: Collection<String>): List<String> {

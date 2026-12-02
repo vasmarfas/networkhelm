@@ -207,10 +207,12 @@ class PackNativeField(
     val default: String? = null,
     // the table whose names the dropdown of a string offers, the chains of a rule
     val choices: PackNativeRef? = null,
+    // a password or a secret, a string the form hides
+    val secret: Boolean = false,
 ) {
     // the field stands in a form while one of these sets of other fields hold the values it names
     fun dependingOn(depends: List<Map<String, String>>) =
-        PackNativeField(name, key, kind, names, scale, postfix, refers, letter, flag, pair, range, negation, members, parts, separator, writable, depends, offered, optional, default, choices)
+        PackNativeField(name, key, kind, names, scale, postfix, refers, letter, flag, pair, range, negation, members, parts, separator, writable, depends, offered, optional, default, choices, secret)
 }
 
 const val NATIVE_NO_KEY = -1
@@ -254,6 +256,7 @@ class PackLink(
     val global: Boolean = false,
     val item: Boolean = false,
     val row: Int = 0,
+    val at: Int = 0,
 )
 
 val PackLink.opensTable: Boolean get() = window == null && argument == null && fill.isEmpty() && !item && !autostart && depends.isEmpty()
@@ -306,6 +309,7 @@ data class PackAction(
     val beside: String? = null,
     val below: String? = null,
     val row: Int = 0,
+    val at: Int = 0,
     val added: Boolean = false,
 ) {
     fun runs(ids: List<String>): List<Map<String, String>> = when {

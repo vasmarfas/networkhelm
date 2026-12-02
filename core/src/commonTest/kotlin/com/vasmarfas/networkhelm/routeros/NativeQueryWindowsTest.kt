@@ -16,6 +16,7 @@ import com.vasmarfas.networkhelm.packs.PackPath
 import com.vasmarfas.networkhelm.packs.PackQuery
 import com.vasmarfas.networkhelm.packs.PackTab
 import com.vasmarfas.networkhelm.packs.PackWindow
+import com.vasmarfas.networkhelm.packs.QUERY_NO_COMMAND
 import com.vasmarfas.networkhelm.session.NativeObjects
 import com.vasmarfas.networkhelm.session.NativeRead
 import com.vasmarfas.networkhelm.session.NativeRun
@@ -37,6 +38,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -161,6 +163,16 @@ class NativeQueryWindowsTest {
         assertEquals("cancel", calls.last())
         assertEquals(mapOf("address" to "10.0.2.2"), objects.values)
         assertEquals(3, seen.size)
+    }
+
+    @Test
+    fun aCommandWindowSendsItsCommandOnceAndReadsNothing() = runTest {
+        val calls = ArrayList<String>()
+        val objects = Objects(calls, Run(calls, false, { log(row("*0", "0")) }))
+        val command = spec.copy(query = assertNotNull(spec.query).copy(start = 9, cancel = QUERY_NO_COMMAND, poll = QUERY_NO_COMMAND, close = true))
+        assertEquals(emptyList(), windows(objects).query(command, mapOf("id" to "*1A")).toList())
+        assertEquals(listOf("start", "cancel"), calls)
+        assertEquals(mapOf("id" to "*1A"), objects.values)
     }
 
     @Test

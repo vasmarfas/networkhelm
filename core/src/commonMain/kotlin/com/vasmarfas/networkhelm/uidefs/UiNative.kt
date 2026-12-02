@@ -101,7 +101,10 @@ internal fun nativeField(field: UiField, name: String, windows: Map<List<Long>, 
         val part = nativeField(UiField(field.label, element.kind.orEmpty(), true, null, element), name, windows, inside = true, editable = editable, writing = writing) ?: return null
         return PackNativeField(name, idKey(id) ?: return null, "multi", letter = id.take(1), flag = flag, negation = negation, parts = listOf(part), writable = editable && "multi" in writing && part.writable)
     }
-    val kind = node.kind?.takeIf { it in nativeKinds } ?: return null
+    // a password or a secret goes to the router as the string it is. One inside a list or a tuple would show in the text of its line, so it stays out
+    val secret = node.kind == "secret" || node.kind == "password"
+    if (secret && inside) return null
+    val kind = (if (secret) "string" else node.kind)?.takeIf { it in nativeKinds } ?: return null
     // a moment counted on the clock of the router since it started is no date
     if (kind == "dateandtime" && node.flag("relative")) return null
     // the child of a list says what its numbers are: ranges, communities of BGP written as two halves, intervals of a day, or addresses with a mask
@@ -143,6 +146,7 @@ internal fun nativeField(field: UiField, name: String, windows: Map<List<Long>, 
         optional = optional,
         default = if (flag == null && !optional) defaultOf(node.attrs["def"], kind, names, postfix) else null,
         choices = if (dynamic != null && (kind == "string" || kind == "multistring")) reference(dynamic.fields["path"], windows) else null,
+        secret = secret,
     )
 }
 

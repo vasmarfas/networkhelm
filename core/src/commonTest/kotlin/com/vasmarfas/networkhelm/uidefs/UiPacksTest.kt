@@ -355,6 +355,56 @@ class UiPacksTest {
         assertEquals("", path.first.labels.getValue("changelog"))
     }
 
+    @Test
+    fun theActionsOfAnEntryOnTheTableOfAListStandInThatListAndThoseOfARowInTheMenuOfTheRow() = runTest {
+        val files = "[{name:'Files',c:[{name:'Cloud Backup',title:'Cloud Backup',type:'map',path:[123,2],nameval:'Name',ro:1,c:[{name:'Name',type:'string',id:'sfe0010',width:140}," +
+            "{name:'Secret Download Key',type:'string',id:'s6'},{name:'Download',type:'contextmenu',link:[{dst:'id'}],open:'Files',tab:'Download Backup'}," +
+            "{name:'Remove',type:'contextmenu',autostart:1,link:[{dst:'id'}],open:'Files',tab:'Remove Backup'}]}," +
+            "{title:'Upload Backup',type:'action',path:[123,2],request:[{name:'Name',type:'opt',c:[{type:'string',id:'sfe0010'}]}]}," +
+            "{title:'Download Backup',type:'action',path:[123,2],request:[{name:'Number',type:'string',id:'sfe0001'}]}," +
+            "{title:'Remove Backup',type:'action',path:[123,2],request:[{name:'Number',type:'string',id:'sfe0001'}]}]}]"
+        val packs = uiWindowPacks(entries(files), RouterFacts(board = "x86"))
+        val list = packs.first { it.menu == listOf("Files") }.paths.values.single()
+        assertEquals(listOf("Download" to false, "Remove" to false, "Upload Backup" to true), list.menu.map { it.title to it.global })
+        val queries = packs.filter { it.hidden }.associate { it.window.title to it.window.tabs.single().path }
+        assertEquals(listOf("Download Backup", "Remove Backup", "Upload Backup").map(queries::getValue), list.menu.map { it.path })
+    }
+
+    @Test
+    fun theMenuOfARowOpensTheCommandWindowOfItsEntryForThatRow() = runTest {
+        val container = "[{name:'Container',c:[{name:'Container',title:'Container',type:'map',path:[146,1],c:[{name:'Name',type:'string',id:'sfe0010',width:100}," +
+            "{name:'Repull',type:'contextmenu',link:[{dst:'id'}],open:'Container',tab:'Repull'}]}," +
+            "{title:'Repull',type:'doit',path:[146],cmd:4,hide:1,c:[{name:'id',type:'number',id:'ufe0001',nonpublic:1},{name:'File',type:'string',id:'s1'}]}]}]"
+        val packs = uiWindowPacks(entries(container), RouterFacts(board = "x86"))
+        val list = packs.first { it.menu == listOf("Container") }.paths.values.single()
+        val repull = packs.single { it.window.title == "Repull" }
+        assertEquals(listOf("Repull" to repull.window.tabs.single().path), list.menu.map { it.title to it.path })
+        assertEquals(listOf("id" to ".id"), list.menu.single().fill.map { it.to to it.from })
+    }
+
+    @Test
+    fun aButtonOpensTheHiddenWindowOfItsEntry() = runTest {
+        val interfaces = "[{name:'Interfaces',c:[{name:'Interface List',title:'Interface List',type:'map',path:[20,91],c:[{name:'List',type:'string',id:'s1',width:100}," +
+            "{name:'Lists',type:'contextmenu',autostart:1,link:[],open:'Interfaces',tab:'Interface Lists'}]}," +
+            "{name:'Interface List',title:'Interface Lists',type:'map',path:[20,90],hide:1,c:[{name:'Name',type:'string',id:'sfe0010',width:150}]}," +
+            "{title:'Change Password',type:'item',path:[13,1],hide:1,setcmd:3,c:[{name:'New Password',type:'password',id:'s3'}]}]}]"
+        val pack = uiWindowPacks(entries(interfaces), RouterFacts(board = "x86")).single { it.menu == listOf("Interfaces") }
+        assertEquals(listOf("Interface List"), pack.window.tabs.map { it.title })
+        val lists = pack.paths.keys.single { pack.paths.getValue(it).native?.handler == listOf(20L, 90L) }
+        assertEquals(listOf("Lists" to lists), pack.paths.getValue(pack.window.tabs.single().path).links.map { it.title to it.path })
+        // a window that saves with a command of its own is no form the client can save
+        assertTrue(pack.paths.values.none { it.native?.handler == listOf(13L, 1L) })
+    }
+
+    @Test
+    fun aTableThatShowsSoManyRowsAtMostIsReadOverTheWinBoxPortUpToThem() = runTest {
+        val firewall = "[{name:'Firewall',group:'IP',c:[{name:'Connection',title:'Connections',type:'map',path:[20,32],autorefresh:5000,maxobjs:10000,ro:1,removable:1," +
+            "c:[{name:'Src. Address',type:'ipaddr',id:'u7',width:100},{name:'Dst. Address',type:'ipaddr',id:'u9',width:100}]}]}]"
+        val pack = uiWindowPacks(entries(firewall), RouterFacts(board = "x86")).single { it.menu == listOf("IP", "Firewall") }
+        assertEquals(listOf("Connections"), pack.window.tabs.map { it.title })
+        assertEquals(10000, pack.paths.getValue(pack.window.tabs.single().path).native?.most)
+    }
+
     private val controller = Router(
         mapOf(
             "" to (members("cmr") to emptyList()),
@@ -376,7 +426,7 @@ class UiPacksTest {
     private fun controllerEntry(devices: String = this.devices, resources: String = this.resources) =
         entries("[{name:'CMR Dashboard',dname:'Dashboard',section:'Controller',c:[{name:'Dashboard',title:'Dashboard',type:'item',path:[167,1],ro:1,c:[]}]}," +
             "{name:'CMR Devices',dname:'Devices',section:'Controller',c:[$devices,$resources]}," +
-            "{name:'CMR Alerts',dname:'Alerts',section:'Controller',c:[{name:'Rules',title:'Rules',type:'map',path:[167,5],maxobjs:50,nameval:'Name',c:[{name:'Name',type:'string',id:'sfe0010',width:100}]}]}]")
+            "{name:'CMR Alerts',dname:'Alerts',section:'Controller',c:[{name:'Rules',title:'Rules',type:'map',path:[167,5],nonpublic:1,nameval:'Name',c:[{name:'Name',type:'string',id:'sfe0010',width:100}]}]}]")
 
     @Test
     fun theFieldsOfAListTheConsoleDoesNotPrintAreReadByTheNativeChannelAndNamedAfterTheirTitles() = runTest {

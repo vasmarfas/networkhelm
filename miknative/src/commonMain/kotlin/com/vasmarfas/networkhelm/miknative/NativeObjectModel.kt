@@ -321,6 +321,8 @@ class NativeObjectModel(private val connection: NativeConnection, private val ow
 
     private suspend fun requested(query: PackQuery, name: String, text: String): List<Pair<Int, M2Value>> {
         val field = query.request.firstOrNull { it.name == name } ?: throw DeviceException(ErrorCategory.ArgumentValue, "$name is no field of this window")
+        // the row a command window works on is named by its id, *1A as the tables give it
+        if (field.key == ELEMENT_ID && text.startsWith("*")) return listOf(ELEMENT_ID to idOf(text))
         val tables = (listOf(field) + field.members + field.parts).mapNotNull { it.refers }.distinct()
         val names = text.isNotEmpty() && text.toLongOrNull() == null && (field.kind != "addr" || '%' in text)
         return encoded(field, text, if (names) tables.flatMap { named(it, emptySet()).entries }.associate { it.key to it.value } else null)

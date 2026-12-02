@@ -19,7 +19,17 @@
                 { "title": "Restore", "path": "system/backup/load" }
             ]
         },
-        "system/backup/cloud": { "bytes": ["size"] },
+        "system/backup/cloud": {
+            "columns": ["name", "size", "ros-version", "date", "status"],
+            "readonly": ["name", "size", "ros-version", "date", "status", "secret-download-key"],
+            "labels": { "ros-version": "RouterOS Version" },
+            "bytes": ["size"],
+            "menu": [
+                { "title": "Upload Backup", "path": "system/backup/cloud/upload-file", "global": true },
+                { "title": "Download", "path": "system/backup/cloud/download-file", "fill": [{ "to": "number", "from": ".id" }] },
+                { "title": "Remove", "path": "system/backup/cloud/remove-file", "fill": [{ "to": "number", "from": ".id" }] }
+            ]
+        },
         "system/backup/load": { "confirm": true }
     }
 }

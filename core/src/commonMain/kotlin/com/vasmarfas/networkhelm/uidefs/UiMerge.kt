@@ -34,6 +34,14 @@ private fun described(bundled: Pack, made: List<Pack>): Pack {
     }
     val primary = made.firstOrNull { it.menu == bundled.menu }
     val tabs = if (primary == null) bundled.window.tabs else mergedTabs(bundled.window.tabs, primary.window.tabs)
+    // a window of the object model that a bundled tab of its title stands for brings that tab the items of its rows and the actions of its table,
+    // as Upload Backup of Cloud Backup
+    for (dropped in primary?.window?.tabs.orEmpty().filter { tab -> tab.path.startsWith("$NATIVE_PATHS/") && tabs.none { it.path == tab.path } }) {
+        val own = tabs.firstOrNull { squeezed(it.title) == squeezed(dropped.title) } ?: continue
+        val from = paths[dropped.path] ?: continue
+        val into = paths[own.path] ?: continue
+        paths[own.path] = into.copy(menu = into.menu + from.menu.filter { item -> into.menu.none { squeezed(it.title) == squeezed(item.title) } })
+    }
     return Pack(bundled.schema, bundled.platform, bundled.menu, PackWindow(bundled.window.title, tabs), paths, forms, bundled.labels, bundled.since, bundled.until, bundled.native, bundled.prio)
 }
 
