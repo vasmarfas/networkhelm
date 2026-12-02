@@ -20,6 +20,7 @@ import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.SafeMode
 import com.vasmarfas.networkhelm.session.Stage
 import com.vasmarfas.networkhelm.session.polled
+import com.vasmarfas.networkhelm.session.present
 import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.TrustPolicy
@@ -189,6 +190,15 @@ class OpnsenseSession(
             )
             else -> MenuSchema(path, NodeKind.List, emptyList(), listOf("print"), rows(grid).flatMap { it.values.keys }.distinct().map { Argument(it, ValueType.Text(), readOnly = true) })
         }
+    }
+
+    // the menu asks only whether a list is there: one row of a search tells it, describe reads the whole table for its columns
+    override suspend fun has(path: MenuPath): Boolean {
+        if (path in SETTINGS) return true
+        val grid = grids.firstOrNull { it.path == path }
+        if (grid == null || grid.writable || grid.method == "GET") return super.has(path)
+        val one = JsonObject(mapOf("current" to JsonPrimitive(1), "rowCount" to JsonPrimitive(1), "sort" to JsonObject(emptyMap()), "searchPhrase" to JsonPrimitive("")))
+        return present { calls { api.call(grid.method, grid.search, one) } }
     }
 
     override fun watch(path: MenuPath, filter: Filter?, properties: List<String>?): Flow<ListEvent> = flow {

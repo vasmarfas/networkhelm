@@ -278,12 +278,15 @@ fun PathWindow(
     onClose: () -> Unit,
 ) {
     var settings by remember(spec) { mutableStateOf(false) }
+    // a tab the window has described already tells its kind, the others are outlined, which on most platforms reads as much as a description
     val kinds by produceState(emptyList<NodeKind?>(), session, spec, spec.tabs, settings) {
-        if (settings) value = spec.tabs.map { tab ->
-            try {
-                session.outline(tab.path).kind
-            } catch (e: DeviceException) {
-                null
+        if (settings) value = withContext(Dispatchers.Default) {
+            spec.tabs.map { tab ->
+                try {
+                    tab.recall?.schemas?.get(tab.path)?.kind ?: session.outline(tab.path).kind
+                } catch (e: DeviceException) {
+                    null
+                }
             }
         }
     }
@@ -344,8 +347,11 @@ private fun PathView(
     // the descriptions of the router may bring an open window another pack, and the menu is described as the pack says
     val described by produceState<Described?>(recall?.schemas?.get(path)?.let { Described(it.withDefaults(defaults).withRadios(radios), null) }, session, path, tab.shown?.native?.handler, defaults, combos, radios) {
         value = try {
-            // a table of the WinBox port needs no dropdowns, which its form reads when it opens; a query keeps them, as the interfaces of Torch
-            val asked = if (path.segments.firstOrNull() == NATIVE_PATHS && tab.shown?.native?.let { it.query == null } == true) session.outline(path) else session.describe(path)
+            // a table of the WinBox port needs no dropdowns, which its form reads when it opens; a query keeps them, as the interfaces of Torch. The
+            // description is parsed off the thread of the window
+            val asked = withContext(Dispatchers.Default) {
+                if (path.segments.firstOrNull() == NATIVE_PATHS && tab.shown?.native?.let { it.query == null } == true) session.outline(path) else session.describe(path)
+            }
             val schema = asked.withCombos(combos, session.comboCounts(combos))
             recall?.schemas?.set(path, schema)
             Described(schema.withDefaults(defaults).withRadios(radios), null)
@@ -371,7 +377,9 @@ private fun PathView(
         schema?.kind == NodeKind.Settings -> {
             val spec = remember(tab) { ItemSpec(tab.title, path, null, tab.shown, tab.form, tab.labels) }
             LaunchedEffect(Unit) { onSettings() }
-            ItemForm(session, spec, onTitle = {}, onClose = onClose, onCopy = {}, onOpenWindow = onOpenWindow, onShown = onFilled, onFit = onFit)
+            // the description the window read is the form's, which a table of the WinBox port outlined without dropdowns asks again
+            val described = schema.takeUnless { path.segments.firstOrNull() == NATIVE_PATHS && tab.shown?.native?.let { it.query == null } == true }
+            ItemForm(session, spec, onTitle = {}, onClose = onClose, onCopy = {}, onOpenWindow = onOpenWindow, onShown = onFilled, onFit = onFit, described = described)
         }
         schema?.kind == NodeKind.Command -> CommandView(session, tab, schema, onClose)
         else -> Note(stringResource(Res.string.window_not_ready))
@@ -1133,10 +1141,9 @@ internal fun present(session: DeviceSession, links: List<PackLink>): List<PackLi
         value = links.filter { it.window == null }.map { link ->
             async {
                 try {
-                    session.outline(MenuPath.parse(link.path))
-                    null
+                    link.path.takeUnless { session.has(MenuPath.parse(it)) }
                 } catch (e: DeviceException) {
-                    link.path.takeIf { e.category == ErrorCategory.MissingItem }
+                    null
                 }
             }
         }.awaitAll().filterNotNull().toSet()

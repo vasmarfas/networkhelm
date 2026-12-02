@@ -83,6 +83,13 @@ class VyosTest {
     }
 
     @Test
+    fun theMenuOutlinesAListWithoutReadingTheConfiguration() = runTest {
+        val router = Router(config)
+        assertEquals(NodeKind.List, session(router).outline(ETHERNET).kind)
+        assertEquals(emptyList(), router.calls)
+    }
+
+    @Test
     fun theListsShowTheLeavesOfEachElementUnderTheirNamesInTheCli() = runTest {
         val session = session()
         val ethernet = (session.watch(ETHERNET).first() as ListEvent.Snapshot).items
@@ -272,7 +279,7 @@ class VyosTest {
         val trust = TrustPolicy(MemoryTrustStore()) { false }
         val session = connectVyos(VyosLogin("192.0.2.1", "rd-test-key"), trust, server::open)
         assertEquals(listOf("rd-test-vyos", "1.4.3"), listOf(session.device.identity, session.device.version))
-        assertTrue(server.requests.first().endsWith("""{"op":"exists","path":["system","host-name"],"key":"rd-test-key"}"""), server.requests.first())
+        assertTrue(server.requests.any { it.endsWith("""{"op":"exists","path":["system","host-name"],"key":"rd-test-key"}""") }, server.requests.joinToString("\n"))
         val failed = assertFailsWith<DeviceException> { session.remove(NAT, listOf("100")) }
         assertEquals(ErrorCategory.ArgumentValue to "Commit failed: [ nat ]\nrd-test: translation address is required", failed.category to failed.message)
         val refused = assertFailsWith<DeviceException> { connectVyos(VyosLogin("192.0.2.1", "rd-test-wrong"), trust, server::open) }

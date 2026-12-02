@@ -23,6 +23,7 @@ import com.vasmarfas.networkhelm.packs.bundledPacks
 import com.vasmarfas.networkhelm.search.span
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.TextStore
+import com.vasmarfas.networkhelm.session.present
 import com.vasmarfas.networkhelm.session.rows
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -774,6 +775,9 @@ class RouterOsLayer(private val base: DeviceSession) : DeviceSession by base {
     }
 
     override suspend fun outline(path: MenuPath): MenuSchema = describe(path)
+
+    // the paths of the layer are not the ones of OpenWrt beneath it
+    override suspend fun has(path: MenuPath): Boolean = present { outline(path) }
 
     override fun watch(path: MenuPath, filter: Filter?, properties: List<String>?): Flow<ListEvent> {
         val face = faces[path]

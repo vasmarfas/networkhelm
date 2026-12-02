@@ -23,6 +23,8 @@ import com.vasmarfas.networkhelm.transport.ByteStream
 import com.vasmarfas.networkhelm.transport.TrustPolicy
 import com.vasmarfas.networkhelm.transport.openTlsTrusted
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,13 +74,18 @@ class VyosSession(
         MenuPath.parse("status/log") to { log(show("log", "tail", "500")) },
     )
 
-    override suspend fun describe(path: MenuPath): MenuSchema = calls {
+    override suspend fun describe(path: MenuPath): MenuSchema = schema(path, full = true)
+
+    // the menu and the kinds of the tabs need no fields, which VyOS reads from its configuration
+    override suspend fun outline(path: MenuPath): MenuSchema = schema(path, full = false)
+
+    private suspend fun schema(path: MenuPath, full: Boolean): MenuSchema = calls {
         val depth = path.segments.size
         val children = (lists + settings + shown.keys).filter { it.segments.size > depth && it.segments.take(depth) == path.segments }.map { it.segments[depth] }.distinct()
         when (path) {
-            in lists -> MenuSchema(path, NodeKind.List, emptyList(), listOf("print", "add", "set", "remove"), arguments(path, elements(node(path))))
+            in lists -> MenuSchema(path, NodeKind.List, emptyList(), listOf("print", "add", "set", "remove"), if (full) arguments(path, elements(node(path))) else emptyList())
             in shown -> MenuSchema(path, NodeKind.List, emptyList(), listOf("print"), emptyList())
-            in settings -> MenuSchema(path, NodeKind.Settings, children, listOf("print", "set"), arguments(path, listOf(node(path))))
+            in settings -> MenuSchema(path, NodeKind.Settings, children, listOf("print", "set"), if (full) arguments(path, listOf(node(path))) else emptyList())
             else -> if (children.isEmpty()) throw missing(path) else MenuSchema(path, NodeKind.Directory, children, emptyList(), emptyList())
         }
     }
@@ -255,12 +262,18 @@ class VyosLogin(val host: String, val key: String, val port: Int = 443)
 suspend fun connectVyos(login: VyosLogin, trust: TrustPolicy, open: suspend () -> ByteStream = { openTlsTrusted(login.host, login.port, trust) }): VyosSession {
     stage(Stage.LoggingIn)
     val api = HttpsVyos(login.host, login.key, open)
-    val named = exists(api, listOf("system", "host-name"))
-    val info = try {
-        api.info() as? JsonObject
-    } catch (e: DeviceException) {
-        if (e.category != ErrorCategory.MissingItem) throw e
-        null
+    // exists goes with the key and so tells a wrong one at the login, /info needs none: the two go at once
+    val (named, info) = coroutineScope {
+        val named = async { exists(api, listOf("system", "host-name")) }
+        val info = async {
+            try {
+                api.info() as? JsonObject
+            } catch (e: DeviceException) {
+                if (e.category != ErrorCategory.MissingItem) throw e
+                null
+            }
+        }
+        named.await() to info.await()
     }
     fun text(key: String) = (info?.get(key) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }
     val hostname = text("hostname") ?: if (named) (api.call("retrieve", command("returnValue", listOf("system", "host-name"))) as? JsonPrimitive)?.contentOrNull else null

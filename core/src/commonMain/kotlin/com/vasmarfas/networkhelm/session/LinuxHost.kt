@@ -12,6 +12,8 @@ import com.vasmarfas.networkhelm.openwrt.quote
 import com.vasmarfas.networkhelm.ssh.SshSession
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -51,6 +53,7 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
     private var cpu: List<Long>? = null
     private var cpuLoad: String? = null
     private var found: Set<String>? = null
+    private val finding = Mutex()
 
     // packages put in or taken out change the tools, and with them the windows of the menu
     val toolsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -112,8 +115,8 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
     ) + firewall.tables + packages.tables + storage.tables + logs.tables + vpn.tables + proxy.tables + docker.tables + proxmox.tables
 
     // the tools of the host by name, wherever they lie: over SSH Debian and openSUSE leave /usr/sbin out of PATH, and
-    // command -v of busybox answers for the first name only
-    suspend fun tools(): Set<String> = found ?: ssh.exec(TOOLS).output.lines().map { it.trim() }.filter { it.isNotEmpty() }.toSet().also { found = it }
+    // command -v of busybox answers for the first name only. The menu asks for them from every table at the login, so they are looked for once
+    suspend fun tools(): Set<String> = found ?: finding.withLock { found ?: ssh.exec(TOOLS).output.lines().map { it.trim() }.filter { it.isNotEmpty() }.toSet().also { found = it } }
 
     suspend fun traffic(): Map<String, List<Long>> = output("cat /proc/net/dev").lines().drop(2).mapNotNull { line ->
         val name = line.substringBefore(':', "").trim().ifEmpty { return@mapNotNull null }

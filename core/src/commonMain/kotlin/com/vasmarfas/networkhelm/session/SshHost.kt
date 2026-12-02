@@ -66,14 +66,19 @@ class SshHostSession(
     override fun hostCommand(path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String, String?>): String? =
         if (linux) host.tables[path.toString()]?.shown?.invoke(kind, ids, values) else null
 
-    override suspend fun describe(path: MenuPath): MenuSchema = calls {
+    override suspend fun describe(path: MenuPath): MenuSchema = schema(path, full = true)
+
+    // the menu and the kinds of the tabs need no types of the fields, which a table reads from the host
+    override suspend fun outline(path: MenuPath): MenuSchema = schema(path, full = false)
+
+    private suspend fun schema(path: MenuPath, full: Boolean): MenuSchema = calls {
         val known = listOf(FILES) + if (linux) host.tables.filter { it.value.present() }.keys.map(MenuPath::parse) else emptyList()
         val children = known.flatMap { key -> (1..key.segments.size).map { MenuPath(key.segments.take(it)) } }.filter { it.parent == path }.map { it.segments.last() }.distinct().sorted()
         val table = if (path == FILES) null else table(path)
         when {
             path == FILES -> MenuSchema(path, NodeKind.List, emptyList(), listOf("print", "remove"), FILE_FIELDS.map { Argument(it, ValueType.Text(), readOnly = true) })
             table != null -> {
-                val typed = table.arguments()
+                val typed = if (full) table.arguments() else emptyList()
                 MenuSchema(
                     path, if (table.settings) NodeKind.Settings else NodeKind.List, children,
                     listOf("print") + listOfNotNull("add".takeIf { table.add != null }, "set".takeIf { table.set != null }, "remove".takeIf { table.remove != null }, "move".takeIf { table.move != null }) + table.commands + table.streams.keys,

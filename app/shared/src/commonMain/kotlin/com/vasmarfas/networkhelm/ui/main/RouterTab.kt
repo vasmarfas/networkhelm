@@ -576,10 +576,9 @@ class RouterTab(
             async {
                 path.takeIf {
                     path.parent?.let { listed[it]?.await() }?.contains(path.segments.last()) != true && try {
-                        session.outline(path)
-                        false
+                        !session.has(path)
                     } catch (e: DeviceException) {
-                        e.category == ErrorCategory.MissingItem
+                        false
                     }
                 }
             }
@@ -1017,10 +1016,9 @@ class RouterTab(
             paths.filter { path -> path.parent?.let { known[it] } == null }.map { path ->
                 async {
                     try {
-                        session.outline(path)
-                        null
+                        path.takeUnless { session.has(it) }
                     } catch (e: DeviceException) {
-                        path.takeIf { e.category == ErrorCategory.MissingItem }
+                        null
                     }
                 }
             }.awaitAll().filterNotNull().toSet()

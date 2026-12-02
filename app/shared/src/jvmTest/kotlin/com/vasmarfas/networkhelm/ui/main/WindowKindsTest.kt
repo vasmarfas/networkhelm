@@ -45,6 +45,7 @@ import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.packs.MenuEntry
 import com.vasmarfas.networkhelm.packs.bundledPacks
 import com.vasmarfas.networkhelm.session.DeviceSession
+import com.vasmarfas.networkhelm.session.present
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
 import kotlinx.coroutines.flow.Flow
@@ -112,6 +113,8 @@ class WindowKindsTest {
                 if (path.segments.lastOrNull() in setOf("adlist", "forwarders")) throw DeviceException(ErrorCategory.MissingItem, "no such command prefix") else router.describe(path)
 
             override suspend fun outline(path: MenuPath): MenuSchema = describe(path)
+
+            override suspend fun has(path: MenuPath): Boolean = present { describe(path) }
         }
         show(older, MenuEntry("DNS", dns.toString()))
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Static")).fetchSemanticsNodes().isNotEmpty() }

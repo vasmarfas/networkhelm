@@ -28,6 +28,9 @@ interface DeviceSession {
 
     suspend fun outline(path: MenuPath): MenuSchema = describe(path)
 
+    // the menu and the tabs of a window ask only whether a path is there, which a platform that knows its paths answers without reading them
+    suspend fun has(path: MenuPath): Boolean = present { outline(path) }
+
     // whether the native channel serves the window of a query under a console path; a router that refused the query has given the window back to the console
     fun nativeStands(path: MenuPath): Boolean = true
 
@@ -90,6 +93,15 @@ interface DeviceSession {
     val fileChannel: SftpClient? get() = null
 
     fun close()
+}
+
+// false for a path the device has not, any other error goes up
+suspend fun present(ask: suspend () -> Unit): Boolean = try {
+    ask()
+    true
+} catch (e: DeviceException) {
+    if (e.category != ErrorCategory.MissingItem) throw e
+    false
 }
 
 interface SafeMode {

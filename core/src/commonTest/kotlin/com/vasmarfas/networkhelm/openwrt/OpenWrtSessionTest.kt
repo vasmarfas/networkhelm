@@ -3,6 +3,8 @@ package com.vasmarfas.networkhelm.openwrt
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.MenuPath
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -41,6 +43,21 @@ class OpenWrtSessionTest {
         )
         assertEquals(1, session.safeMode.actions.first())
         assertEquals(2, polls)
+    }
+
+    @Test
+    fun theMenuAsksOnlyWhetherAConfigIsThere() = runTest {
+        val asked = mutableListOf<String>()
+        val session = session(
+            Router { call ->
+                asked += call
+                """{"values":{}}"""
+            },
+        )
+        assertTrue(session.has(MenuPath.parse("network/interface")))
+        assertEquals(listOf("uci get"), asked)
+        assertFalse(session.has(MenuPath.parse("network/interface/lan")))
+        assertFalse(session(Router { throw UbusException(UbusStatus.NOT_FOUND) }).has(MenuPath.parse("mwan3/rule")))
     }
 
     @Test

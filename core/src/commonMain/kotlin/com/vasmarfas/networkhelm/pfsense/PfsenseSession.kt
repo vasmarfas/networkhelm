@@ -21,11 +21,15 @@ import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.SafeMode
 import com.vasmarfas.networkhelm.session.Stage
 import com.vasmarfas.networkhelm.session.polled
+import com.vasmarfas.networkhelm.session.present
 import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.TrustPolicy
 import com.vasmarfas.networkhelm.transport.openTlsTrusted
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +39,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -99,6 +105,7 @@ class PfsenseSession(
     override val safeMode: SafeMode = Apply()
 
     private var models: Map<String, JsonObject>? = null
+    private val modelling = Mutex()
 
     private var interfaceNames = emptyMap<String, String>()
     private var ruleNames = emptyMap<String, String>()
@@ -119,6 +126,14 @@ class PfsenseSession(
             }
             else -> MenuSchema(path, NodeKind.List, emptyList(), listOf("print"), rows(endpoint).flatMap { it.values.keys }.distinct().map { Argument(it, ValueType.Text(), readOnly = true) })
         }
+    }
+
+    // the menu asks only whether a table is there, which one row tells: describe reads a table whole, and a log names its interfaces and rules too
+    override suspend fun has(path: MenuPath): Boolean {
+        if (path == RESOURCE) return true
+        val endpoint = endpoints.firstOrNull { it.path == path }
+        if (endpoint == null || endpoint.writable) return super.has(path)
+        return present { calls { api.call("GET", endpoint.many, mapOf("limit" to "1"), null) } }
     }
 
     override fun watch(path: MenuPath, filter: Filter?, properties: List<String>?): Flow<ListEvent> = if (path == RESOURCE) {
@@ -227,11 +242,14 @@ class PfsenseSession(
 
     private suspend fun model(endpoint: Endpoint): Map<String, JsonObject>? {
         val one = endpoint.one ?: return null
-        val known = models ?: try {
-            schemas(api.call("GET", "schema/openapi", emptyMap(), null) as? JsonObject)
-        } catch (e: DeviceException) {
-            emptyMap()
-        }.also { models = it }
+        // the tables of the menu ask for the document at once at the login, and it is read once
+        val known = models ?: modelling.withLock {
+            models ?: try {
+                schemas(api.call("GET", "schema/openapi", emptyMap(), null) as? JsonObject)
+            } catch (e: DeviceException) {
+                emptyMap()
+            }.also { models = it }
+        }
         return known[one]?.entries?.mapNotNull { (name, property) -> (property as? JsonObject)?.let { name to it } }?.toMap()
     }
 
@@ -327,9 +345,9 @@ class PfsenseLogin(val host: String, val user: String, val secret: String, val p
 suspend fun connectPfsense(login: PfsenseLogin, trust: TrustPolicy): PfsenseSession {
     stage(Stage.LoggingIn)
     val api = HttpsPfsense(login.host, login.user, login.secret) { openTlsTrusted(login.host, login.port, trust) }
-    val hostname = api.call("GET", "system/hostname", emptyMap(), null) as? JsonObject
-    val version = api.call("GET", "system/version", emptyMap(), null) as? JsonObject
-    val status = api.call("GET", "status/system", emptyMap(), null) as? JsonObject
+    val (hostname, version, status) = coroutineScope {
+        listOf("system/hostname", "system/version", "status/system").map { path -> async { api.call("GET", path, emptyMap(), null) as? JsonObject } }.awaitAll()
+    }
     fun text(json: JsonObject?, key: String) = json?.get(key)?.let(::flat).orEmpty()
     val device = DeviceInfo(
         Platform.Pfsense,

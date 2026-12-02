@@ -46,6 +46,8 @@ class OpenCostTest {
 
         override suspend fun outline(path: MenuPath): MenuSchema = router.describe(path).also { outlined += path.toString() }
 
+        override suspend fun has(path: MenuPath): Boolean = router.has(path).also { outlined += path.toString() }
+
         override fun watch(path: MenuPath, filter: Filter?, properties: List<String>?): Flow<ListEvent> {
             watched += path.toString() to filter
             return router.watch(path, filter, properties)

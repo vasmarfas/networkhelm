@@ -46,6 +46,16 @@ class OpnsenseSessionTest {
     private fun session(answers: Map<String, String>) = Api(answers).let { it to OpnsenseSession(it, device) }
 
     @Test
+    fun theMenuAsksOneRowOfTheLogAndNothingOfTheFirmware() = runTest {
+        val (api, session) = session(mapOf("POST diagnostics/log/core/system" to """{"rows":[],"total":0}"""))
+        assertTrue(session.has(MenuPath.parse("log/system")))
+        assertTrue(session.has(MenuPath.parse("system/firmware")))
+        assertFalse(session.has(MenuPath.parse("services/kea-leases")))
+        assertEquals(listOf("diagnostics/log/core/system", "kea/leases4/search"), api.calls.map { it.second })
+        assertEquals("1", api.calls.first().third?.get("rowCount")?.jsonPrimitive?.content)
+    }
+
+    @Test
     fun aModelListTakesItsFieldsAndChoicesFromTheTemplateOfANewElement() = runTest {
         val (_, session) = session(mapOf("GET firewall/alias/get_item" to template))
         val schema = session.describe(MenuPath.parse("firewall/alias"))

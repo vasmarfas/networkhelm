@@ -21,6 +21,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class PfsenseSessionTest {
@@ -50,6 +51,16 @@ class PfsenseSessionTest {
         """{"id":1,"type":"block","interface":["wan","lan"],"ipprotocol":"inet46","source":"any","destination_port":"8291","disabled":true,"tracker":1700000001,"descr":"rd-test"}]"""
 
     private fun session(answers: Map<String, String>) = Api(answers).let { it to PfsenseSession(it, device) }
+
+    @Test
+    fun theMenuAsksOneLineOfALog() = runTest {
+        val (api, session) = session(mapOf("GET status/logs/system" to "[]"))
+        assertTrue(session.has(MenuPath.parse("log/system")))
+        assertFalse(session.has(MenuPath.parse("log/firewall")))
+        assertTrue(session.has(MenuPath.parse("system/resource")))
+        assertEquals(listOf("GET status/logs/system", "GET status/logs/firewall"), api.calls.map { it.first })
+        assertTrue(api.calls.all { it.second == mapOf("limit" to "1") }, api.calls.toString())
+    }
 
     @Test
     fun theFieldsOfARuleComeFromTheOpenApiOfTheFirewall() = runTest {

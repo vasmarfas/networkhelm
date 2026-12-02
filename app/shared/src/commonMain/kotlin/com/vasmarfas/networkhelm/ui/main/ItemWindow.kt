@@ -151,6 +151,7 @@ import com.vasmarfas.networkhelm.ui.theme.Theme
 import com.vasmarfas.networkhelm.ui.theme.on
 import com.vasmarfas.networkhelm.ui.theme.tintOf
 import com.vasmarfas.networkhelm.ui.workspace.VerticalScrollbar
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
@@ -161,6 +162,7 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import kotlinx.coroutines.withContext
 import networkhelm.app.shared.generated.resources.Res
 import networkhelm.app.shared.generated.resources.command_question
 import networkhelm.app.shared.generated.resources.copy_item_command
@@ -201,6 +203,8 @@ fun ItemForm(
     onCopy: (Map<String, String>) -> Unit,
     onOpenWindow: (MenuEntry) -> Unit,
     onShown: () -> Unit = {},
+    // the description the window around the form has read already, with its defaults
+    described: MenuSchema? = null,
     onFit: (Dp) -> Unit = {},
 ) {
     val palette = Theme.palette
@@ -241,9 +245,9 @@ fun ItemForm(
     LaunchedEffect(session, spec.path, linked) {
         if (!linked) return@LaunchedEffect
         try {
-            val described = session.describe(spec.path).withDefaults(spec.shown?.defaults.orEmpty()).withRadios(spec.shown?.radios.orEmpty())
-            if (spec.id == null && spec.name == null && spec.prefill.isEmpty()) described.prefill.forEach { (field, value) -> if (!form.touched(field)) form.edit(field, value) }
-            schema = described
+            val asked = described ?: withContext(Dispatchers.Default) { session.describe(spec.path) }.withDefaults(spec.shown?.defaults.orEmpty()).withRadios(spec.shown?.radios.orEmpty())
+            if (spec.id == null && spec.name == null && spec.prefill.isEmpty()) asked.prefill.forEach { (field, value) -> if (!form.touched(field)) form.edit(field, value) }
+            schema = asked
         } catch (e: DeviceException) {
             problem = e.message
         }

@@ -24,6 +24,7 @@ import com.vasmarfas.networkhelm.session.SafeMode
 import com.vasmarfas.networkhelm.session.TextStore
 import com.vasmarfas.networkhelm.session.keep
 import com.vasmarfas.networkhelm.session.polled
+import com.vasmarfas.networkhelm.session.present
 import com.vasmarfas.networkhelm.ssh.SftpClient
 import com.vasmarfas.networkhelm.ssh.SshSession
 import kotlinx.coroutines.CancellationException
@@ -140,6 +141,10 @@ class OpenWrtSession(
             }
         }
     }
+
+    // the menu asks only whether a config is there, without the forms of LuCI and the choices that describe reads
+    override suspend fun has(path: MenuPath): Boolean =
+        live.has(path) || tools.schema(path) != null || path.segments.isEmpty() || path.segments.size <= 2 && present { deviceErrors { uci.sections(path.segments[0]) } }
 
     override fun watch(path: MenuPath, filter: Filter?, properties: List<String>?): Flow<ListEvent> =
         ((if (live.has(path)) live.follow(path) { polled(path, filter) } else null) ?: polled(path, filter)).catch { throw it.toDeviceException() }
