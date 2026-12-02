@@ -37,3 +37,29 @@ internal fun UiNode.settled(facts: RouterFacts?): UiNode? = when {
     shown(facts) -> UiNode(kind, attrs - "pred", children)
     else -> null
 }
+
+// a condition of a window that asks only about the router, as Overall Stats of an ethernet on no x86, is answered once: what stands under a condition
+// that holds stands without it, and what stands under one that fails goes, a tab with all it holds
+internal fun UiNode.answered(facts: RouterFacts?): UiNode {
+    if (facts == null) return this
+    val answers = children.filter { it.kind == "cond" && it.name != null && it.children.isNotEmpty() && it.children.all { rule -> rule.text("on") == null } }
+        .mapNotNull { cond -> cond.children.map { rule -> rule.attrs["pred"]?.let { holds(it, facts) } }.takeIf { null !in it }?.let { cond.name to (false !in it) } }.toMap()
+    if (answers.isEmpty()) return this
+    val kept = ArrayList<UiNode>()
+    var dropping = false
+    for (node in children) {
+        if (node.kind == "tab") dropping = false
+        if (node.kind == "cond" && node.name in answers) continue
+        // the parts of the window that follow the fields of its last tab are the window's, not the tab's
+        val gone = dropping && node.kind !in WINDOW_KINDS
+        when (node.text("on")?.let(answers::get)) {
+            false -> if (node.kind == "tab") dropping = true
+            true -> if (!gone) kept += UiNode(node.kind, node.attrs - "on", node.children)
+            null -> if (!gone) kept += node
+        }
+    }
+    return UiNode(kind, attrs, kept)
+}
+
+// the parts of a window that are no fields of a tab: its conditions, flags, buttons and the marks of its rows
+internal val WINDOW_KINDS = setOf("cond", "flag", "enable", "comment", "dynamic", "about", "statusbar", "doit", "contextmenu", "active", "columnalias")

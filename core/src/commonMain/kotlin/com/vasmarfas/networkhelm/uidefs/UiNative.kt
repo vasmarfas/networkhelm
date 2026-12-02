@@ -16,6 +16,8 @@ private val nativeKinds = setOf(
 
 private val wrappers = setOf("opt", "not", "union")
 
+private val elementNamed = setOf("multinumber", "multibignumber", "multinetwork", "multitristate", "multibits")
+
 private const val MAX_WRAPPERS = 10
 
 // the interface of an address is a row of the table of interfaces, which every router has at the same place
@@ -30,16 +32,18 @@ internal val kibiSizes = setOf("kbytes")
 
 internal val groupedNumbers = setOf("bignumber", "bigdecimal", "decimal")
 
-// a tuple is read a part at a time: Bandwidth (Tx and Rx) as two fields, Last Minute (In/Out) as In and Out, Orig./Repl. Bytes as Orig. Bytes and Repl. Bytes
+// a tuple is read a part at a time: Bandwidth (Tx and Rx) as two fields, Last Minute (In/Out) as In and Out, Orig./Repl. Bytes as Orig. Bytes and Repl. Bytes,
+// FP Tx/Rx Rate as FP Tx Rate and FP Rx Rate, whatever its parts are called, so that a form shows the pair in one line, as WinBox does
 internal fun UiField.parts(): List<UiField>? {
     if (kind != "tuple") return null
     val base = label.substringBefore(" (")
     val named = label.substringAfter(" (", "").substringBefore(')').split('/').map(String::trim).filter { it.isNotEmpty() }
     val parts = node.children.filter { it.text("id") != null }
-    val shared = label.substringAfter(' ', "")
-    val leading = label.substringBefore(' ').split('/').takeIf { named.isEmpty() && shared.isNotEmpty() && it.size > 1 && it.size == parts.size }
+    val words = label.split(' ')
+    val slashed = words.indexOfFirst { '/' in it }.takeIf { at -> named.isEmpty() && words.size > 1 && at >= 0 && words[at].split('/').size == parts.size && parts.size > 1 }
     return parts.mapIndexed { at, part ->
-        val title = if (leading != null && part.label.isNullOrEmpty()) "${leading[at]} $shared" else "$base ${part.label.orEmpty().ifEmpty { named.getOrNull(at) ?: "${at + 1}".takeIf { parts.size > 1 }.orEmpty() }}".trim()
+        val title = if (slashed != null) words.mapIndexed { index, word -> if (index == slashed) word.split('/')[at] else word }.joinToString(" ")
+        else "$base ${part.label.orEmpty().ifEmpty { named.getOrNull(at) ?: "${at + 1}".takeIf { parts.size > 1 }.orEmpty() }}".trim()
         UiField(title, part.kind.orEmpty(), true, part.number("width")?.toInt() ?: node.number("width")?.toInt(), part.inheriting(node.text("postfix")), needs)
     }.takeIf { it.isNotEmpty() }
 }
@@ -68,7 +72,7 @@ internal fun nativeField(field: UiField, name: String, windows: Map<List<Long>, 
     while (node.kind == "opt" || node.kind == "not") {
         val own = node.text("id")?.let(::idKey)
         if (node.kind == "opt") flag = own else negation = own
-        node = node.children.firstOrNull { it.text("id") != null || it.kind in wrappers || inside && (it.kind == "tuple" || it.kind == "addr") } ?: return null
+        node = node.children.firstOrNull { it.text("id") != null || it.kind in wrappers || it.kind == "tuple" || inside && it.kind == "addr" } ?: return null
     }
     flag = flag ?: node.text("optid")?.let(::idKey)
     // an enumeration with a node of another kind inside takes a value of that kind besides the names it lists, both under the one id
@@ -85,9 +89,10 @@ internal fun nativeField(field: UiField, name: String, windows: Map<List<Long>, 
         return members.takeIf { all -> all.isNotEmpty() && all.none { it.key == NATIVE_NO_KEY } }
             ?.let { PackNativeField(name, it.first().key, "union", flag = flag, negation = negation, members = it, writable = editable && it.all { member -> member.writable }) }
     }
-    if (inside && node.kind == "tuple") {
-        val parts = node.children.map { nativeField(UiField(it.label.orEmpty(), it.kind.orEmpty(), true, null, it), name, windows, inside = true) ?: return null }
-        return parts.takeIf { it.isNotEmpty() }?.let { PackNativeField(name, NATIVE_NO_KEY, "tuple", flag = flag, negation = negation, parts = it, separator = node.text("sep")) }
+    // a tuple behind the flag of an optional field or a negation, as Nth of a rule and Limit of its Connection Limit, reads as its parts
+    if (node.kind == "tuple" && (inside || flag != null || negation != null)) {
+        val parts = node.children.map { nativeField(UiField(it.label.orEmpty(), it.kind.orEmpty(), true, null, it), name, windows, inside = true, editable = editable, writing = writing) ?: return null }
+        return parts.takeIf { it.isNotEmpty() }?.let { PackNativeField(name, NATIVE_NO_KEY, "tuple", flag = flag, negation = negation, parts = it, separator = node.text("sep"), writable = editable && it.all { part -> part.writable }) }
     }
     if (inside && node.kind == "addr" && node.text("id") == null) return PackNativeField(name, NATIVE_NO_KEY, "addr", refers = INTERFACE_NAMES, flag = flag, negation = negation)
     if (node.kind == "multi") {
@@ -105,7 +110,8 @@ internal fun nativeField(field: UiField, name: String, windows: Map<List<Long>, 
     if (kind == "multinumberrange" && child?.kind != "numberrange" && child?.kind != "community" && intervals == null || kind == "multinetwork" && child?.kind != "network") return null
     val id = node.text("id") ?: return null
     val key = idKey(id) ?: return null
-    val described = if (kind == "multinumber" || kind == "multibignumber" || kind == "multinetwork") node.children.firstOrNull() ?: node else node
+    // the element of a list or of a set of bits names its values, as the flags of TCP Flags of a rule
+    val described = if (kind in elementNamed) node.children.firstOrNull() ?: node else node
     val values = described.attrs["values"] as? JgObject
     val dynamic = dynamicOf(values)
     // the rows of a window behind a name for all or a list of names stand where the router describes it, and a window it does not describe leaves the names alone
@@ -125,11 +131,35 @@ internal fun nativeField(field: UiField, name: String, windows: Map<List<Long>, 
         intervals != null -> "multiintervalrange"
         else -> kind
     }
+    val names = if (kind == "numflag") flagLetters(node) else valueNames(values)
+    // a word after a number stands a space apart, 31 p/s as WinBox shows it, and a rate takes the prefix of its unit right before it
+    val postfix = node.text("postfix")?.let { unit -> if (kind != "unit" && kind != "bigunit" && unit.firstOrNull()?.isLetter() == true) " $unit" else unit }
+    // a group is set or not as a whole, as WinBox opens and closes it
+    val optional = node.flag("opt") || field.node.flag("opt") || kind == "group"
     return PackNativeField(
-        name, key, shown, if (kind == "numflag") flagLetters(node) else valueNames(values), (described.number("scale") ?: node.number("scale"))?.toInt(), node.text("postfix"), refers, id.take(1), flag, pair,
+        name, key, shown, names, (described.number("scale") ?: node.number("scale"))?.toInt(), postfix, refers, id.take(1), flag, pair,
         described.flag("range"), negation, separator = intervals?.text("sep"), writable = editable && shown in writing,
         offered = dynamic != null && (kind == "string" || kind == "multistring"),
+        optional = optional,
+        default = if (flag == null && !optional) defaultOf(node.attrs["def"], kind, names, postfix) else null,
+        choices = if (dynamic != null && (kind == "string" || kind == "multistring")) reference(dynamic.fields["path"], windows) else null,
     )
+}
+
+// the default of a field in the words the reader writes its value in; a kind whose words the default does not tell has none. A new record of
+// WinBox starts at zero, so an enumeration without a default shows the name of 0, accept of the action of a rule
+private fun defaultOf(def: JgValue?, kind: String, names: Map<Long, String>, postfix: String?): String? = when (def) {
+    null -> names[0L].takeIf { kind == "enm" }
+    is JgString -> def.text.takeIf { kind == "string" && it.isNotEmpty() }
+    is JgNumber -> def.value.toLong().let { number ->
+        when (kind) {
+            "enm" -> names[number]
+            "bool", "flag" -> names[number] ?: (number != 0L).toString()
+            "number", "integer" -> names[number] ?: (number.toString() + postfix.orEmpty())
+            else -> null
+        }
+    }
+    else -> null
 }
 
 // a flag number names the values it may hold in a map of the node: under each the name and the letter that stands for it

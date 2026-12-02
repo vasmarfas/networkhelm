@@ -852,11 +852,59 @@ class RouterTab(
         }
         if (native == null) {
             view = MenuView.WinBox
+            if (ownMenu()) return
             loadMenu(bundledMenu(base.device.platform).worded(words))
             return
         }
         plainPacks = plainPacks + native.packs.filter { own -> plainPacks.none { it.menu == own.menu } }
         loadMenu(native.menu, native = true)
+    }
+
+    // with the forms from the descriptions the menu is the router's own, each entry a window of its descriptions placed by their priority as WinBox places
+    // them, beside the windows of the app the descriptions have not, as New Terminal; the console is asked nothing for it
+    private suspend fun ownMenu(): Boolean {
+        if (base.device.platform != Platform.RouterOs || !base.ownWindows()) return false
+        val load = ++loads
+        val made = try {
+            session.packs(storage)
+        } catch (e: DeviceException) {
+            cut = true
+            return false
+        }
+        if (made.isEmpty()) return false
+        if (load != loads) return true
+        fun apps(entries: List<MenuEntry>): List<MenuEntry> = entries.mapNotNull { entry ->
+            when {
+                running?.within(entry.since, entry.until) == false || lacksPackage(entry.requires) -> null
+                entry.items.isNotEmpty() -> apps(entry.items).takeIf { it.isNotEmpty() }?.let { MenuEntry(entry.title, entry.path, it, entry.requires, prio = entry.prio, icon = entry.icon) }
+                entry.window != null && entry.path == null || entry.window in OWN_WINDOWS -> entry
+                else -> null
+            }
+        }
+        hidden = emptyList()
+        plainPacks = made
+        respec(made)
+        menu = withPacks(apps(bundledMenu(Platform.RouterOs).items), made.filterNot { it.hidden })
+        return true
+    }
+
+    // the menu and the tab of a window of the WinBox port, for the lines of the journal
+    fun nativeTitle(path: MenuPath): String? = path.takeIf { it.segments.firstOrNull() == NATIVE_PATHS }?.toString()?.let { key ->
+        plainPacks.firstNotNullOfOrNull { pack -> pack.window.tabs.firstOrNull { it.path == key }?.let { tab -> (pack.menu + tab.title).distinct().joinToString(" > ") } }
+    }
+
+    // the windows open before the router's packs came take them
+    private fun respec(made: List<Pack>) {
+        val windows = arranged(made)
+        for ((id, spec) in specs.entries.toList()) {
+            val shown = spec.tabs.getOrNull(spec.selected) ?: continue
+            val pack = windows.firstOrNull { pack -> pack.window.title == spec.title && pack.window.tabs.any { MenuPath.parse(it.path) == shown.path } }
+            specs[id] = when {
+                pack != null -> packSpec(pack, shown.path, shown.prefill)
+                spec.automatic -> WindowSpec(spec.title, spec.tabs.map { windowTab(it.title, it.path.toString(), prefill = it.prefill) }, spec.selected, automatic = true)
+                else -> continue
+            }
+        }
     }
 
     suspend fun reloadStructure() {
@@ -983,16 +1031,7 @@ class RouterTab(
         if (made.isEmpty() || load != loads) return
         val own = made.filter { pack -> plainPacks.none { it.menu == pack.menu || it.window.tabs.any { tab -> tab.path == pack.window.tabs.firstOrNull()?.path } } }
         plainPacks = if (grows) plainPacks.filter { pack -> made.none { it.menu == pack.menu } } + made else plainPacks + own
-        val windows = arranged(made)
-        for ((id, spec) in specs.entries.toList()) {
-            val shown = spec.tabs.getOrNull(spec.selected) ?: continue
-            val pack = windows.firstOrNull { pack -> pack.window.title == spec.title && pack.window.tabs.any { MenuPath.parse(it.path) == shown.path } }
-            specs[id] = when {
-                pack != null -> packSpec(pack, shown.path, shown.prefill)
-                spec.automatic -> WindowSpec(spec.title, spec.tabs.map { windowTab(it.title, it.path.toString(), prefill = it.prefill) }, spec.selected, automatic = true)
-                else -> continue
-            }
-        }
+        respec(made)
         val configs = own.flatMap { pack -> pack.window.tabs.map { it.path.substringBefore('/') } }.toSet()
         val moved = movedInto(made)
         val wired = rewired(shown.filterNot { it.items.isEmpty() && it.title in moved }, null, own)
@@ -1097,6 +1136,9 @@ class RouterTab(
     private companion object {
         const val LOG_ENTRY_WINDOWS = 8
         const val WARM_REST = 4
+
+        // the windows of the app the router's menu keeps beside its own, though they show a menu of the console
+        val OWN_WINDOWS = setOf("dashboard", "topology")
         val layoutSerializer = ListSerializer(SavedWindow.serializer())
         val tunnelsSerializer = ListSerializer(SavedTunnel.serializer())
         val sizesSerializer = MapSerializer(String.serializer(), SavedSize.serializer())

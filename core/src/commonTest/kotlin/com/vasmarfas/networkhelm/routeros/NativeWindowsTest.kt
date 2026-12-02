@@ -143,6 +143,17 @@ class NativeWindowsTest {
     }
 
     @Test
+    fun aNumberWithNamesOffersTheNamesTakesAnyNumberAndAFieldStartsWithTheDefaultOfItsDescription() = runTest {
+        val protocol = PackNativeField("protocol", 0x1, "number", names = mapOf(6L to "tcp", 17L to "udp"), writable = true)
+        val chain = PackNativeField("chain", 0x2, "string", writable = true, default = "forward")
+        val (first, second) = native(Side()).schema(MenuPath.parse("native/20/3"), PackNative(listOf(20, 3), listOf(protocol, chain), edit = true, add = true)).arguments
+        assertEquals(ValueType.Enumeration(), first.type)
+        assertEquals(listOf("tcp", "udp"), first.choices)
+        assertTrue(first.editable)
+        assertEquals("forward", second.default)
+    }
+
+    @Test
     fun aListOfAFormIsALineForEachValueWithTheChoicesOfItsElement() = runTest {
         val days = PackNativeField("day", 0x2, "enm", names = mapOf(1L to "mon", 2L to "tue"))
         val form = PackNative(

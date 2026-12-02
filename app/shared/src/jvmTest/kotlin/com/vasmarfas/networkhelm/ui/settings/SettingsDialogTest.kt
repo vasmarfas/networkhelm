@@ -139,13 +139,13 @@ class SettingsDialogTest {
     }
 
     @Test
-    fun theFormsOfTheWindowsFromTheDescriptionsAreOnAndCanBeSwitchedOff() = runDesktopComposeUiTest(900, 1000) {
+    fun theWindowsOfTheAppStayUntilTheModeOfWinBoxIsTurnedOn() = runDesktopComposeUiTest(900, 1000) {
         Locale.setDefault(Locale.ENGLISH)
         val settings = AppSettings(MemoryStorage())
         setContent { NetworkHelmTheme { SettingsDialog(settings) {} } }
-        assertTrue(settings.current.windowSchemas)
-        onNodeWithTag("window-schemas").performScrollTo().performClick()
-        waitUntil(timeoutMillis = 5_000) { !settings.current.windowSchemas }
+        assertFalse(settings.current.winBoxMode)
+        onNodeWithTag("winbox-mode").performScrollTo().performClick()
+        waitUntil(timeoutMillis = 5_000) { settings.current.winBoxMode }
     }
 
     @Test

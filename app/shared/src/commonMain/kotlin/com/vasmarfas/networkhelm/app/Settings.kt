@@ -67,8 +67,8 @@ data class Settings(
     val hidePasswords: Boolean = true,
     val checkUpdates: Boolean = true,
     val softwareRendering: Boolean = false,
-    // the forms of the windows over TCP 8291 from the descriptions of the router, as WinBox builds them, without the warming of the windows
-    val windowSchemas: Boolean = true,
+    // the menu and the windows of RouterOS over TCP 8291 only from the descriptions of the router, read and written over that port, as WinBox shows them
+    val winBoxMode: Boolean = false,
     val backgroundTabs: BackgroundTabs = BackgroundTabs.Memory,
     // megabytes, null leaves the limit to the app
     val backgroundMemory: Int? = null,

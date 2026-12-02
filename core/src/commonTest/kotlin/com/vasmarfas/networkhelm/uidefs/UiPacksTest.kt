@@ -604,8 +604,26 @@ class UiPacksTest {
         val pack = uiPacks(entries("[$hidden,{name:'CMR Devices',dname:'Devices',section:'Controller',c:[$devices]}]"), controller, emptyMap(), natively = true).first { it.menu == listOf("Quick Set") }
         val native = assertNotNull(pack.paths.getValue("native/120/6").native)
         assertEquals(listOf("channel", ".spare"), native.fields.map { it.name })
-        assertEquals(listOf(listOf(mapOf(".spare" to "true")), emptyList()), native.fields.map { it.depends })
-        assertEquals(listOf("channel"), pack.forms.getValue("native/120/6").tabs.single().fields)
+        assertEquals(listOf(emptyList(), emptyList()), native.fields.map { it.depends })
+        val form = pack.forms.getValue("native/120/6")
+        assertEquals(listOf("channel"), form.tabs.single().fields)
+        // a condition without hide greys the field out while the other field does not hold its value
+        assertEquals(listOf(listOf("channel") to mapOf(".spare" to listOf("true"))), form.only.map { it.fields to it.where })
+    }
+
+    @Test
+    fun theFlagAndTheValueOfAnOptionalFieldAskedByAConditionAreOneFieldAndAPortWaitsForAProtocolThatHasPorts() = runTest {
+        val rules = "{name:'CMR Rules',dname:'Rules',section:'Controller',c:[{name:'Rules',title:'Rules',type:'map',path:[167,62],c:[" +
+            "{name:'tcpudp',type:'cond',c:[{on:'Protocol',pred:{type:'bool',value:1}},{on:'Protocol-Not',pred:{type:'bool',value:0}},{on:'Protocol-Num',pred:{type:'number',value:[6,17]}}]}," +
+            "{name:'Protocol',type:'opt',id:'b1',c:[{name:'Protocol-Not',type:'not',id:'b2',c:[{name:'Protocol-Num',type:'number',id:'u3',values:{type:'static',map:{'1':'icmp','6':'tcp','17':'udp'}}}]}]}," +
+            "{name:'Dst. Port',type:'opt',id:'b4',on:'tcpudp',c:[{type:'not',id:'b5',c:[{type:'numberrangelist',id:'U6'}]}]}," +
+            "{name:'Chain',type:'string',id:'s7',def:'forward'}]}]}"
+        val pack = uiPacks(entries("[$rules]"), controller, emptyMap(), natively = true).first { it.menu == listOf("Controller", "Rules") }
+        val native = assertNotNull(pack.paths.getValue("native/167/62").native)
+        assertEquals(listOf("protocol", "dst-port", "chain"), native.fields.map { it.name })
+        assertEquals(listOf(true, true, true), native.fields.map { it.writable })
+        assertEquals(listOf(null, null, "forward"), native.fields.map { it.default })
+        assertEquals(listOf(listOf("dst-port") to mapOf("protocol" to listOf("tcp", "udp"))), pack.forms.getValue("native/167/62").only.map { it.fields to it.where })
     }
 
     @Test

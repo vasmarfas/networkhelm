@@ -243,8 +243,16 @@ fun MainScreen(
     onConnections: (() -> Unit)? = null,
 ) {
     val palette = Theme.palette
-    val fromWindows = LocalSettings.current.windowSchemas
-    LaunchedEffect(tab, fromWindows) { tab.session.schemasFromWindows(fromWindows) }
+    val winBox = LocalSettings.current.winBoxMode
+    // the box turned while connected brings the menu of the other mode
+    var applied by remember(tab) { mutableStateOf(winBox) }
+    LaunchedEffect(tab, winBox) {
+        tab.session.winBoxMode(winBox)
+        if (winBox != applied) {
+            applied = winBox
+            tab.loadMenu()
+        }
+    }
     LaunchedEffect(tab) { tab.openMenu() }
     LaunchedEffect(tab) { tab.keepLayout() }
     LaunchedEffect(tab) { tab.session.structure.collect { tab.loadMenu() } }
@@ -458,7 +466,7 @@ private fun WindowContent(tab: RouterTab, window: WindowState, onSecure: (suspen
     }
     tab.files[window.id]?.let { FileWindow(tab.session, it, window, close) }
     tab.logEntries[window.id]?.let { LogEntryView(it, window, tab.logWindows) }
-    if (window.id == tab.journalWindow) JournalView(tab.journal, tab.session.device.platform)
+    if (window.id == tab.journalWindow) JournalView(tab.journal, tab.session.device.platform, tab::nativeTitle)
     if (window.id == tab.tunnelsWindow) TunnelsView(tab)
     if (window.id == tab.dashboardWindow) {
         when (tab.session.device.platform) {

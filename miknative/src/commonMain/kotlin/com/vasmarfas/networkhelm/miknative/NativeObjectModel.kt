@@ -863,7 +863,7 @@ private fun prefixed(number: Long, unit: String?): String {
 
 private fun number(field: PackNativeField, number: Long, named: Map<Long, String>?, paired: M2Value?): String {
     when (field.kind) {
-        "set" -> return bits(field, number)
+        "set", "multibits" -> return bits(field, number)
         "numflag" -> return field.names[number].orEmpty()
         "network" -> return network(field, number, paired)
         "multitristate" -> return tristate(field, number, paired.number())

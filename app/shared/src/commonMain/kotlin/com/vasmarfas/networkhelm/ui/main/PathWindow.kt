@@ -120,6 +120,7 @@ import com.vasmarfas.networkhelm.model.naturalOrder
 import com.vasmarfas.networkhelm.model.sensitive
 import com.vasmarfas.networkhelm.offline.addsOf
 import com.vasmarfas.networkhelm.packs.MenuEntry
+import com.vasmarfas.networkhelm.packs.NATIVE_PATHS
 import com.vasmarfas.networkhelm.packs.PackAction
 import com.vasmarfas.networkhelm.packs.PackFill
 import com.vasmarfas.networkhelm.packs.PackLink
@@ -343,7 +344,9 @@ private fun PathView(
     // the descriptions of the router may bring an open window another pack, and the menu is described as the pack says
     val described by produceState<Described?>(recall?.schemas?.get(path)?.let { Described(it.withDefaults(defaults).withRadios(radios), null) }, session, path, tab.shown?.native?.handler, defaults, combos, radios) {
         value = try {
-            val schema = session.describe(path).withCombos(combos, session.comboCounts(combos))
+            // a table of the WinBox port needs no dropdowns, which its form reads when it opens; a query keeps them, as the interfaces of Torch
+            val asked = if (path.segments.firstOrNull() == NATIVE_PATHS && tab.shown?.native?.let { it.query == null } == true) session.outline(path) else session.describe(path)
+            val schema = asked.withCombos(combos, session.comboCounts(combos))
             recall?.schemas?.set(path, schema)
             Described(schema.withDefaults(defaults).withRadios(radios), null)
         } catch (e: DeviceException) {
@@ -725,7 +728,10 @@ private fun ListView(
 
     fun copyRows(format: (List<TableColumn<Item>>, List<Item>) -> String) = chosenRows().let { copier.copy(format(tableColumns, it), it.size) }
 
-    fun commandsOf(selection: List<Item>) = addCommands(session.device.platform, path, schema, selection)
+    // a table of the WinBox port has no menu of the console to write its rows for
+    val console = path.segments.firstOrNull() != NATIVE_PATHS
+
+    fun commandsOf(selection: List<Item>) = if (console) addCommands(session.device.platform, path, schema, selection) else ""
 
     fun copy() {
         val selection = chosenRows()
@@ -985,7 +991,7 @@ private fun ListView(
                     val offered = if (state.selected.size == 1) (tools.filter { !it.global && filled(it) } + linked.filter { it.argument != null }).distinctBy { it.title to it.path } else emptyList()
                     for (link in offered) MenuLine(link.title, "") { pick { openLink(link) } }
                     if (offered.isNotEmpty()) MenuSeparator()
-                    if ("add" in schema.commands && shown.any { it.id in state.selected && it["dynamic"] != "true" }) {
+                    if (console && "add" in schema.commands && shown.any { it.id in state.selected && it["dynamic"] != "true" }) {
                         MenuLine(stringResource(Res.string.copy_command), "Ctrl+C") { pick(::copy) }
                         MenuLine(stringResource(Res.string.copy_script), "") { pick(::copyScript) }
                         MenuLine(stringResource(Res.string.copy_text), "Ctrl+Shift+C") { pick { copyRows(::rowsAsTabs) } }

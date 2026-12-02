@@ -20,6 +20,7 @@ import com.vasmarfas.networkhelm.app.LocalSettings
 import com.vasmarfas.networkhelm.journal.EditJournal
 import com.vasmarfas.networkhelm.journal.EditRecord
 import com.vasmarfas.networkhelm.journal.command
+import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.sensitive
 import com.vasmarfas.networkhelm.ui.kit.Selectable
@@ -36,7 +37,7 @@ import networkhelm.app.shared.generated.resources.journal_empty
 import networkhelm.app.shared.generated.resources.journal_time
 
 @Composable
-internal fun JournalView(journal: EditJournal, platform: Platform) {
+internal fun JournalView(journal: EditJournal, platform: Platform, titled: (MenuPath) -> String? = { null }) {
     val palette = Theme.palette
     val records by journal.records.collectAsState()
     val state = remember { TableState<Int>() }
@@ -44,8 +45,9 @@ internal fun JournalView(journal: EditJournal, platform: Platform) {
     val hide = LocalSettings.current.hidePasswords
     fun time(record: EditRecord) = record.time.toLocalDateTime(zone).time.let { listOf(it.hour, it.minute, it.second) }
         .joinToString(":") { it.toString().padStart(2, '0') }
+    // a change made in a window of the WinBox port has no menu of the console, and the window names it instead
     fun written(record: EditRecord) = (if (hide) record.copy(after = record.after.mapValues { (name, value) -> if (!value.isNullOrEmpty() && (name in record.secret || sensitive(name))) HiddenValue else value }) else record)
-        .command(platform)
+        .command(platform).let { line -> titled(record.path)?.let { line.replace(record.path.cli, "[$it]") } ?: line }
     Column(Modifier.fillMaxSize().background(palette.surface)) {
         if (records.isEmpty()) Note(stringResource(Res.string.journal_empty))
         DataTable(

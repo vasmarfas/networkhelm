@@ -92,7 +92,17 @@ data class PackPath(
     val millis: List<String> = emptyList(),
     // arguments of a command that take the name of the first row, by number, of another menu when the window opens, as WinBox does: the interface of torch
     val preselect: Map<String, String> = emptyMap(),
+    // fields the form works out of a counter of the record, as Rate and Packet Rate of a rule
+    val rates: Map<String, PackRate> = emptyMap(),
 )
+
+// a rate of a counter: its change a second, in bits for a counter of bytes, with the unit the description puts after it
+@Serializable
+class PackRate(val of: String, val bits: Boolean = false, val postfix: String? = null)
+
+// a graph of a tab of the router's descriptions: the fields it draws, rates in bits or in the steps of their counters
+@Serializable
+class PackGraph(val title: String, val curves: List<String>, val bits: Boolean = false)
 
 // a value the form works out of another one: the first of the values whose words the other one contains
 @Serializable
@@ -191,10 +201,16 @@ class PackNativeField(
     val depends: List<Map<String, String>> = emptyList(),
     // a string whose dropdown offers the rows of another window, as the names of address lists
     val offered: Boolean = false,
+    // the router may leave the field unset, which a record shows by not holding it: ARP Timeout of an interface, set by WinBox with its plus button
+    val optional: Boolean = false,
+    // the value a new record starts with in the form, forward of the chain of a rule
+    val default: String? = null,
+    // the table whose names the dropdown of a string offers, the chains of a rule
+    val choices: PackNativeRef? = null,
 ) {
     // the field stands in a form while one of these sets of other fields hold the values it names
     fun dependingOn(depends: List<Map<String, String>>) =
-        PackNativeField(name, key, kind, names, scale, postfix, refers, letter, flag, pair, range, negation, members, parts, separator, writable, depends, offered)
+        PackNativeField(name, key, kind, names, scale, postfix, refers, letter, flag, pair, range, negation, members, parts, separator, writable, depends, offered, optional, default, choices)
 }
 
 const val NATIVE_NO_KEY = -1
@@ -203,6 +219,7 @@ const val NATIVE_NO_KEY = -1
 val NATIVE_WRITABLE_KINDS = setOf(
     "string", "script", "bool", "flag", "number", "integer", "bignumber", "enm", "set", "interval", "clocktime", "clockdate", "dateandtime", "timezone", "ipaddr", "netmask",
     "macaddr", "ip6addr", "bytes", "bigbytes", "kbytes", "bitrate", "bigbitrate", "fixedpoint", "decimal", "bigdecimal", "multistring", "multinumber", "multiipaddr", "multiip6addr",
+    "network", "network6", "macnetwork", "numberrange", "numberrangelist", "multinumberrange", "group", "addr", "unit", "bigunit", "multi", "multitristate", "multibits",
 )
 
 @Serializable
@@ -316,10 +333,26 @@ class PackCondition(val fields: List<String>, val where: Map<String, List<String
     fun holds(value: (String) -> String?) = where.all { (property, values) -> matches(values, value(property).orEmpty()) }
 
     companion object {
+        // the conditions of the router's descriptions bring "!a|b" and "&mask=bits" as one value
         fun matches(values: List<String>, value: String) = values.any { wanted ->
-            wanted == "*" && value.isNotEmpty() || value.split(',').any { it.equals(wanted, ignoreCase = true) }
+            wanted == "*" && value.isNotEmpty() || (wanted.startsWith("!") || wanted.startsWith("&")) && conditionHolds(wanted, value) ||
+                value.split(',').any { it.equals(wanted, ignoreCase = true) }
         }
     }
+}
+
+// a value a condition of the router's descriptions names for a field of a form: "a|b" one of these, "!a|b" none of them, "&mask=bits" the bits of a number;
+// the empty value is a field the record does not hold, and a trailing "|" of the bits lets such a field through
+fun conditionHolds(wanted: String, value: String): Boolean = when {
+    wanted.startsWith("!") -> wanted.drop(1).split('|').none { it == value }
+    wanted.startsWith("&") -> {
+        val test = wanted.drop(1).removeSuffix("|")
+        val number = value.toLongOrNull()
+        val mask = test.substringBefore('=').toLongOrNull()
+        val bits = test.substringAfter('=').toLongOrNull()
+        if (value.isEmpty()) wanted.endsWith("|") else number != null && mask != null && bits != null && number and mask == bits
+    }
+    else -> wanted.split('|').any { it == value }
 }
 
 @Serializable
@@ -334,6 +367,7 @@ class PackFormTab(
     val chart: Boolean = false,
     val graph: String? = null,
     val inline: Boolean = false,
+    val graphs: List<PackGraph> = emptyList(),
 ) {
     val properties: List<String> get() = fields.filter { it != GROUP_LINE }
 }

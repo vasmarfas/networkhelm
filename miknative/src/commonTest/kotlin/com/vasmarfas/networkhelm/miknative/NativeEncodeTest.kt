@@ -246,7 +246,58 @@ class NativeEncodeTest {
         for (kind in NATIVE_WRITABLE_KINDS) {
             val names = mapOf(1L to "1")
             val sample = samples[kind] ?: if (kind == "string" || kind == "script" || kind == "multistring") "a" else "1"
-            assertTrue(encoded(field(kind, letters[kind] ?: "u", names = names), sample, null).isNotEmpty(), kind)
+            val shaped = if (kind == "multi") PackNativeField("x", 0x10, kind, letter = "M", parts = listOf(field("number", "u")), writable = true) else field(kind, letters[kind] ?: "u", names = names)
+            assertTrue(encoded(shaped, sample, null).isNotEmpty(), kind)
         }
+    }
+
+    @Test
+    fun aListOfPortsGoesOutAsThePairsOfTheEndsOfItsRanges() {
+        val ports = PackNativeField("x", 0x62, "numberrangelist", letter = "U", writable = true)
+        assertEquals(listOf(80L, 80L, 8000L, 8080L), (value(ports, "80, 8000-8080") as M2Value.U32s).value.toList())
+        assertEquals("80, 8000..8080", shown(ports, "80,8000..8080"))
+        assertFailsWith<DeviceException> { value(ports, "http") }
+    }
+
+    @Test
+    fun theFlagsOfTcpGoOutAsTheFlagsThatAreUpAndTheMaskOfThoseTheTextNames() {
+        val names = listOf("fin", "syn", "rst", "psh", "ack").withIndex().associate { (bit, name) -> bit.toLong() to name }
+        val flags = PackNativeField("x", 0x56, "multitristate", names, letter = "u", pair = 0x57, writable = true)
+        assertEquals(listOf(0x56 to M2Value.U32(2), 0x57 to M2Value.U32(18)), encoded(flags, "syn, !ack", null))
+        assertEquals("syn,!ack", written(flags, M2Value.U32(2), null, M2Value.U32(18)))
+        val types = PackNativeField("x", 0x49, "multibits", mapOf(1L to "unicast", 2L to "local", 3L to "broadcast"), letter = "u", writable = true)
+        assertEquals("unicast,local", shown(types, "unicast,local"))
+    }
+
+    @Test
+    fun aGroupIsOpenedByItsFlag() {
+        val group = PackNativeField("x", 0x1A3, "group", letter = "b", writable = true)
+        assertEquals(M2Value.Bool(true), value(group, "true"))
+        assertEquals(M2Value.Bool(false), value(group, "no"))
+    }
+
+    @Test
+    fun aTupleGoesOutAsItsPartsUnderTheirOwnKeys() {
+        val every = PackNativeField("x", 0x45, "number", letter = "u")
+        val packet = PackNativeField("x", 0x47, "number", letter = "u")
+        val nth = PackNativeField("x", -1, "tuple", flag = 0x1A8, parts = listOf(every, packet), writable = true)
+        assertEquals(listOf(0x1A8 to M2Value.Bool(true), 0x45 to M2Value.U32(3), 0x47 to M2Value.U32(1)), encoded(nth, "3 1", null))
+        assertEquals(listOf(0x1A8 to M2Value.Bool(false)), encoded(nth, "", null))
+        assertEquals(ErrorCategory.ArgumentValue, assertFailsWith<DeviceException> { encoded(nth, "3", null) }.category)
+    }
+
+    @Test
+    fun aUnionOfNetworksTakesTheMaskOfTheMemberThatTakesTheText() {
+        val four = PackNativeField("x", 2, "network", letter = "u", pair = 3)
+        val six = PackNativeField("x", 4, "network6", letter = "a", pair = 5)
+        val union = PackNativeField("x", 2, "union", members = listOf(four, six), writable = true)
+        assertEquals(listOf(2 to M2Value.U32(0x0000A8C0), 3 to M2Value.U32(0x00FFFFFF)), encoded(union, "192.168.0.0/24", null))
+        assertEquals(listOf(4, 5), encoded(union, "2001:db8::/32", null).map { it.first })
+    }
+
+    @Test
+    fun aRateReadsBackWithTheSpaceBeforeItsPrefix() {
+        val rate = PackNativeField("x", 0x10, "bigunit", postfix = "bps", letter = "q", writable = true)
+        assertEquals(M2Value.U64(1_500_000), value(rate, "1.5 Mbps"))
     }
 }

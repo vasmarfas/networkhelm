@@ -18,5 +18,5 @@ class UiNode(val kind: String?, val attrs: Map<String, JgValue>, val children: L
 
 fun uiNodes(value: JgValue): List<UiNode> = (value as? JgList)?.items.orEmpty().mapNotNull { (it as? JgObject)?.let(::uiNode) }
 
-private fun uiNode(obj: JgObject): UiNode =
+internal fun uiNode(obj: JgObject): UiNode =
     UiNode((obj.fields["type"] as? JgString)?.text, obj.fields, (obj.fields["c"] as? JgList)?.items.orEmpty().mapNotNull { (it as? JgObject)?.let(::uiNode) })

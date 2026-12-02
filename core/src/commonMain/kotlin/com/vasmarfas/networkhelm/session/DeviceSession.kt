@@ -34,8 +34,12 @@ interface DeviceSession {
     // the schemas of its menus stay in a cache of the version, so asking them right after the login makes the windows open at once
     val warmable: Boolean get() = false
 
-    // the forms of the windows the WinBox port mirrors take what the descriptions of the router give, as WinBox builds them, and ask the console the rest
-    fun schemasFromWindows(on: Boolean) = Unit
+    // on: the menu and the windows only from the descriptions of the router, as WinBox shows them; off: the windows of the app, whose forms take what the
+    // descriptions give and ask the console the rest
+    fun winBoxMode(on: Boolean) = Unit
+
+    // the menu and every window are the router's own descriptions, read and written over the WinBox port, as WinBox shows them
+    suspend fun ownWindows(): Boolean = false
 
     suspend fun forgetStructure() {}
 

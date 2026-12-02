@@ -61,6 +61,7 @@ import com.vasmarfas.networkhelm.uidefs.uiKnownPaths
 import com.vasmarfas.networkhelm.uidefs.uiPacks
 import com.vasmarfas.networkhelm.uidefs.uiQueries
 import com.vasmarfas.networkhelm.uidefs.uiState
+import com.vasmarfas.networkhelm.uidefs.uiWindowPacks
 import com.vasmarfas.networkhelm.uidefs.withQueries
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -143,12 +144,15 @@ class RouterOsSession(
     private val printing = PrintSchema(client)
 
     @Volatile
-    private var fromWindows = true
+    private var winBox = false
+
+    @Volatile
+    private var ownWindows = false
 
     // a menu described tells the console which of its numbers :serialize gives under a scale
     private val schema: suspend (MenuPath) -> MenuSchema = inspect?.let { inspect ->
         { path ->
-            inspect.describe(path, if (fromWindows) nativeWindows.typed(path) else emptyMap()).also { described ->
+            inspect.describe(path, nativeWindows.typed(path)).also { described ->
                 (client as? ConsoleClient)?.scale(path, described.arguments.mapNotNull { argument -> decimalScale(argument.type)?.let { argument.name to it } }.toMap())
             }
         }
@@ -169,11 +173,13 @@ class RouterOsSession(
     override fun nativeStands(path: MenuPath) = nativeWindows.stands(path)
 
     // with the forms from the descriptions a window asks the console little, at its first opening, as WinBox does, and nothing is warmed
-    override val warmable: Boolean get() = inspect != null && !(fromWindows && nativeWindows.mirroring)
+    override val warmable: Boolean get() = inspect != null && !(nativeWindows.mirroring || ownWindows)
 
-    override fun schemasFromWindows(on: Boolean) {
-        fromWindows = on
+    override fun winBoxMode(on: Boolean) {
+        winBox = on
     }
+
+    override suspend fun ownWindows() = winBox && inspect != null && nativeWindows.usable()
 
     override var passwordExpired = client.passwordExpired
         private set
@@ -205,7 +211,10 @@ class RouterOsSession(
         val bundled = bundledPacks().values.filter { it.platform == Platform.RouterOs.packName && running?.within(it.since, it.until) != false }
         // ipv6 is part of the main package from RouterOS 7; the other names the descriptions ask for have no known source and stay out
         val facts = if (natively) nativeWindows.facts()?.copy(addons = if ((running?.major ?: 0) >= 7) listOf("ipv6") else emptyList()) else null
-        val state = "${device.id.orEmpty()} ${device.version} ${device.packages.sorted()} ${uiState(files)} ${encodeUiPacks(bundled).hashCode()} $UI_PACKS $natively $facts"
+        // with the forms from the descriptions every window is the router's own, read and written over the WinBox port as WinBox does, and the console is asked nothing
+        val windowsOnly = winBox && natively
+        ownWindows = windowsOnly
+        val state = "${device.id.orEmpty()} ${device.version} ${device.packages.sorted()} ${uiState(files)} ${encodeUiPacks(bundled).hashCode()} $UI_PACKS $natively $facts $windowsOnly"
         val name = "ui-packs-${state.hashCode().toUInt().toString(16)}.json"
         val mirrorsName = "ui-mirrors-${state.hashCode().toUInt().toString(16)}.json"
         val verdictsName = "ui-verdicts-$UI_VERDICTS-${state.hashCode().toUInt().toString(16)}.json"
@@ -226,12 +235,17 @@ class RouterOsSession(
                     }
                 }
             }
-            return withQueries(alive, bundled).also {
+            // the windows of WinBox keep their queries at their own paths, which the buttons of the windows open, Torch of an interface
+            return withQueries(alive, if (windowsOnly) emptyList() else bundled).also {
                 nativeWindows.keep(it)
                 nativeWindows.inherit(inherited, bundled)
             }
         }
         store?.read(name)?.let(::decodeUiPacks)?.let { return@deviceErrors standing(it, store.read(mirrorsName)?.let(::decodeUiMirrors).orEmpty()) }
+        if (windowsOnly) {
+            val entries = loadUiEntries(described, files)
+            return@deviceErrors uiWindowPacks(entries, facts).also { store?.keep(name, encodeUiPacks(it)) }.let { standing(it, emptyMap()) }
+        }
         // the walk runs behind the menu, so it gives the console of the router rests as the warming of the windows does: 86 % of a MIPS router for
         // a minute at full speed
         val breather = Breather(WALK_REST)
@@ -713,7 +727,7 @@ class RouterOsSession(
     }
 
     private companion object {
-        const val UI_PACKS = 23
+        const val UI_PACKS = 25
         const val WALK_REST = 4
         // the way the windows are checked: the verdicts kept before it changed are made again
         const val UI_VERDICTS = 2

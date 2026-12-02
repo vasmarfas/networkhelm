@@ -81,6 +81,10 @@ internal fun decodeVerdicts(text: String): WindowVerdicts? = try {
     null
 }
 
+private val zeroKinds = setOf("number", "integer", "interval", "group")
+
+private val zeroTexts = setOf("0", "0s", "false")
+
 internal class NativeWindows(
     private val side: NativeSide?,
     private val port: suspend () -> Int?,
@@ -286,14 +290,16 @@ internal class NativeWindows(
             )
         }
         val commands = listOfNotNull("set".takeIf { spec.edit }, "add".takeIf { spec.add }, "remove".takeIf { spec.remove }, "move".takeIf { spec.move }) + spec.doits.map(Int::toString)
-        return MenuSchema(path, if (spec.single) NodeKind.Settings else NodeKind.List, emptyList(), commands, spec.fields.map { argument(it, spec.edit) }, listens = false)
+        // a form offers the rows of the tables its fields refer to and the names its strings take, as the interfaces and the chains of a rule
+        val rows = if (lists && spec.edit) listsOf(spec.fields.filter { it.writable }) else null
+        return MenuSchema(path, if (spec.single) NodeKind.Settings else NodeKind.List, emptyList(), commands, spec.fields.map { argument(it, spec.edit, rows?.get(it.name)) }, listens = false)
     }
 
     // the dropdowns of a request: the names of the rows of the table a field refers to, read once when the window opens, with their comments where the console
     // mirrors the table. A table that cannot be read leaves the field a line of text
     private suspend fun listsOf(fields: List<PackNativeField>): Map<String, Named> {
         val refs = fields.associate { field ->
-            field.name to (if (field.kind == "addr") null else (if (field.kind == "multi") field.parts else listOf(field) + field.members).firstNotNullOfOrNull { it.refers })
+            field.name to (if (field.kind == "addr") null else (if (field.kind == "multi") field.parts else listOf(field) + field.members).firstNotNullOfOrNull { it.refers ?: it.choices })
         }
         val read = HashMap<PackNativeRef, Named>()
         for (ref in refs.values.filterNotNull().distinct()) {
@@ -335,8 +341,12 @@ internal class NativeWindows(
             asked && (field.kind == "multi" || field.kind == "multinumber") && choices.isNotEmpty() -> ValueType.Enumeration(multiple = true, closed = true)
             field.kind == "union" && choices.isNotEmpty() -> ValueType.Enumeration()
             field.kind == "enm" && choices.isNotEmpty() -> ValueType.Enumeration(closed = true)
+            // a number with names, as the protocol of a rule, offers the names and takes any number besides
+            (field.kind == "number" || field.kind == "integer") && choices.isNotEmpty() -> ValueType.Enumeration()
+            field.kind == "string" && choices.isNotEmpty() -> ValueType.Enumeration()
             field.kind == "set" && choices.isNotEmpty() -> ValueType.Enumeration(multiple = true, closed = true)
-            field.kind == "bool" || field.kind == "flag" -> ValueType.YesNo
+            // a group is open or closed by the flag under its id, as TOS of a rule
+            field.kind == "bool" || field.kind == "flag" || field.kind == "group" -> ValueType.YesNo
             field.kind == "interval" -> ValueType.Time
             field.kind == "ipaddr" || field.kind == "netmask" -> ValueType.Ip4
             field.kind == "ip6addr" -> ValueType.Ip6
@@ -348,9 +358,9 @@ internal class NativeWindows(
             field.kind in manyOf -> ValueType.Many(if (choices.isEmpty()) manyOf.getValue(field.kind) else ValueType.Enumeration())
             else -> ValueType.Text()
         }
-        val numbered = field.kind == "union" && type is ValueType.Enumeration && field.members.size > 1 && field.members.drop(1).all { it.kind == "number" || it.kind == "integer" }
+        val numbered = type is ValueType.Enumeration && (field.kind == "union" && field.members.size > 1 && field.members.drop(1).all { it.kind == "number" || it.kind == "integer" } || field.kind == "number" || field.kind == "integer")
         val offered = if (field.kind == "multi") argument(field.parts.single(), edit).choices else choices
-        return Argument(field.name, type, choices = if (type is ValueType.Enumeration || type is ValueType.Many) offered else emptyList(), readOnly = !edit || !field.writable, negatable = field.negation != null, optional = field.flag != null, depends = field.depends, editable = numbered, labels = listed?.names.orEmpty().associateWith { it }, notes = listed?.notes.orEmpty())
+        return Argument(field.name, type, choices = if (type is ValueType.Enumeration || type is ValueType.Many) offered else emptyList(), readOnly = !edit || !field.writable, negatable = field.negation != null, optional = field.flag != null || field.optional && edit && field.writable, depends = field.depends, default = field.default, editable = numbered, labels = listed?.names.orEmpty().associateWith { it }, notes = listed?.notes.orEmpty())
     }
 
     suspend fun change(spec: PackNative, id: String?, values: Map<String, String?>) = written { it.change(spec, id, values) }
@@ -565,7 +575,11 @@ internal class NativeWindows(
         opened = null
     }
 
-    private suspend fun read(spec: PackNative, limit: Int?): List<Item>? = counted(spec) { objects -> objects.read(spec, limit) }
+    private suspend fun read(spec: PackNative, limit: Int?): List<Item>? = counted(spec) { objects -> objects.read(spec, limit) }?.let { items ->
+        // a number the router may leave unset it sends as 0 and a group it sends as off, which WinBox shows as unset with its plus button, as ARP Timeout of an ethernet
+        val zeros = spec.fields.filter { it.optional && it.flag == null && it.kind in zeroKinds }.map { it.name }.toSet()
+        if (zeros.isEmpty()) items else items.map { item -> item.copy(values = item.values.filterNot { (name, value) -> name in zeros && value in zeroTexts }) }
+    }
 
     // reads share the channel; a run lives on the channel that started it and does not go on a new one
     private suspend fun <T> counted(spec: PackNative, owner: NativeObjects? = null, action: suspend (NativeObjects) -> T): T {

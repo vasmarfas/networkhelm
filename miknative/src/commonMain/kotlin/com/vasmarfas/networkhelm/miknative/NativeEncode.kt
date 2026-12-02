@@ -59,6 +59,12 @@ private fun valued(field: PackNativeField, text: String, resolved: Map<Long, Str
     val second = field.pair
     return when {
         field.kind == "multi" -> listOf(field.key to M2Value.Messages(listed(text).map { element -> M2Message(encoded(field.parts.single(), element, resolved).map { M2Field(it.first, it.second) }) }))
+        // the parts of a tuple stand in the text as the reader joins them, Nth of a rule as 3 1
+        field.kind == "tuple" -> {
+            val texts = text.split(field.separator?.trim()?.ifEmpty { null } ?: " ").map { it.trim() }.filter { it.isNotEmpty() }
+            if (texts.size != field.parts.size) throw rejected(field, "takes ${field.parts.size} values, not \"$text\"")
+            field.parts.zip(texts).flatMap { (part, typed) -> valued(part, typed, resolved) }
+        }
         second == null -> listOf(field.key to scalar(field, text, resolved))
         field.kind == "macnetwork" -> listOf(
             field.key to M2Value.Raw(macOf(field, text.substringBefore('/'))),
@@ -66,6 +72,11 @@ private fun valued(field: PackNativeField, text: String, resolved: Map<Long, Str
         )
         field.kind == "numberrange" -> bounds(field, text).let { (low, high) -> listOf(field.key to wire(field, low), second to wire(field, high)) }
         field.kind == "network" -> network(field, text).let { (address, other) -> listOf(field.key to M2Value.U32(address), second to M2Value.U32(other)) }
+        // a flag named alone is up, one behind ! is down, and the mask holds every flag the text names, as syn,!ack of a rule
+        field.kind == "multitristate" -> listed(text).fold(0L to 0L) { (up, named), word ->
+            val bit = bits(field, word.removePrefix("!").trim())
+            (if (word.startsWith("!")) up else up or bit) to (named or bit)
+        }.let { (up, named) -> listOf(field.key to M2Value.U32(up), second to M2Value.U32(named)) }
         field.kind == "network6" -> listOf(
             field.key to M2Value.Address6(ipv6Of(field, text.substringBefore('/'))),
             second to M2Value.U32(prefixOf(field, text.substringAfter('/', IPV6_BITS.toString()), IPV6_BITS)),
@@ -74,11 +85,11 @@ private fun valued(field: PackNativeField, text: String, resolved: Map<Long, Str
     }
 }
 
-// the member of a union that takes the text: a name of its list, or else a number of its own kind
-private fun member(field: PackNativeField, text: String, resolved: Map<Long, String>?): Pair<Int, M2Value> {
+// the member of a union that takes the text: a name of its list, or else a value of its own kind, an IPv4 or IPv6 network with its mask
+private fun member(field: PackNativeField, text: String, resolved: Map<Long, String>?): List<Pair<Int, M2Value>> {
     for (member in field.members) {
         try {
-            return member.key to scalar(member, text, resolved)
+            return valued(member, text, resolved)
         } catch (e: DeviceException) {
             if (e.category != ErrorCategory.ArgumentValue) throw e
         }
@@ -88,7 +99,10 @@ private fun member(field: PackNativeField, text: String, resolved: Map<Long, Str
 
 private fun scalar(field: PackNativeField, text: String, resolved: Map<Long, String>?): M2Value = when (field.kind) {
     "string", "script" -> M2Value.Text(text)
-    "bool", "flag" -> flag(field, text)
+    // a group is opened by the flag under its id, as Connection Limit of a rule
+    "bool", "flag", "group" -> flag(field, text)
+    // a list of ranges goes out as the pairs of their ends, a single port as a pair of equal numbers
+    "numberrangelist", "multinumberrange" -> M2Value.U32s(listed(text).flatMap { bounds(field, it).toList() }.toLongArray())
     "macaddr" -> M2Value.Raw(macOf(field, text))
     "ip6addr" -> M2Value.Address6(ipv6Of(field, text))
     "multistring" -> M2Value.Texts(listed(text))
@@ -119,9 +133,9 @@ private fun wire(field: PackNativeField, number: Long): M2Value = when (field.le
 
 private fun numberOf(field: PackNativeField, text: String, resolved: Map<Long, String>?): Long {
     // a name of the list of the field stands for its number whatever the kind: idle-timeout of Hotspot reads none for 0xFFFFFFFF
-    val number = named(field, text, resolved)?.takeIf { field.kind != "set" } ?: when (field.kind) {
+    val number = named(field, text, resolved)?.takeIf { field.kind != "set" && field.kind != "multibits" } ?: when (field.kind) {
         "enm" -> named(field, text, resolved) ?: number(field, text.removeSuffix(field.postfix.orEmpty()), resolved)
-        "set" -> bits(field, text)
+        "set", "multibits" -> bits(field, text)
         "interval", "age" -> {
             val scale = field.scale?.takeIf { it > 1 } ?: 1
             val steps = interval(field, text) * scale
@@ -135,7 +149,8 @@ private fun numberOf(field: PackNativeField, text: String, resolved: Map<Long, S
         "ipaddr", "netmask" -> dottedOf(field, text)
         "kbytes" -> number(field, text, resolved) / KIBI
         "fixedpoint", "decimal", "bigdecimal" -> scaled(field, text.removeSuffix(field.postfix.orEmpty()))
-        "unit", "bigunit" -> prefixed(field, text.trim().removeSuffix(field.postfix.orEmpty()).trim())
+        // the reader writes 1.5 Mbps with a space before the prefix
+        "unit", "bigunit" -> prefixed(field, text.trim().removeSuffix(field.postfix.orEmpty()).replace(" ", ""))
         else -> number(field, text.removeSuffix(field.postfix.orEmpty()).trim(), resolved)
     }
     val signed = field.kind == "integer" || field.kind == "timezone"

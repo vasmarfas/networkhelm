@@ -60,6 +60,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.ChevronDown
+import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.ClipboardCopy
 import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.Files
@@ -75,6 +77,7 @@ import com.composeunstyled.Text
 import com.vasmarfas.networkhelm.journal.EditKind
 import com.vasmarfas.networkhelm.journal.addCommands
 import com.vasmarfas.networkhelm.journal.command
+import com.vasmarfas.networkhelm.model.ABOUT
 import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.app.HiddenValue
 import com.vasmarfas.networkhelm.app.LocalSettings
@@ -93,13 +96,16 @@ import com.vasmarfas.networkhelm.model.sensitive
 import com.vasmarfas.networkhelm.packs.CHANGELOG_FIELD
 import com.vasmarfas.networkhelm.packs.GROUP_LINE
 import com.vasmarfas.networkhelm.packs.MenuEntry
+import com.vasmarfas.networkhelm.packs.NATIVE_PATHS
 import com.vasmarfas.networkhelm.packs.PackAction
 import com.vasmarfas.networkhelm.packs.PackCondition
 import com.vasmarfas.networkhelm.packs.PackForm
 import com.vasmarfas.networkhelm.packs.PackFormTab
+import com.vasmarfas.networkhelm.packs.PackFill
 import com.vasmarfas.networkhelm.packs.PackLink
 import com.vasmarfas.networkhelm.packs.PackMonitor
 import com.vasmarfas.networkhelm.packs.PackPath
+import com.vasmarfas.networkhelm.packs.conditionHolds
 import com.vasmarfas.networkhelm.packs.hides
 import com.vasmarfas.networkhelm.packs.withDefaults
 import com.vasmarfas.networkhelm.packs.withRadios
@@ -148,6 +154,9 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlin.math.roundToLong
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
@@ -167,6 +176,7 @@ import networkhelm.app.shared.generated.resources.form_expected
 import networkhelm.app.shared.generated.resources.form_invalid
 import networkhelm.app.shared.generated.resources.form_mismatch
 import networkhelm.app.shared.generated.resources.form_new
+import networkhelm.app.shared.generated.resources.form_new_described
 import networkhelm.app.shared.generated.resources.form_ok
 import networkhelm.app.shared.generated.resources.form_on_router
 import networkhelm.app.shared.generated.resources.form_only_with
@@ -346,6 +356,18 @@ fun ItemForm(
             problem = e.message
         }
     }
+    // the rates a described window works out of its counters: the change of each a second between two reads, as Rate of a rule
+    val rated = spec.shown?.rates.orEmpty()
+    val rates = remember(spec.path) { mutableStateMapOf<String, Double>() }
+    val readAt = remember(spec.path) { HashMap<String, Pair<Double, TimeMark>>() }
+    LaunchedEffect(rated, form.router) {
+        for ((name, rate) in rated) {
+            val now = form.router[rate.of]?.toDoubleOrNull() ?: continue
+            val before = readAt.put(name, now to TimeSource.Monotonic.markNow()) ?: continue
+            val seconds = before.second.elapsedNow().inWholeMilliseconds / 1000.0
+            if (seconds > 0) rates[name] = maxOf(0.0, now - before.first) / seconds * if (rate.bits) 8 else 1
+        }
+    }
     val watched = formTabs.firstOrNull { it.monitor != null && "status" in it.fields }
     val monitored = watched?.monitor?.takeIf { id != null || it.argument == null }?.let { monitor -> reported(session, monitor, name ?: id, linked) { problem = it } }.orEmpty()
     for ((path, source) in related) {
@@ -365,6 +387,7 @@ fun ItemForm(
     val template = spec.form?.title?.let { title -> spec.shown?.element?.let { title.replaceBefore(" <", it, it) } ?: title }
     val title = when {
         kind == NodeKind.Settings -> spec.title
+        id == null && lookup == null && spec.described && template != null -> stringResource(Res.string.form_new_described, template.substringBefore(" > "))
         id == null && lookup == null -> stringResource(Res.string.form_new, template?.substringBefore(" <") ?: singular(spec.title))
         template != null -> formTitle(template, form::value)
         else -> "${singular(spec.title)} <${TitleKeys.firstNotNullOfOrNull { key -> form.value(key)?.ifEmpty { null } } ?: id}>"
@@ -520,11 +543,21 @@ fun ItemForm(
                     }
                 }
                 split(Modifier.weight(1f).fillMaxWidth()) { fields ->
-                    val actions = spec.shown?.actions.orEmpty().filter { it.command in current.commands && (!it.selection || id != null) && it.depends.hold(form, current) && (it.tabs.isEmpty() || shown.any { index -> tabs[index].title in it.tabs }) }
+                    // WinBox keeps the actions of a described window in its panel whatever the tab, Torch and Blink of an interface beside its General tab too
+                    val actions = spec.shown?.actions.orEmpty().filter { it.command in current.commands && (!it.selection || id != null) && it.depends.hold(form, current) && (spec.described || it.tabs.isEmpty() || shown.any { index -> tabs[index].title in it.tabs }) }
                     val links = present(session, spec.shown?.links.orEmpty()).filter { it.depends.hold(form, current) }
                     fun open(link: PackLink) {
                         val element = form.value("name") ?: id
-                        onOpenWindow(MenuEntry(link.title, link.path, window = link.window, arguments = link.argument?.let { argument -> element?.let { mapOf(argument to it) } }.orEmpty(), item = link.item))
+                        // a field the link fills takes the value of the field of this row its description names by title, and the row itself where the title
+                        // is that of its window, as the interface Torch starts on
+                        fun valueOf(fill: PackFill): String? = when (val from = fill.from) {
+                            null -> element
+                            ".id" -> id
+                            else -> spec.labels.entries.firstOrNull { it.value.equals(from, ignoreCase = true) }?.key?.let(form::value)
+                                ?: element.takeIf { from.equals(spec.form?.title?.substringBefore(" > "), ignoreCase = true) }
+                        }?.takeIf { it.isNotEmpty() }?.let { fill.format?.replace("{}", it) ?: it }
+                        val fill = link.fill.mapNotNull { fill -> valueOf(fill)?.let { fill.to to it } }.toMap()
+                        onOpenWindow(MenuEntry(link.title, link.path, window = link.window, arguments = link.argument?.let { argument -> element?.let { mapOf(argument to it) } }.orEmpty(), fill = fill, start = link.autostart && !link.item, item = link.item))
                     }
                     fun besideOf(field: String, editable: Boolean = true): (@Composable () -> Unit)? {
                         val own = actions.filter { it.beside == field }
@@ -601,7 +634,13 @@ fun ItemForm(
                                 val labels = tab.fields.filter { it.startsWith(prefix) }.associateWith { label(it.removePrefix(prefix)) } + renamed + listOfNotNull(section) + spec.labels
                                 fun live(field: String) = (reported[field] ?: owner.value(field))?.let { display(field, it) }
                                 val gates = spec.form?.gates { described?.argument(it) != null || owner.value(it) != null }.orEmpty()
-                                for ((field, rx) in if (tab.monitor != null) txRx(tab.fields) else tab.fields.map { it to null }) {
+                                // a described window shows a pair of rates or counters in one line, Tx/Rx Rate of an interface, as WinBox does
+                                val lines = when {
+                                    tab.monitor != null -> txRx(tab.fields)
+                                    spec.described -> txRx(tab.fields) { described?.argument(it)?.readOnly != false }
+                                    else -> tab.fields.map { it to null }
+                                }
+                                for ((field, rx) in lines) {
                                     if (field == GROUP_LINE) {
                                         line = true
                                         continue
@@ -613,6 +652,13 @@ fun ItemForm(
                                         line = false
                                         SideEffect { stretches = true }
                                         ChangelogBox(owner.value(field), owner.value("latest-version"), fetchable = !native, extra = with(density) { stretch.toDp() })
+                                        continue
+                                    }
+                                    rated[field]?.let { rate ->
+                                        if (above && line) GroupLine()
+                                        above = true
+                                        line = false
+                                        ReadOnlyRow(field, labels, rates[field]?.let { if (rate.bits) bits(it) else stepRate(it, rate.postfix) })
                                         continue
                                     }
                                     val argument = described?.argument(field)
@@ -640,8 +686,9 @@ fun ItemForm(
                                         editable -> {
                                             val limit = field in spec.shown?.limits.orEmpty()
                                             val waits = waitsFor(gates, field, owner::value, labels)
-                                            val open = fresh && field in spec.shown?.columns.orEmpty()
-                                            if (halves != null) PairRow(argument, halves, labels, owner, limit) else FieldRow(argument, labels, owner, limit, waits, open, firstFocus.takeIf { !compact && source == null && !locked }, besideOf(field))
+                                            val open = fresh && field in spec.shown?.columns.orEmpty() && !spec.described
+                                            val fold = spec.shown?.native?.fields?.any { it.name == field && it.kind == "group" } == true
+                                            if (halves != null) PairRow(argument, halves, labels, owner, limit) else FieldRow(argument, labels, owner, limit, waits, open, firstFocus.takeIf { !compact && source == null && !locked }, besideOf(field), fold)
                                             if (source == null && field in spec.form?.confirm.orEmpty() && field in form.changes()) {
                                                 val typed = confirming[field]
                                                 ConfirmRow(argument, labels[field] ?: argument.label ?: label(field), typed.orEmpty(), typed != null && typed != form.value(field).orEmpty(), mismatch) {
@@ -658,12 +705,18 @@ fun ItemForm(
                                     }
                                     below(field)
                                 }
+                                for (graph in tab.graphs) {
+                                    val names = graph.curves.map { labels[it] ?: spec.labels[it] ?: label(it) }
+                                    Rates(graph.curves.map { curve -> rates[curve]?.toString() ?: owner.value(curve) }, names, graph.title, if (graph.bits) ::bits else { value -> stepRate(value, null) })
+                                }
                             }
                         }
                         VerticalScrollbar(scrolled, Modifier.align(Alignment.CenterEnd))
                     }
                     val panelActions = actions.filter { it.beside == null && it.below == null }
-                    val panelLinks = links.filter { it.beside == null && it.below == null }
+                    // the windows a row opens from the menu of its table, as Torch of an interface on that interface, stand among the actions of a described window
+                    val menu = if (spec.described && id != null) present(session, spec.shown?.menu.orEmpty()).filter { !it.global && it.window == null } else emptyList()
+                    val panelLinks = (links.filter { it.beside == null && it.below == null } + menu).distinctBy { it.title }
                     val canCopy = inList && "add" in current.commands
                     val canRemove = inList && "remove" in current.commands && form.value("default") != "true"
                     val canReset = autoset.isEmpty() && "reset" in current.commands && (current.kind == NodeKind.Settings || id != null && form.value("default") == "true")
@@ -688,7 +741,7 @@ fun ItemForm(
                             command(stringResource(Res.string.form_copy), Lucide.Copy) {
                                 onCopy(current.arguments.printedFirst(order.orEmpty()) { it.name }.mapNotNull { argument -> form.value(argument.name)?.let { argument.name to it } }.toMap())
                             }
-                            command(stringResource(Res.string.copy_item_command), Lucide.ClipboardCopy) { copyCommand() }
+                            if (!native) command(stringResource(Res.string.copy_item_command), Lucide.ClipboardCopy) { copyCommand() }
                         }
                         if (canRemove && !locked) {
                             command(stringResource(Res.string.list_remove), Lucide.X) { if (confirm) removing = true else remove() }
@@ -705,8 +758,11 @@ fun ItemForm(
                                 command(action.title, icon?.vector ?: Lucide.Zap, tint = palette.tintOf(icon), tag = "action-${action.command}") { act(action) }
                             }
                         }
+                        // WinBox lists the windows a row opens among its actions, as Torch and Cable Test of an interface
                         if (panelLinks.isNotEmpty()) {
-                            if (!compact && !plain) Text(stringResource(Res.string.form_configuration), Modifier.padding(top = 10.dp, bottom = 2.dp), style = Theme.type.strong)
+                            if (!compact && !plain && !(spec.described && panelActions.isNotEmpty())) {
+                                Text(stringResource(if (spec.described) Res.string.form_actions else Res.string.form_configuration), Modifier.padding(top = 10.dp, bottom = 2.dp), style = Theme.type.strong)
+                            }
                             for (link in panelLinks) command(link.title, Theme.icons["link/${link.title}"]?.vector ?: Lucide.Settings, tag = "link-${link.title}") { open(link) }
                         }
                     }
@@ -798,8 +854,11 @@ private fun tabsOf(spec: ItemSpec, schema: MenuSchema, form: FormState, order: L
         val running = RouterOsVersion.parse(version)
         val older = layout.renamed.entries.filter { (_, new) -> schema.argument(new) == null }.associate { (old, new) -> new to old }
         val tabs = layout.tabs.filter { running?.within(it.since, it.until) != false }
-            .map { PackFormTab(it.title, it.fields.map { field -> older[field] ?: field } - skip, it.readonly, path = it.path, monitor = it.monitor, chart = it.chart, graph = it.graph, inline = it.inline) }
-        val placed = layout.tabs.filter { it.path == null }.flatMap { it.fields }.toSet() + layout.renamed.keys
+            .map { PackFormTab(it.title, it.fields.map { field -> older[field] ?: field } - skip, it.readonly, path = it.path, monitor = it.monitor, chart = it.chart, graph = it.graph, inline = it.inline, graphs = it.graphs) }
+        // the flags of a row stand under the form, as RUNNING and SLAVE of an interface, and the lines about it above the row: no fields of the form
+        val placed = layout.tabs.filter { it.path == null }.flatMap { it.fields }.toSet() + layout.renamed.keys + spec.shown?.flags.orEmpty().map { it.property } + "dynamic" + ABOUT
+        // a window as the router describes it shows the fields its tabs hold, as WinBox does
+        if (spec.described) return tabs
         val others = schema.arguments.map { it.name }.filter { it !in placed && it !in skip && !it.startsWith(".") } + unlisted(spec.shown, layout, schema, form.router.keys)
         return tabs + listOfNotNull(others.takeIf { it.isNotEmpty() }?.let { PackFormTab("Other", it, inline = tabs.isNotEmpty() && tabs.all { tab -> tab.inline }) })
     }
@@ -814,6 +873,9 @@ private fun tabsOf(spec: ItemSpec, schema: MenuSchema, form: FormState, order: L
 }
 
 private val flagged = setOf("comment", "disabled", "default")
+
+// a window the router describes for its own port, where WinBox opens an unset field with its plus button
+private val ItemSpec.described get() = path.segments.firstOrNull() == NATIVE_PATHS
 
 // a property a newer release or a package brought, which print shows and inspect does not list
 internal fun unlisted(shown: PackPath?, layout: PackForm, schema: MenuSchema, printed: Collection<String>): List<String> {
@@ -835,7 +897,7 @@ private fun derived(shown: PackPath?, values: Map<String, String>): Map<String, 
 private fun Argument.applies(form: FormState, schema: MenuSchema?) = depends.hold(form, schema)
 
 private fun List<Map<String, String>>.hold(form: FormState, schema: MenuSchema?) =
-    isEmpty() || any { values -> values.all { (name, value) -> (form.value(name) ?: schema?.argument(name)?.default.orEmpty()) == value } }
+    isEmpty() || any { values -> values.all { (name, value) -> conditionHolds(value, form.value(name) ?: schema?.argument(name)?.default.orEmpty()) } }
 
 private fun <T> List<T>.printedFirst(order: List<String>, name: (T) -> String) = sortedBy { order.indexOf(name(it)).takeIf { at -> at >= 0 } ?: order.size }
 
@@ -864,16 +926,24 @@ private fun reported(session: DeviceSession, monitor: PackMonitor, name: String?
 }
 
 @Composable
-private fun Rates(values: List<String?>, names: List<String>) {
+private fun Rates(values: List<String?>, names: List<String>, title: String? = null, format: (Double) -> String = ::bits) {
     val palette = Theme.palette
     val series = remember(names) { names.zip(listOf(palette.accent, palette.success)) { name, color -> Series(name, color, Ring(90)) } }
     LaunchedEffect(values) {
-        for ((value, line) in values.zip(series)) value?.toDoubleOrNull()?.let(line.ring::add)
+        // a value of the router may carry its unit after a space, 6 p/s
+        for ((value, line) in values.zip(series)) value?.trim()?.substringBefore(' ')?.toDoubleOrNull()?.let(line.ring::add)
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Chart(series, Modifier.fillMaxWidth().height(120.dp), format = ::bits)
-        Legend(series, ::bits)
+        if (title != null) Text(title, style = Theme.type.strong)
+        Chart(series, Modifier.fillMaxWidth().height(120.dp), format = format)
+        Legend(series, format)
     }
+}
+
+// a rate of a counter in its own steps, packets a second, with the unit the description gives it
+private fun stepRate(value: Double, postfix: String?): String {
+    val whole = if (value >= 10 || value == 0.0) value.roundToLong().toString() else ((value * 10).roundToLong() / 10.0).toString()
+    return if (postfix.isNullOrEmpty()) whole else "$whole $postfix"
 }
 
 @Composable
@@ -1031,7 +1101,18 @@ private fun FieldLine(title: String, touched: Boolean, changed: Boolean, faded: 
 }
 
 @Composable
-internal fun FieldRow(argument: Argument, labels: Map<String, String>, form: FormState, limit: Boolean = false, waits: String? = null, open: Boolean = false, firstFocus: FirstFocus? = null, extra: (@Composable () -> Unit)? = null) {
+internal fun FieldRow(
+    argument: Argument,
+    labels: Map<String, String>,
+    form: FormState,
+    limit: Boolean = false,
+    waits: String? = null,
+    open: Boolean = false,
+    firstFocus: FirstFocus? = null,
+    extra: (@Composable () -> Unit)? = null,
+    // a group of the router's descriptions, as Connection Limit of a rule, opens and closes as a whole with its fields under it, as in WinBox
+    fold: Boolean = false,
+) {
     val name = argument.name
     val value = form.value(name)
     val changed = form.changedOnRouter(name)
@@ -1046,6 +1127,8 @@ internal fun FieldRow(argument: Argument, labels: Map<String, String>, form: For
         Column(Modifier.onFocusChanged { inside = it.hasFocus }) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 when {
+                    fold && value == null -> IconButton(Lucide.ChevronDown, waits ?: stringResource(Res.string.form_set), { form.edit(name, "true") }, Modifier.testTag("set-$name"), enabled = waits == null)
+                    fold -> IconButton(Lucide.ChevronUp, stringResource(Res.string.form_unset), { form.edit(name, null) }, Modifier.testTag("unset-$name"))
                     value == null && (waits != null || argument.optional && (!open || argument.type in switches)) ->
                         IconButton(Lucide.Plus, waits ?: stringResource(Res.string.form_set), { form.edit(name, "") }, Modifier.testTag("set-$name"), enabled = waits == null)
                     else -> {
@@ -1165,11 +1248,11 @@ private fun GaugeRow(name: String, labels: Map<String, String>, value: String?, 
     }
 }
 
-private fun txRx(fields: List<String>): List<Pair<String, String?>> = buildList {
+private fun txRx(fields: List<String>, pairable: (String) -> Boolean = { true }): List<Pair<String, String?>> = buildList {
     var at = 0
     while (at < fields.size) {
         val field = fields[at]
-        val rx = fields.getOrNull(at + 1)?.takeIf { "tx-" in field && it == field.replaceFirst("tx-", "rx-") }
+        val rx = fields.getOrNull(at + 1)?.takeIf { "tx-" in field && it == field.replaceFirst("tx-", "rx-") && pairable(field) && pairable(it) }
         add(field to rx)
         at += if (rx == null) 1 else 2
     }

@@ -147,6 +147,18 @@ class UiFormTest {
     }
 
     @Test
+    fun aButtonOutsideAToolbarIsAButtonOfTheWindowWhateverFieldItFollows() {
+        val form = uiForm(
+            window(
+                "{title:'Interface',type:'item',c:[{name:'General',type:'tab'},{type:'object',c:[{name:'Name',type:'string',id:'s1'},{name:'Blink',type:'doit',cmd:2,nonglobal:1}," +
+                    "{name:'Cable Test',type:'contextmenu',open:'Interfaces',tab:'Cable Test'}]}]}",
+            ),
+        )
+        assertNull(form.doits.single().below)
+        assertNull(form.buttons.single().below)
+    }
+
+    @Test
     fun aButtonOfAToolbarStandsWhereTheConditionOfThatToolbarHolds() {
         val form = uiForm(
             window(

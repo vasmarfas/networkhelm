@@ -1,7 +1,6 @@
 package com.vasmarfas.networkhelm.uidefs
 
 import com.vasmarfas.networkhelm.packs.NATIVE_PATHS
-import com.vasmarfas.networkhelm.packs.NATIVE_WRITABLE_KINDS
 import com.vasmarfas.networkhelm.packs.Pack
 import com.vasmarfas.networkhelm.packs.PackCondition
 import com.vasmarfas.networkhelm.packs.PackFallback
@@ -25,8 +24,6 @@ private const val REFRESH = 1_000L
 private const val LIMIT_MOST = 100_000
 
 private val toolKinds = setOf("query", "action")
-
-private val requestKinds = NATIVE_WRITABLE_KINDS + setOf("addr", "numberrange", "unit", "bigunit", "network", "network6", "macnetwork", "multi")
 
 // windows that change data or settings of the router with no way back: the handler and the title say which
 private val risky = setOf(
@@ -76,7 +73,7 @@ private fun queryPack(entry: UiNode, tool: UiNode, handled: Map<List<Long>, UiNo
             placed[field] = name
             continue
         }
-        val native = nativeField(field, name, handled, editable = true, writing = requestKinds)?.takeIf { it.writable } ?: continue
+        val native = nativeField(field, name, handled, editable = true)?.takeIf { it.writable } ?: continue
         request[name] = native
         placed[field] = name
         byNode[field.node] = native
