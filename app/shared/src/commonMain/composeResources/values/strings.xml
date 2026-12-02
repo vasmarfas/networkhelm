@@ -16,8 +16,6 @@
     <string name="connect_remember">Remember the password</string>
     <string name="connect_remember_community">Remember the community</string>
     <string name="connect_radius">RADIUS account</string>
-    <string name="connect_console">Open the console at login</string>
-    <string name="connect_console_hint">Without the box the program reads the device through the console of the router at the first login only. The next logins check the router over the WinBox port and open the console when something needs it.</string>
     <string name="connect_protocol">Protocol</string>
     <string name="connect_platform">Platform</string>
     <string name="connect_platform_found">recognized</string>

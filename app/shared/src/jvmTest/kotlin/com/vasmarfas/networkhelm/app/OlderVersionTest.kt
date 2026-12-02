@@ -108,6 +108,15 @@ class OlderVersionTest {
         assertEquals(login, Snippets(storage).also { it.load() }.all.value.last())
     }
 
+    // the box of the console of the builds before 1.5.0 stays in the file, and the list reads past it
+    @Test
+    fun aListWithTheBoxOfTheConsoleOfAnEarlierBuildStillReads() = runTest {
+        val storage = MemoryStorage()
+        storage.write(SavedRouters.FILE, """[{"address": "192.0.2.5", "user": "admin", "console": true}]""")
+        val saved = SavedRouters(storage).also { it.load() }
+        assertEquals(listOf("192.0.2.5"), saved.routers.value.map { it.address })
+    }
+
     @Test
     fun whatACopyOf130ChangesInTheFilesIsMatchedByIdAndStamped() = runTest {
         val storage = olderFiles()

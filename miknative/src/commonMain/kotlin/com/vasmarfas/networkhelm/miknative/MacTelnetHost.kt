@@ -1,6 +1,8 @@
 package com.vasmarfas.networkhelm.miknative
 
+import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.DeviceInfo
+import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.routeros.RouterOsSession
 import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
@@ -29,7 +31,6 @@ suspend fun connectMacTelnetHost(
     schemaCache: SchemaCache = MemorySchemaCache(),
     radius: Boolean = false,
     known: TextStore? = null,
-    console: Boolean = false,
 ): DeviceSession {
     stage(Stage.LoggingIn)
     fun info(product: String) = DeviceInfo(Platform.Ssh, destination.format(), product, "", "", emptySet(), setOf("read", "write"))
@@ -47,9 +48,16 @@ suspend fun connectMacTelnetHost(
         // the windows go over the stream itself, whatever port the service of WinBox has on the router
         val side = stream.side(DEFAULT_PORT)
         val name = knownName(destination.format(), 0, user)
-        if (known != null && !console) {
+        if (known != null) {
             val session = try {
                 connectRouterOsKnown(stream, known, name, side, DEFAULT_PORT, scope, schemaCache, encoding, null, consoles)
+            } catch (e: DeviceException) {
+                // a known router the quick login fails on logs in over the console, as at the first login; a lost link fails the console as well
+                if (e.category == ErrorCategory.ConnectionLost) {
+                    stream.close()
+                    throw e
+                }
+                null
             } catch (e: Exception) {
                 stream.close()
                 throw e

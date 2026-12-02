@@ -152,12 +152,24 @@ internal fun ConsoleCommandView(session: DeviceSession, tab: WindowTab, schema: 
         problem = null
         finished = false
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            try {
-                session.run(tab.path.parent ?: MenuPath.Root, tab.path.segments.last(), arguments).collect { reply ->
-                    val item = pack?.history?.let { withHistory(rows, reply, it, history) } ?: reply
-                    rows = collected(rows, item, pack?.flows.orEmpty())
-                    sample(reply)
+            suspend fun execute(given: Map<String, String>) = session.run(tab.path.parent ?: MenuPath.Root, tab.path.segments.last(), given).collect { reply ->
+                val item = pack?.history?.let { withHistory(rows, reply, it, history) } ?: reply
+                rows = collected(rows, item, pack?.flows.orEmpty())
+                sample(reply)
+            }
+            // a field left empty that the router needs, as the old password of a user without one, goes as an empty value: the console names all such
+            // fields, missing value(s) of argument(s) old-password, the API one at a time, missing =old-password=
+            suspend fun attempt(given: Map<String, String>) {
+                try {
+                    execute(given)
+                } catch (e: DeviceException) {
+                    val missing = e.message.orEmpty().substringAfter("missing ", "").substringBefore(" (").split(' ', '=').filter { schema.argument(it) != null && it !in given }
+                    if (missing.isEmpty()) throw e
+                    attempt(given + missing.associateWith { "" })
                 }
+            }
+            try {
+                attempt(arguments)
                 finished = true
             } catch (e: DeviceException) {
                 problem = e.message

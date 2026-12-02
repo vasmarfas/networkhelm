@@ -1155,6 +1155,7 @@ internal fun <T> ActionsMenu(
     active: Boolean = false,
     iconOnly: Boolean = false,
     tint: Color? = null,
+    lit: Color? = null,
     iconOf: (T) -> ThemeIcon? = { null },
     selected: (T) -> Boolean = { false },
     indentOf: (T) -> Int = { 0 },
@@ -1183,7 +1184,7 @@ internal fun <T> ActionsMenu(
                 }
             }
         },
-        anchor = { ToolbarButton(title, icon, { open = true }, modifier, active = active, iconOnly = iconOnly, tint = tint) },
+        anchor = { ToolbarButton(title, icon, { open = true }, modifier, active = active, iconOnly = iconOnly, tint = tint, lit = lit) },
     )
 }
 

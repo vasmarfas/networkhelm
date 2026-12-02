@@ -76,10 +76,9 @@ suspend fun connectMacTelnetFrom(
     schemaCache: SchemaCache = MemorySchemaCache(),
     radius: Boolean = false,
     known: TextStore? = null,
-    console: Boolean = false,
 ): DeviceSession {
     val link = ipv4Interfaces().firstNotNullOfOrNull { network ->
         network.broadcast?.takeUnless { cellular(network.name) }?.let { MacBroadcastInterface(network.name, network.name, network.address, it, MacAddress.parse(ownMac)) }
     } ?: throw DeviceException(ErrorCategory.ConnectionLost, "No broadcast network interface available")
-    return connectMacTelnetHost(MacAddress.parse(macStr), user, pass, link, encoding, scope, schemaCache, radius, known, console)
+    return connectMacTelnetHost(MacAddress.parse(macStr), user, pass, link, encoding, scope, schemaCache, radius, known)
 }

@@ -138,8 +138,6 @@ import networkhelm.app.shared.generated.resources.connect_address
 import networkhelm.app.shared.generated.resources.connect_address_hint
 import networkhelm.app.shared.generated.resources.connect_comment
 import networkhelm.app.shared.generated.resources.connect_connecting
-import networkhelm.app.shared.generated.resources.connect_console
-import networkhelm.app.shared.generated.resources.connect_console_hint
 import networkhelm.app.shared.generated.resources.connect_encoding
 import networkhelm.app.shared.generated.resources.connect_export
 import networkhelm.app.shared.generated.resources.connect_group
@@ -586,14 +584,6 @@ private fun Form(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Checkbox(state.radius, { state.radius = it }, Modifier.testTag("radius"))
                     Text(stringResource(Res.string.connect_radius), Modifier.clickable { state.radius = !state.radius }.hand(), color = palette.muted)
-                }
-            }
-            if (state.knownLogins) Labeled("") {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Checkbox(state.console, { state.console = it }, Modifier.testTag("console-at-login"))
-                    Hint(stringResource(Res.string.connect_console_hint)) {
-                        Text(stringResource(Res.string.connect_console), Modifier.clickable { state.console = !state.console }.hand(), color = palette.muted)
-                    }
                 }
             }
         }

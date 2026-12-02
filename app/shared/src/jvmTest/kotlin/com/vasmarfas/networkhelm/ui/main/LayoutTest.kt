@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.ui.main
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -16,7 +17,9 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.vasmarfas.networkhelm.FakeRouter
+import com.vasmarfas.networkhelm.app.LocalSettings
 import com.vasmarfas.networkhelm.app.MemoryStorage
+import com.vasmarfas.networkhelm.app.Settings
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.MenuPath
@@ -25,6 +28,7 @@ import com.vasmarfas.networkhelm.model.NodeKind
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.packs.MenuEntry
 import com.vasmarfas.networkhelm.packs.Pack
+import com.vasmarfas.networkhelm.packs.PackNative
 import com.vasmarfas.networkhelm.packs.PackPath
 import com.vasmarfas.networkhelm.packs.PackTab
 import com.vasmarfas.networkhelm.packs.PackWindow
@@ -138,6 +142,42 @@ class LayoutTest {
         onNodeWithText("Remove workspace Фаервол").performClick()
         waitUntil(timeoutMillis = 5_000) { second.workspaceName.isEmpty() && second.workspace.windows.map { it.title } == listOf("Addresses") }
         assertEquals(emptyList(), second.workspaceNames)
+    }
+
+    @Test
+    fun theWindowsOfTheModeOfWinBoxAndThoseOfTheAppComeBackEachInItsMode() = runDesktopComposeUiTest(1100, 700) {
+        Locale.setDefault(Locale.ENGLISH)
+        val storage = MemoryStorage()
+        val interfaces = Pack(
+            menu = listOf("Interfaces"),
+            window = PackWindow("Interfaces", listOf(PackTab("Interface", "native/20/1"))),
+            paths = mapOf("native/20/1" to PackPath(native = PackNative(listOf(20, 1), emptyList()))),
+        )
+        val router = FakeRouter(made = listOf(interfaces))
+        var winBox = false
+        val session = object : DeviceSession by router {
+            override fun winBoxMode(on: Boolean) {
+                winBox = on
+            }
+
+            override suspend fun ownWindows() = winBox
+        }
+        val tab = RouterTab(session, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        var settings by mutableStateOf(Settings())
+        setContent { CompositionLocalProvider(LocalSettings provides settings) { NetworkHelmTheme { MainScreen(tab, onDisconnect = {}) } } }
+        waitForIdle()
+        tab.open(MenuEntry("Addresses", "ip/address"))
+        waitUntil(timeoutMillis = 5_000) { runBlocking { storage.read("workspace-rd-test-id.json") }?.contains("ip/address") == true }
+
+        settings = Settings(winBoxMode = true)
+        waitUntil(timeoutMillis = 5_000) { winBox && tab.menu != null && tab.workspace.windows.isEmpty() }
+        tab.open(MenuEntry("Interfaces", "native/20/1"))
+        waitUntil(timeoutMillis = 5_000) { runBlocking { storage.read("workspace-rd-test-id-winbox.json") }?.contains("native/20/1") == true }
+
+        settings = Settings()
+        waitUntil(timeoutMillis = 5_000) { tab.workspace.windows.map { it.title } == listOf("Addresses") }
+        settings = Settings(winBoxMode = true)
+        waitUntil(timeoutMillis = 5_000) { tab.workspace.windows.map { it.title } == listOf("Interfaces") }
     }
 
     @Test

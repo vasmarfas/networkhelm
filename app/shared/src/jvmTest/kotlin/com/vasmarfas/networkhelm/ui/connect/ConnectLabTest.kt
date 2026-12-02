@@ -88,7 +88,7 @@ class ConnectLabTest {
         Locale.setDefault(Locale.ENGLISH)
         val services = Services(
             MemoryStorage(), MemoryTrustStore(), neighbors = null,
-            connectTcp8291 = { address, port, user, pass, encoding, radius, _, scope -> withContext(Dispatchers.Default) { connectNativeHost(address, port, user, pass, encoding, scope, radius) } },
+            connectTcp8291 = { address, port, user, pass, encoding, radius, scope -> withContext(Dispatchers.Default) { connectNativeHost(address, port, user, pass, encoding, scope, radius) } },
         )
         var opened: DeviceSession? = null
         setContent {
@@ -136,7 +136,7 @@ class ConnectLabTest {
         val services = Services(
             MemoryStorage(), MemoryTrustStore(), neighbors = null,
             networkInterfaces = ::macTelnetInterfaces,
-            connectMacTelnet = { mac, user, pass, interfaceName, encoding, _, _, scope -> withContext(Dispatchers.Default) { connectMacTelnetOnInterface(mac, user, pass, interfaceName, encoding, scope) } },
+            connectMacTelnet = { mac, user, pass, interfaceName, encoding, _, scope -> withContext(Dispatchers.Default) { connectMacTelnetOnInterface(mac, user, pass, interfaceName, encoding, scope) } },
         )
         var opened: DeviceSession? = null
         setContent {

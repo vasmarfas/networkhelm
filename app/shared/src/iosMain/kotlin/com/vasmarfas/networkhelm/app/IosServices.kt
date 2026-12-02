@@ -29,15 +29,14 @@ fun iosServices(): Services {
         refreshNeighbors = if (broadcasts) ::requestMndpRefresh else null,
         connectOpenWrt = { login, trust -> connectOpenWrtWithSsh(login, trust, ::QuickJsForms) },
         connectMacTelnet = if (broadcasts) {
-            { mac, user, pass, own, encoding, radius, console, scope -> connectMacTelnetFrom(mac, own.orEmpty(), user, pass, encoding, scope, radius = radius, known = storage, console = console) }
+            { mac, user, pass, own, encoding, radius, scope -> connectMacTelnetFrom(mac, own.orEmpty(), user, pass, encoding, scope, radius = radius, known = storage) }
         } else {
             null
         },
         typedMac = broadcasts,
         syncFolder = ::bookmarkedFolder,
         connect = { login, trust, scope -> connectWithSsh(login, trust, scope, native = login.nativeSide(scope)) },
-        connectTcp8291 = { host, port, user, pass, encoding, radius, console, scope -> connectNativeHost(host, port, user, pass, encoding, scope, radius, known = storage, console = console) },
-        knownLogins = true,
+        connectTcp8291 = { host, port, user, pass, encoding, radius, scope -> connectNativeHost(host, port, user, pass, encoding, scope, radius, known = storage) },
     )
 }
 

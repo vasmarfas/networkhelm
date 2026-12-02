@@ -105,11 +105,10 @@ suspend fun connectMacTelnetOnInterface(
     schemaCache: SchemaCache = MemorySchemaCache(),
     radius: Boolean = false,
     known: TextStore? = null,
-    console: Boolean = false,
 ): DeviceSession {
     val ifaces = listBroadcastInterfaces()
     val chosen = ifaces.firstOrNull { it.label() == ifaceName || it.name == ifaceName }
         ?: ifaces.firstOrNull()
         ?: throw DeviceException(ErrorCategory.ConnectionLost, "No broadcast network interface available")
-    return connectMacTelnetHost(MacAddress.parse(macStr), user, pass, chosen, encoding, scope, schemaCache, radius, known, console)
+    return connectMacTelnetHost(MacAddress.parse(macStr), user, pass, chosen, encoding, scope, schemaCache, radius, known)
 }

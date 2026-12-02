@@ -244,8 +244,10 @@ class RouterTab(
         private set
 
     private val router = (session.device.id ?: address).map { if (it.isLetterOrDigit() || it in ".-_") it else '_' }.joinToString("")
-    private val layoutFile get() = if (view == MenuView.RouterOs) "workspace-$router-routeros.json" else "workspace-$router.json"
-    private val workspacesFile get() = if (view == MenuView.RouterOs) "workspaces-$router-routeros.json" else "workspaces-$router.json"
+    // the windows of the mode of WinBox keep a layout of their own: a window of one mode has no description in the other
+    private val layoutKind get() = if (view == MenuView.RouterOs) "-routeros" else if (own) "-winbox" else ""
+    private val layoutFile get() = "workspace-$router$layoutKind.json"
+    private val workspacesFile get() = "workspaces-$router$layoutKind.json"
     private val viewFile = "view-$router.txt"
     private val tunnelsFile = "tunnels-$router.json"
     private val sizesFile = "window-sizes-$router.json"
@@ -256,6 +258,8 @@ class RouterTab(
     private var restored = false
     private var switching = false
     private var loads = 0
+    private var own = false
+    private var winBox: Boolean? = null
 
     private var hidden = emptyList<String>()
 
@@ -824,6 +828,7 @@ class RouterTab(
 
     private suspend fun readMenu() {
         recall.clear()
+        own = false
         view = storage.read(viewFile)?.let { name -> MenuView.entries.firstOrNull { it.name == name } } ?: MenuView.WinBox
         viewProblem = null
         if (view == MenuView.RouterOs && base.device.platform == Platform.OpenWrt) {
@@ -872,6 +877,7 @@ class RouterTab(
             return false
         }
         if (made.isEmpty()) return false
+        own = true
         if (load != loads) return true
         fun apps(entries: List<MenuEntry>): List<MenuEntry> = entries.mapNotNull { entry ->
             when {
@@ -938,6 +944,27 @@ class RouterTab(
     }
 
     fun openUpdate() = open(MenuEntry("Check For Updates", update.toString()))
+
+    // the box of the mode of WinBox turned while connected: the windows of the other mode come back as that mode left them
+    suspend fun winBoxMode(on: Boolean) {
+        val before = winBox
+        winBox = on
+        base.winBoxMode(on)
+        if (before == null || before == on) return
+        val crossing = if (on) base.device.platform == Platform.RouterOs && base.ownWindows() else own
+        if (!crossing) return
+        switching = true
+        try {
+            saveLayout(layout())
+            for (window in workspace.windows.toList()) workspace.close(window)
+            menu = null
+            loadMenu()
+            readWorkspaces()
+            restoreLayout()
+        } finally {
+            switching = false
+        }
+    }
 
     suspend fun changeView(view: MenuView) {
         val crossing = (view == MenuView.RouterOs) != (this.view == MenuView.RouterOs)

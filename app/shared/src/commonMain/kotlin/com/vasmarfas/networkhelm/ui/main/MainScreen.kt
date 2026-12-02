@@ -244,15 +244,7 @@ fun MainScreen(
 ) {
     val palette = Theme.palette
     val winBox = LocalSettings.current.winBoxMode
-    // the box turned while connected brings the menu of the other mode
-    var applied by remember(tab) { mutableStateOf(winBox) }
-    LaunchedEffect(tab, winBox) {
-        tab.session.winBoxMode(winBox)
-        if (winBox != applied) {
-            applied = winBox
-            tab.loadMenu()
-        }
-    }
+    LaunchedEffect(tab, winBox) { tab.winBoxMode(winBox) }
     LaunchedEffect(tab) { tab.openMenu() }
     LaunchedEffect(tab) { tab.keepLayout() }
     LaunchedEffect(tab) { tab.session.structure.collect { tab.loadMenu() } }
@@ -646,8 +638,24 @@ private fun Toolbar(
         if (canWrite && tab.session.device.platform == Platform.RouterOs) {
             val undo = stringResource(Res.string.main_undo)
             val redo = stringResource(Res.string.main_redo)
-            IconButton(Lucide.Undo, undo, { act { tab.session.run(MenuPath.Root, "undo", emptyMap()).collect() } }, Modifier.testTag("undo"), hint = { historyHint(tab.session, undo, "undoable", newest = true) })
-            IconButton(Lucide.Redo, redo, { act { tab.session.run(MenuPath.Root, "redo", emptyMap()).collect() } }, Modifier.testTag("redo"), hint = { historyHint(tab.session, redo, "redoable", newest = false) })
+            // how many changes made in this tab the router can take back, and how many it can do again: counted after a change made here and after each undo
+            // or redo, not at the login, which would open the console only for it. The router keeps the last 100 actions of every session since it started,
+            // so the count runs from the first change of this tab, found as the undoable record as deep as the journal is long at the first read
+            var stepped by remember(tab) { mutableIntStateOf(0) }
+            var first by remember(tab) { mutableStateOf<String?>(null) }
+            val edits by tab.journal.records.collectAsState()
+            val steps by produceState<Pair<Int, Int>?>(null, tab.session, edits.size, stepped) {
+                if (edits.isEmpty() && stepped == 0) return@produceState
+                val rows = historyRows(tab.session) ?: return@produceState
+                if (first == null) first = rows.filter { it["undoable"] == "true" }.getOrNull(edits.size - 1)?.id
+                val at = rows.indexOfFirst { it.id == first }
+                val mine = if (first == null) emptyList() else if (at >= 0) rows.take(at + 1) else rows
+                value = mine.count { it["undoable"] == "true" } to rows.count { it["redoable"] == "true" }
+            }
+            IconButton(Lucide.Undo, undo, { act { tab.session.run(MenuPath.Root, "undo", emptyMap()).collect(); stepped++ } }, Modifier.testTag("undo"), hint = { historyHint(tab.session, undo, "undoable", newest = true) })
+            steps?.first?.takeIf { it > 0 }?.let { Text("$it", Modifier.testTag("undo-count"), style = Theme.type.small, color = palette.muted) }
+            IconButton(Lucide.Redo, redo, { act { tab.session.run(MenuPath.Root, "redo", emptyMap()).collect(); stepped++ } }, Modifier.testTag("redo"), hint = { historyHint(tab.session, redo, "redoable", newest = false) })
+            steps?.second?.takeIf { it > 0 }?.let { Text("$it", Modifier.testTag("redo-count"), style = Theme.type.small, color = palette.muted) }
         }
         tab.session.safeMode?.takeIf { canWrite }?.let { safeMode ->
             val draft = tab.session.capabilities.safeMode == SafeModeKind.ApplyRollback
@@ -657,7 +665,7 @@ private fun Toolbar(
             val held = stringResource(if (draft) Res.string.apply_held else Res.string.safe_held)
             if (active) {
                 val keep = stringResource(Res.string.safe_keep)
-                ActionsMenu(if (compact) "$actions" else "$title $actions", Lucide.Shield, listOf(keep, stringResource(Res.string.safe_rollback)), { true }, modifier = Modifier.testTag("safe-mode"), active = true) {
+                ActionsMenu(if (compact) "$actions" else "$title $actions", Lucide.Shield, listOf(keep, stringResource(Res.string.safe_rollback)), { true }, modifier = Modifier.testTag("safe-mode"), active = true, lit = palette.success) {
                     act { if (it == keep) safeMode.commit() else safeMode.rollback() }
                 }
             } else {
@@ -672,7 +680,8 @@ private fun Toolbar(
                         draft -> "$title $actions"
                         else -> title
                     }
-                    ToolbarButton(label, Lucide.Shield, { act { if (!safeMode.enter()) onProblem(held) } }, Modifier.testTag("safe-mode"), iconOnly = compact && !draft)
+                    // off, the shield is red, as a change made now cannot be taken back by a lost connection
+                    ToolbarButton(label, Lucide.Shield, { act { if (!safeMode.enter()) onProblem(held) } }, Modifier.testTag("safe-mode"), iconOnly = compact && !draft, tint = palette.danger.takeIf { !draft })
                 }
             }
         }
@@ -935,6 +944,13 @@ private val WINDOW_HEIGHT = 360.dp
 // the least part of the screen on each side of a fold the layout follows
 private val FOLD_PART = 120.dp
 private val FOLD_WINDOWS = 320.dp
+
+// the line --- marks where a session began and is no change
+private suspend fun historyRows(session: DeviceSession): List<Item>? = try {
+    session.watch(history, null, listOf("action", "undoable", "redoable")).filterIsInstance<ListEvent.Snapshot>().first().items.filter { it["action"] != "---" }
+} catch (e: DeviceException) {
+    null
+}
 
 // print gives the newest record first: undo takes the newest it can undo, redo the oldest it can redo
 @Composable

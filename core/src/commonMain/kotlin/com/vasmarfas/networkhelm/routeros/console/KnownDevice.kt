@@ -17,6 +17,9 @@ import com.vasmarfas.networkhelm.uidefs.WebAccess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Instant
 
 @Serializable
 private class KnownDevice(
@@ -30,7 +33,11 @@ private class KnownDevice(
     val policies: Set<String>,
     val mode: Map<String, String>,
     val id: String?,
+    val at: Long = 0,
 )
+
+// the mark leaves out the mode of the device, so a login a day after the one over the console reads the device over the console again
+private val KEPT = 1.days
 
 private val knownJson = Json { ignoreUnknownKeys = true }
 
@@ -44,8 +51,7 @@ private suspend fun NativeSide.mark(port: Int) = open(port).let { objects ->
 
 fun knownName(host: String, port: Int, user: String) = "known-${"$host:$port $user".hashCode().toUInt().toString(16)}.json"
 
-// a router logged in before over its console gives the device of then while its build, packages and the rights of the user stay as they were.
-// shortcut: a change of the device mode alone is seen at the next login over the console only, the mode changes at a press of the button of the router
+// a router logged in before over its console gives the device of then while its build, packages and the rights of the user stay as they were
 suspend fun connectRouterOsKnown(
     ssh: SshSession,
     known: TextStore,
@@ -57,6 +63,7 @@ suspend fun connectRouterOsKnown(
     encoding: ApiEncoding,
     web: WebAccess?,
     consoles: Int,
+    clock: Clock = Clock.System,
 ): RouterOsSession? {
     // a store that cannot be read leaves the login to the console, as one that has nothing
     val saved = known.peek(name)?.let { text ->
@@ -67,6 +74,7 @@ suspend fun connectRouterOsKnown(
             null
         }
     } ?: return null
+    if (clock.now() - Instant.fromEpochMilliseconds(saved.at) >= KEPT) return null
     stage(Stage.Device)
     val mark = native.mark(port) ?: return null
     if (mark.build != saved.build) return null
@@ -76,7 +84,7 @@ suspend fun connectRouterOsKnown(
 
 // the device a login over the console read, for the next login of the same router. The router asks for a new password through
 // the console, so a login with an expired one goes through the console again, also after the user skipped the question
-suspend fun rememberRouterOs(session: RouterOsSession, known: TextStore, name: String, native: NativeSide, port: Int) {
+suspend fun rememberRouterOs(session: RouterOsSession, known: TextStore, name: String, native: NativeSide, port: Int, clock: Clock = Clock.System) {
     if (session.passwordExpired) return
     val mark = try {
         native.mark(port)
@@ -86,6 +94,6 @@ suspend fun rememberRouterOs(session: RouterOsSession, known: TextStore, name: S
     } ?: return
     val device = session.device
     val dialect = if (session.capabilities.menuContents) Dialect.Serialize else Dialect.Classic
-    val kept = KnownDevice(mark.build, dialect, device.platform, device.version, device.architecture, device.board, device.packages, device.policies, device.deviceMode, device.id)
+    val kept = KnownDevice(mark.build, dialect, device.platform, device.version, device.architecture, device.board, device.packages, device.policies, device.deviceMode, device.id, clock.now().toEpochMilliseconds())
     known.keep(name, knownJson.encodeToString(KnownDevice.serializer(), kept))
 }

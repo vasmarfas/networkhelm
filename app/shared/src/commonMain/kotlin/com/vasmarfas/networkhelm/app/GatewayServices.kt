@@ -18,8 +18,8 @@ fun gatewayServices(gateway: GatewayClient): Services {
         connectLogin = { login, trust -> gateway.connect(login, trust) },
         networkInterfaces = if (offers.interfaces.isEmpty()) null else ({ offers.interfaces }),
         // the gateway keeps no device of a router, its logins over 8291 open the console as before
-        connectMacTelnet = if (offers.interfaces.isEmpty()) null else ({ mac, user, pass, interfaceName, encoding, radius, _, _ -> gateway.connect(MacTelnetLogin(mac, user, pass, interfaceName, encoding, radius)) }),
-        connectTcp8291 = if (offers.native) ({ host, port, user, pass, encoding, radius, _, _ -> gateway.connect(NativeLogin(host, port, user, pass, encoding, radius)) }) else null,
+        connectMacTelnet = if (offers.interfaces.isEmpty()) null else ({ mac, user, pass, interfaceName, encoding, radius, _ -> gateway.connect(MacTelnetLogin(mac, user, pass, interfaceName, encoding, radius)) }),
+        connectTcp8291 = if (offers.native) ({ host, port, user, pass, encoding, radius, _ -> gateway.connect(NativeLogin(host, port, user, pass, encoding, radius)) }) else null,
         syncLock = null,
         connect = { login, trust, _ -> gateway.connect(login, trust) },
     )

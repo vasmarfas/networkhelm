@@ -1,6 +1,8 @@
 package com.vasmarfas.networkhelm.miknative
 
+import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.DeviceInfo
+import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.routeros.RouterOsSession
 import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
@@ -24,7 +26,7 @@ import com.vasmarfas.networkhelm.uidefs.WebAccess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-// known is where the device of a login over the console waits for the next login. With console the console opens at every login, as before 1.5
+// known is where the device of a login over the console waits for the next login
 suspend fun connectNativeHost(
     host: String,
     port: Int,
@@ -35,7 +37,6 @@ suspend fun connectNativeHost(
     radius: Boolean = false,
     schemaCache: SchemaCache = MemorySchemaCache(),
     known: TextStore? = null,
-    console: Boolean = false,
 ): DeviceSession {
     stage(Stage.LoggingIn)
     val native = connectNative(host, user, password, scope, port, radius = radius)
@@ -46,9 +47,16 @@ suspend fun connectNativeHost(
     val name = knownName(host, port, user)
     // a router behind another one comes at a port of the tunnel that changes with every login
     val kept = known?.takeIf { host != Jump.LOOPBACK }
-    if (kept != null && !console) {
+    if (kept != null) {
         val session = try {
             connectRouterOsKnown(native, kept, name, side, port, scope, schemaCache, encoding, web, consoles)
+        } catch (e: DeviceException) {
+            // a known router the quick login fails on logs in over the console, as at the first login; a lost link fails the console as well
+            if (e.category == ErrorCategory.ConnectionLost) {
+                native.close()
+                throw e
+            }
+            null
         } catch (e: Exception) {
             native.close()
             throw e

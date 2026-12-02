@@ -458,6 +458,30 @@ class ToolbarTest {
     }
 
     @Test
+    fun undoCountsTheChangesOfThisTabAndRedoWhatTheRouterCanDoAgain() = runDesktopComposeUiTest(1100, 700) {
+        Locale.setDefault(Locale.ENGLISH)
+        val list = MenuPath.parse("ip/firewall/address-list")
+        // print gives the newest first: the change of this tab on top, the actions of the sessions before it under it
+        val history = listOf(
+            Item("*8", mapOf("action" to "address list entry changed", "by" to "rd-test", "undoable" to "true")),
+            Item("*7", mapOf("action" to "---", "undoable" to "true")),
+            Item("*5", mapOf("action" to "address list entry removed", "by" to "rd-test", "redoable" to "true")),
+            Item("*3", mapOf("action" to "filter rule added", "by" to "admin", "undoable" to "true")),
+            Item("*2", mapOf("action" to "filter rule changed", "by" to "admin", "undoable" to "true")),
+        )
+        val router = FakeRouter(mapOf(list.toString() to listOf(Item("*1", mapOf("list" to "rd-test", "address" to "192.0.2.1"))), "system/history" to history))
+        val journal = EditJournal()
+        val storage = MemoryStorage()
+        val tab = RouterTab(JournalingSession(router, journal, "192.0.2.1"), "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage), journal)
+        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}) } }
+        waitForIdle()
+        assertTrue(onAllNodes(hasTestTag("undo-count")).fetchSemanticsNodes().isEmpty(), "the login reads no history")
+        runBlocking { tab.session.set(list, "*1", mapOf("disabled" to "yes")) }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("undo-count") and hasText("1")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(onAllNodes(hasTestTag("redo-count") and hasText("1")).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
     fun safeModeSaysWhatALostConnectionDoes() = runDesktopComposeUiTest(1100, 700) {
         Locale.setDefault(Locale.ENGLISH)
         val storage = MemoryStorage()

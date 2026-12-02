@@ -12,7 +12,6 @@ fun Services.withDemo(): Services = Services(
     connectMacTelnet = connectMacTelnet,
     typedMac = typedMac,
     connectTcp8291 = connectTcp8291,
-    knownLogins = knownLogins,
     readWinBoxBook = readWinBoxBook,
     connect = { login, trust, scope -> demoRouter(login.host) ?: connect(login, trust, scope) },
     standalone = standalone,

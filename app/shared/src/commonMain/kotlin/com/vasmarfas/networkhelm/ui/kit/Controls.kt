@@ -161,9 +161,15 @@ fun ToolbarButton(
     active: Boolean = false,
     iconOnly: Boolean = false,
     tint: Color? = null,
+    // a state that lights the whole button, as Safe Mode taken
+    lit: Color? = null,
 ) {
     val palette = Theme.palette
-    val color = if (enabled) palette.text else palette.faint
+    val color = when {
+        !enabled -> palette.faint
+        lit != null -> palette.on(lit)
+        else -> palette.text
+    }
     val classic = Theme.classic
     val material = Theme.material
     val shown = iconOnly && icon != null
@@ -179,7 +185,7 @@ fun ToolbarButton(
                 .then(touchTarget?.let { Modifier.widthIn(min = it) } ?: Modifier)
                 .then(if (classic) Modifier.padding(vertical = 1.dp) else Modifier)
                 .clip(if (material) RoundedCornerShape(50) else RoundedCornerShape(Theme.metrics.radius))
-                .background(if (active) palette.selection else if (classic) palette.raised else palette.surface.copy(alpha = 0f))
+                .background(lit ?: if (active) palette.selection else if (classic) palette.raised else palette.surface.copy(alpha = 0f))
                 .then(if (classic) Modifier.bevel(palette) else Modifier)
                 .hand(enabled),
         ) {
@@ -250,7 +256,7 @@ fun Hint(text: String, enabled: Boolean = true, live: (@Composable () -> String)
         enabled = enabled,
         panel = {
             TooltipPanel(face) {
-                DisableSelection { Text(live?.invoke() ?: text, color = palette.text, style = Theme.type.small, singleLine = true) }
+                DisableSelection { Text(live?.invoke() ?: text, modifier = Modifier.widthIn(max = 400.dp), color = palette.text, style = Theme.type.small) }
             }
         },
         side = AnchorSide.Bottom,

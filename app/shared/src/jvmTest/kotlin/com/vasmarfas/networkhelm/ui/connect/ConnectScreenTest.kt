@@ -1155,7 +1155,7 @@ class ConnectScreenTest {
     @Test
     fun typingMacAddressSwitchesProtocolToMacTelnetWhenServicePresent() = runDesktopComposeUiTest(1100, 760) {
         Locale.setDefault(Locale.ENGLISH)
-        val services = Services(MemoryStorage(), MemoryTrustStore(), null, connectMacTelnet = { _, _, _, _, _, _, _, _ -> router })
+        val services = Services(MemoryStorage(), MemoryTrustStore(), null, connectMacTelnet = { _, _, _, _, _, _, _ -> router })
         setContent { NetworkHelmTheme(dark = true) { ConnectScreen(services, SavedRouters(services.storage), rememberCoroutineScope(), TableLayouts(services.storage)) { _, _, _ -> } } }
         onNodeWithTag("address").performTextInput("00:11:22:33:44:55")
         waitUntil { onAllNodes(hasText("MAC-Telnet (UDP 20561)")).fetchSemanticsNodes().isNotEmpty() }
@@ -1181,7 +1181,7 @@ class ConnectScreenTest {
             MemoryTrustStore(),
             null,
             networkInterfaces = { listOf("eth0 (00:AA:BB:CC:DD:EE)") },
-            connectMacTelnet = { mac, _, _, _, _, _, _, _ ->
+            connectMacTelnet = { mac, _, _, _, _, _, _ ->
                 connectedMac = mac
                 router
             },
@@ -1204,7 +1204,7 @@ class ConnectScreenTest {
             MemoryTrustStore(),
             null,
             networkInterfaces = { emptyList() },
-            connectMacTelnet = { _, _, _, _, _, _, _, _ ->
+            connectMacTelnet = { _, _, _, _, _, _, _ ->
                 called = true
                 router
             },
@@ -1225,7 +1225,7 @@ class ConnectScreenTest {
             MemoryStorage(),
             MemoryTrustStore(),
             null,
-            connectMacTelnet = { _, _, _, own, _, _, _, _ ->
+            connectMacTelnet = { _, _, _, own, _, _, _ ->
                 link = own
                 router
             },
@@ -1249,7 +1249,7 @@ class ConnectScreenTest {
     fun doubleClickingNeighborWithoutIpSelectsMacTelnet() = runDesktopComposeUiTest(1100, 760) {
         Locale.setDefault(Locale.ENGLISH)
         val neighbor = neighbor("CCR", "00:0C:42:AA:BB:CC", "0.0.0.0", "ether1")
-        val services = Services(MemoryStorage(), MemoryTrustStore(), flowOf(neighbor), connectMacTelnet = { _, _, _, _, _, _, _, _ -> router })
+        val services = Services(MemoryStorage(), MemoryTrustStore(), flowOf(neighbor), connectMacTelnet = { _, _, _, _, _, _, _ -> router })
         setContent { NetworkHelmTheme(dark = true) { ConnectScreen(services, SavedRouters(services.storage), rememberCoroutineScope(), TableLayouts(services.storage)) { _, _, _ -> } } }
         onNodeWithText("Neighbors").performClick()
         waitUntil { onAllNodes(hasText("00:0C:42:AA:BB:CC")).fetchSemanticsNodes().isNotEmpty() }
@@ -1262,7 +1262,7 @@ class ConnectScreenTest {
     fun aNeighborGivesItsMacOnTheMacCellAndItsAddressElsewhere() = runDesktopComposeUiTest(1100, 760) {
         Locale.setDefault(Locale.ENGLISH)
         val sighting = neighbor("rd-test-d", "02:00:00:00:00:05", "192.0.2.14", "ether1")
-        val services = Services(MemoryStorage(), MemoryTrustStore(), flowOf(sighting), connectMacTelnet = { _, _, _, _, _, _, _, _ -> router })
+        val services = Services(MemoryStorage(), MemoryTrustStore(), flowOf(sighting), connectMacTelnet = { _, _, _, _, _, _, _ -> router })
         setContent { NetworkHelmTheme(dark = true) { ConnectScreen(services, SavedRouters(services.storage), rememberCoroutineScope(), TableLayouts(services.storage)) { _, _, _ -> } } }
         onNodeWithText("Neighbors").performClick()
         fun cell(text: String) = onNode(hasText(text) and hasAnyAncestor(hasTestTag("table")))
@@ -1286,7 +1286,7 @@ class ConnectScreenTest {
             MemoryStorage(),
             MemoryTrustStore(),
             null,
-            connectTcp8291 = { host, port, user, pass, _, radius, _, _ ->
+            connectTcp8291 = { host, port, user, pass, _, radius, _ ->
                 asked += listOf(host, "$port", user, pass, "$radius")
                 router
             },
@@ -1312,7 +1312,7 @@ class ConnectScreenTest {
             MemoryStorage(),
             MemoryTrustStore(),
             null,
-            connectTcp8291 = { _, _, _, _, _, radius, _, _ ->
+            connectTcp8291 = { _, _, _, _, _, radius, _ ->
                 asked += radius
                 router
             },
@@ -1334,46 +1334,16 @@ class ConnectScreenTest {
     }
 
     @Test
-    fun theConsoleAtLoginIsTickedForTheConnectionAndKeptWithTheRouter() = runDesktopComposeUiTest(1100, 760) {
+    fun anAccountOfRadiusOverMacTelnetIsTickedAsOverTcp8291() = runDesktopComposeUiTest(1100, 760) {
         Locale.setDefault(Locale.ENGLISH)
         val asked = mutableListOf<Boolean>()
         val services = Services(
             MemoryStorage(),
             MemoryTrustStore(),
             null,
-            connectTcp8291 = { _, _, _, _, _, _, console, _ ->
-                asked += console
-                router
-            },
-            knownLogins = true,
-        )
-        val saved = SavedRouters(services.storage)
-        var opened = false
-        setContent { NetworkHelmTheme(dark = true) { ConnectScreen(services, saved, rememberCoroutineScope(), TableLayouts(services.storage)) { _, _, _ -> opened = true } } }
-        onNodeWithTag("protocol").performClick()
-        onAllNodes(hasText("TCP 8291 (WinBox port)")).onLast().performClick()
-        onNodeWithTag("address").performTextInput("192.0.2.47")
-        onNodeWithTag("password").performTextInput("secret")
-        onNodeWithText("Open the console at login").performClick()
-        onNodeWithText("Connect").performClick()
-        waitUntil { opened }
-        assertEquals(listOf(true), asked)
-        onNodeWithText("Save").performClick()
-        waitUntil(timeoutMillis = 5_000) { saved.routers.value.isNotEmpty() }
-        assertTrue(saved.routers.value.single().console)
-    }
-
-    @Test
-    fun anAccountOfRadiusOverMacTelnetIsTickedAsOverTcp8291() = runDesktopComposeUiTest(1100, 760) {
-        Locale.setDefault(Locale.ENGLISH)
-        val asked = mutableListOf<Pair<Boolean, Boolean>>()
-        val services = Services(
-            MemoryStorage(),
-            MemoryTrustStore(),
-            null,
             networkInterfaces = { listOf("eth0 (00:AA:BB:CC:DD:EE)") },
-            connectMacTelnet = { _, _, _, _, _, radius, console, _ ->
-                asked += radius to console
+            connectMacTelnet = { _, _, _, _, _, radius, _ ->
+                asked += radius
                 router
             },
         )
@@ -1384,8 +1354,7 @@ class ConnectScreenTest {
         onNodeWithText("RADIUS account").performClick()
         onNodeWithText("Connect").performClick()
         waitUntil { opened }
-        assertEquals(listOf(true to false), asked)
-        assertTrue(onAllNodes(hasTestTag("console-at-login")).fetchSemanticsNodes().isEmpty(), "a device that keeps no routers offers no console box")
+        assertEquals(listOf(true), asked)
     }
 
     @Test
@@ -1396,7 +1365,7 @@ class ConnectScreenTest {
             MemoryStorage(),
             MemoryTrustStore(),
             null,
-            connectTcp8291 = { _, _, _, _, _, _, _, _ ->
+            connectTcp8291 = { _, _, _, _, _, _, _ ->
                 stage(Stage.LoggingIn)
                 stage(Stage.Console)
                 stage(Stage.Device)
@@ -1425,7 +1394,7 @@ class ConnectScreenTest {
             MemoryStorage(),
             MemoryTrustStore(),
             null,
-            connectTcp8291 = { host, port, _, _, _, _, _, _ ->
+            connectTcp8291 = { host, port, _, _, _, _, _ ->
                 asked += "$host:$port"
                 router
             },
@@ -1448,11 +1417,11 @@ class ConnectScreenTest {
             MemoryTrustStore(),
             null,
             networkInterfaces = { listOf("eth0 (00:AA:BB:CC:DD:EE)") },
-            connectMacTelnet = { _, _, _, _, encoding, _, _, _ ->
+            connectMacTelnet = { _, _, _, _, encoding, _, _ ->
                 given += encoding
                 router
             },
-            connectTcp8291 = { _, _, _, _, encoding, _, _, _ ->
+            connectTcp8291 = { _, _, _, _, encoding, _, _ ->
                 given += encoding
                 router
             },
@@ -1603,7 +1572,7 @@ class ConnectScreenTest {
     @Test
     fun aScreenThatIsLeftLeavesNothingRunningInTheScopeItWasGiven() = runDesktopComposeUiTest(1100, 760) {
         Locale.setDefault(Locale.ENGLISH)
-        val services = Services(MemoryStorage(), MemoryTrustStore(), null, connectMacTelnet = { _, _, _, _, _, _, _, _ -> router })
+        val services = Services(MemoryStorage(), MemoryTrustStore(), null, connectMacTelnet = { _, _, _, _, _, _, _ -> router })
         var shown by mutableStateOf(true)
         var given: CoroutineScope? = null
         setContent {

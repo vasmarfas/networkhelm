@@ -17,6 +17,9 @@ import com.vasmarfas.networkhelm.ssh.SftpClient
 import com.vasmarfas.networkhelm.ssh.ShellChannel
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.ByteStream
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -93,5 +96,19 @@ class KnownDeviceTest {
         assertEquals(false, assertNotNull(known(ssh, store, RouterMark("build", "CHR-local"))).capabilities.menuContents, "the classic dialect stays")
         store.kept["k"] = "{"
         assertNull(known(ssh, store, RouterMark("build", "CHR-local")), "a file that does not read")
+    }
+
+    @Test
+    fun aDeviceKeptADayAgoIsReadOverTheConsoleAgainForTheModeTheMarkLeavesOut() = runTest {
+        val ssh = Ssh()
+        val store = Store()
+        val kept = Instant.parse("2026-12-01T10:00:00Z")
+        fun at(time: Instant) = object : Clock {
+            override fun now() = time
+        }
+        val mark = RouterMark("build", "CHR-local")
+        rememberRouterOs(knownRouterOs(ssh, device, Dialect.Serialize, this), store, "k", side(mark), 8291, at(kept))
+        assertNotNull(connectRouterOsKnown(ssh, store, "k", side(mark), 8291, this, MemorySchemaCache(), ApiEncoding.Utf8, null, CONSOLES, at(kept + 23.hours)))
+        assertNull(connectRouterOsKnown(ssh, store, "k", side(mark), 8291, this, MemorySchemaCache(), ApiEncoding.Utf8, null, CONSOLES, at(kept + 25.hours)))
     }
 }

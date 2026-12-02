@@ -16,8 +16,6 @@
     <string name="connect_remember">Запомнить пароль</string>
     <string name="connect_remember_community">Запомнить community</string>
     <string name="connect_radius">Учётная запись RADIUS</string>
-    <string name="connect_console">Открывать консоль при входе</string>
-    <string name="connect_console_hint">Без галочки программа читает сведения об устройстве через консоль роутера только при первом входе. Следующие входы проверяют роутер через порт WinBox и открывают консоль, когда она нужна.</string>
     <string name="connect_protocol">Протокол</string>
     <string name="connect_platform">Платформа</string>
     <string name="connect_platform_found">распознана</string>

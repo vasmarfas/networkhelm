@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -13,6 +14,8 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import com.vasmarfas.networkhelm.FakeRouter
 import com.vasmarfas.networkhelm.app.MemoryStorage
 import com.vasmarfas.networkhelm.model.Argument
+import com.vasmarfas.networkhelm.model.DeviceException
+import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.MenuSchema
@@ -23,6 +26,8 @@ import com.vasmarfas.networkhelm.packs.bundledPacks
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -59,6 +64,37 @@ class ToolWindowsTest {
         onNode(hasText("Reboot") and hasAnyAncestor(hasTestTag("confirm"))).performClick()
         waitUntil(timeoutMillis = 5_000) { present("Done") }
         assertEquals(listOf("system/reboot"), router.ran.map { it.first })
+    }
+
+    @Test
+    fun anEmptyOldPasswordGoesAsAnEmptyValueWhenTheConsoleAsksForIt() = runDesktopComposeUiTest(1100, 700) {
+        val ran = changedPassword(listOf("new-password", "confirm-new-password")) { given -> "missing value(s) of argument(s) old-password".takeIf { "old-password" !in given } }
+        assertEquals(mapOf("new-password" to "rd-test-secret", "confirm-new-password" to "rd-test-secret", "old-password" to ""), ran)
+    }
+
+    @Test
+    fun theEmptyFieldsTheApiAsksForOneAtATimeGoAsEmptyValues() = runDesktopComposeUiTest(1100, 700) {
+        val ran = changedPassword(listOf("new-password")) { given -> listOf("old-password", "confirm-new-password").firstOrNull { it !in given }?.let { "missing =$it=" } }
+        assertEquals(mapOf("new-password" to "rd-test-secret", "old-password" to "", "confirm-new-password" to ""), ran)
+    }
+
+    // missing: what the router answers to the arguments it is given, null when it runs the command
+    private fun SkikoComposeUiTest.changedPassword(typed: List<String>, missing: (Map<String, String>) -> String?): Map<String, String> {
+        val password = MenuPath.parse("password")
+        val fields = listOf("old-password", "new-password", "confirm-new-password").map { Argument(it, ValueType.Secret) }
+        val router = FakeRouter(schemas = mapOf(password.toString() to MenuSchema(password, NodeKind.Command, emptyList(), emptyList(), fields)))
+        val asking = object : DeviceSession by router {
+            override fun run(path: MenuPath, command: String, arguments: Map<String, String>): Flow<Item> =
+                missing(arguments)?.let { flow { throw DeviceException(ErrorCategory.ArgumentValue, it) } } ?: router.run(path, command, arguments)
+        }
+        show(asking, MenuEntry("Password", password.toString()))
+        waitUntil(timeoutMillis = 5_000) { present("Start") }
+        for (field in typed) onNodeWithTag("field-$field").performTextInput("rd-test-secret")
+        start()
+        waitUntil(timeoutMillis = 5_000) { router.ran.isNotEmpty() }
+        val (command, arguments) = router.ran.single()
+        assertEquals("password", command)
+        return arguments
     }
 
     @Test
