@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Download NetworkHelm</title>
+    <meta name="description" content="NetworkHelm for Windows, macOS, Linux, Android, iPhone and iPad, or in the browser without installing">
+    <meta name="theme-color" content="#1b3a56" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#1c64c4" media="(prefers-color-scheme: light)">
+    <link rel="icon" type="image/png" href="favicon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+    <link rel="apple-touch-icon" href="pwa-192.png">
+    <style>
+        :root {
+            --workspace: #e9ecef; --surface: #ffffff; --raised: #f3f5f7; --line: #d5dae0; --text: #1e2329;
+            --muted: #5b646f; --accent: #1c64c4; --on-accent: #ffffff; --selection: #cfe2fc; --title: #1c64c4;
+            --on-title: #ffffff; --tint: #e4eefb; --radius: 6px; color-scheme: light;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --workspace: #23272d; --surface: #1c2025; --raised: #2a2f36; --line: #353b43; --text: #e4e7eb;
+                --muted: #abb2bc; --accent: #68a5fd; --on-accent: #0d1520; --selection: #24456f; --title: #1b3a56;
+                --on-title: #e4e7eb; --tint: #22344a; color-scheme: dark;
+            }
+        }
+        * { box-sizing: border-box }
+        body { margin: 0; background: var(--workspace); color: var(--text); font: 15px/1.5 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif }
+        a { color: var(--accent) }
+        .window { max-width: 1240px; margin: 24px auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; box-shadow: 0 8px 28px rgba(0, 0, 0, .18) }
+        .title { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; background: var(--title); color: var(--on-title); font-size: 13px; font-weight: 600 }
+        .title img { width: 16px; height: 16px }
+        .title .lang { margin-left: auto; display: flex; gap: 2px }
+        .title .lang a { color: var(--on-title); opacity: .7; text-decoration: none; padding: 2px 8px; border-radius: 4px }
+        .title .lang a[aria-current] { opacity: 1; background: rgba(255, 255, 255, .18) }
+        main { padding: 28px }
+        header { display: flex; gap: 18px; align-items: center }
+        header img { width: 72px; height: 72px; border-radius: 16px; flex: none }
+        h1 { margin: 0; font-size: 28px; line-height: 1.2 }
+        h2 { margin: 0; font-size: 16px; line-height: 1.3 }
+        p { margin: 0 }
+        .lead { color: var(--muted); margin-top: 6px; max-width: 46rem }
+
+        .button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 14px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); color: var(--text); text-decoration: none; font-weight: 600; transition: border-color .15s, background .15s }
+        .button:hover { border-color: var(--accent); background: var(--tint) }
+        .button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+        .button svg { width: 18px; height: 18px; flex: none }
+        .button .kind { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--muted) }
+        .button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent) }
+        .button.primary .kind { color: inherit; opacity: .8 }
+        .button.primary:hover { filter: brightness(1.08) }
+
+        .mine { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 28px 0; padding: 20px; background: var(--tint); border: 1px solid var(--selection); border-radius: var(--radius) }
+        .mine[hidden] { display: none }
+        .mine .icon { grid-row: span 3 }
+        .mine .label { color: var(--muted); font-size: 13px }
+        .mine .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-top: 6px }
+        .note { color: var(--muted); font-size: 13px }
+
+        .section { margin: 8px 0 12px; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted) }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px }
+        .card { display: flex; flex-direction: column; gap: 10px; padding: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised) }
+        .card.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) }
+        .card .head { display: flex; gap: 12px; align-items: center; margin-bottom: 4px }
+        .card .sub { color: var(--muted); font-size: 13px }
+        .icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; background: var(--tint); color: var(--accent); flex: none }
+        .icon svg { width: 24px; height: 24px }
+        .card .note { margin-top: auto; padding-top: 4px }
+        details { border-top: 1px solid var(--line); padding-top: 8px }
+        summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 600; list-style: none; display: flex; align-items: center; gap: 6px }
+        summary::-webkit-details-marker { display: none }
+        summary svg { width: 16px; height: 16px; overflow: visible; transition: transform .15s }
+        details[open] summary svg { transform: rotate(90deg) }
+        details .list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px }
+        details .button { min-height: 38px; font-weight: 500; font-size: 14px }
+
+        footer { display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 16px 28px; border-top: 1px solid var(--line); background: var(--raised); color: var(--muted); font-size: 13px }
+        footer a { color: var(--muted) }
+        footer a:hover { color: var(--accent) }
+        @media (max-width: 960px) {
+            main { padding: 22px }
+            .window { margin: 12px }
+        }
+        @media (max-width: 640px) {
+            .window { margin: 0; border: 0; border-radius: 0; min-height: 100vh; box-shadow: none }
+            main { padding: 18px }
+            header img { width: 52px; height: 52px; border-radius: 12px }
+            h1 { font-size: 23px }
+            .mine { grid-template-columns: 1fr; padding: 16px }
+            .mine .icon { display: none }
+            footer { padding: 16px 18px }
+        }
+    </style>
+</head>
+<body>
+<div class="window">
+    <div class="title">
+        <img src="favicon-32.png" alt="">
+        <span id="version">NetworkHelm</span>
+        <nav class="lang"><a href="?lang=en" data-lang="en">EN</a><a href="?lang=ru" data-lang="ru">RU</a></nav>
+    </div>
+    <main>
+        <header>
+            <img src="pwa-192.png" alt="">
+            <div>
+                <h1 data-t="heading">Download NetworkHelm</h1>
+                <p class="lead" data-t="lead">Router settings from a computer, a phone or a browser: MikroTik RouterOS, OpenWrt, OPNsense, pfSense, VyOS, Keenetic and Linux over SSH. Free for personal use, no account, no ads.</p>
+            </div>
+        </header>
+
+        <section class="mine" id="mine" hidden>
+            <div class="icon" id="mine-icon"></div>
+            <div class="label" data-t="mine">For this device</div>
+            <h2 id="mine-title"></h2>
+            <div>
+                <div class="actions" id="mine-actions"></div>
+                <p class="note" id="mine-note" style="margin-top: 10px"></p>
+            </div>
+        </section>
+
+        <div class="section" data-t="all">All systems</div>
+        <div class="grid" id="grid"></div>
+    </main>
+    <footer>
+        <a href="https://github.com/vasmarfas/networkhelm/releases/latest" id="news" data-t="news">What is new</a>
+        <a href="https://github.com/vasmarfas/networkhelm/releases" data-t="files">All files and earlier versions</a>
+        <a href="https://github.com/vasmarfas/networkhelm" data-t="source">Source code</a>
+        <a href="https://t.me/vasmarfas_chat" data-t="chat">Telegram chat</a>
+        <a href="privacy-policy.html" data-t="privacy">Privacy policy</a>
+    </footer>
+</div>
+<script>
+    (() => {
+        // the links lead to the page of the latest release until GitHub names its files
+        const latest = 'https://github.com/vasmarfas/networkhelm/releases/latest'
+        const stores = {
+            play: 'https://play.google.com/store/apps/details?id=com.vasmarfas.networkhelm',
+            apple: 'https://apps.apple.com/app/id6832219383',
+            microsoft: 'https://apps.microsoft.com/detail/9N9L8MS1M008',
+        }
+
+        const svg = body => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>'
+        const icons = {
+            windows: svg('<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/>'),
+            mac: svg('<rect x="4" y="5" width="16" height="10" rx="1.5"/><path d="M2 19h20"/>'),
+            linux: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/>'),
+            android: svg('<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>'),
+            ios: svg('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M11 18h2"/>'),
+            web: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>'),
+            download: svg('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'),
+            store: svg('<path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8a3 3 0 0 1 6 0"/>'),
+            open: svg('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
+            more: svg('<path d="M9 6l6 6-6 6"/>'),
+        }
+
+        const texts = {
+            en: {
+                heading: 'Download NetworkHelm',
+                lead: 'Router settings from a computer, a phone or a browser: MikroTik RouterOS, OpenWrt, OPNsense, pfSense, VyOS, Keenetic and Linux over SSH. Free for personal use, no account, no ads.',
+                all: 'All systems',
+                mine: 'For this device',
+                news: 'What is new', newsIn: 'What is new in',
+                files: 'All files and earlier versions',
+                source: 'Source code',
+                chat: 'Telegram chat',
+                privacy: 'Privacy policy',
+                more: 'Other options',
+                store: 'The store checks every version for a few days, so a new version reaches it later than the files here.',
+                windows: 'Windows', windowsSub: 'Windows 10 and 11, 64-bit',
+                microsoftStore: 'Microsoft Store', setup: 'Installer', portable: 'Portable, no install', msi: 'MSI for deployment (Group Policy, Intune)',
+                arm: 'Windows on ARM', armPortable: 'Windows on ARM, portable', legacy: 'Windows 7 SP1 and 8', legacyPortable: 'Windows 7 SP1 and 8, portable',
+                windowsNote: 'If Windows says it protected your PC, press More info, then Run anyway.',
+                mac: 'macOS', macSub: 'macOS 12 and newer',
+                macArm: 'Apple silicon', macIntel: 'Intel', appStore: 'App Store',
+                macNote: 'Which Mac you have: Apple menu, About This Mac, the Chip line says Apple M or Intel.',
+                linux: 'Linux', linuxSub: 'glibc 2.28 and newer: Debian 10, Ubuntu 20.04, RHEL 8',
+                deb: 'Debian, Ubuntu, Mint', rpm: 'Fedora, RHEL, openSUSE', appImage: 'Any distribution', onArm: 'on ARM64',
+                linuxNote: 'The AppImage needs FUSE. Without it, start it with --appimage-extract-and-run.',
+                android: 'Android', androidSub: 'Android 8 and newer',
+                googlePlay: 'Google Play', apk: 'APK file',
+                apkNote: 'For the APK, Android asks to allow installs from this source.',
+                ios: 'iPhone and iPad', iosSub: 'iOS 15 and newer',
+                web: 'In the browser', webSub: 'No install, made-up routers',
+                open: 'Open the demo',
+                webNote: 'To reach your own routers from a browser, turn on Access from a browser in the settings of the app on a computer.',
+            },
+            ru: {
+                heading: 'Скачать NetworkHelm',
+                lead: 'Настройка роутеров с компьютера, телефона и из браузера: MikroTik RouterOS, OpenWrt, OPNsense, pfSense, VyOS, Keenetic и Linux по SSH. Для личного использования бесплатно, без регистрации и рекламы.',
+                all: 'Все системы',
+                mine: 'Для этого устройства',
+                news: 'Что нового', newsIn: 'Что нового в',
+                files: 'Все файлы и прошлые версии',
+                source: 'Исходный код',
+                chat: 'Чат в Telegram',
+                privacy: 'Политика конфиденциальности',
+                more: 'Другие варианты',
+                store: 'Магазин проверяет каждую версию несколько дней, поэтому новая версия приходит туда позже, чем файлы здесь.',
+                windows: 'Windows', windowsSub: 'Windows 10 и 11, 64 бита',
+                microsoftStore: 'Microsoft Store', setup: 'Установщик', portable: 'Переносная, без установки', msi: 'MSI для развёртывания (GPO, Intune)',
+                arm: 'Windows на ARM', armPortable: 'Windows на ARM, переносная', legacy: 'Windows 7 SP1 и 8', legacyPortable: 'Windows 7 SP1 и 8, переносная',
+                windowsNote: 'Если Windows пишет, что защитила компьютер, нажмите "Подробнее", затем "Выполнить в любом случае".',
+                mac: 'macOS', macSub: 'macOS 12 и новее',
+                macArm: 'Apple silicon', macIntel: 'Intel', appStore: 'App Store',
+                macNote: 'Какой у вас Mac: меню Apple, "Об этом Mac", в строке "Чип" написано Apple M или Intel.',
+                linux: 'Linux', linuxSub: 'glibc 2.28 и новее: Debian 10, Ubuntu 20.04, RHEL 8',
+                deb: 'Debian, Ubuntu, Mint', rpm: 'Fedora, RHEL, openSUSE', appImage: 'Любой дистрибутив', onArm: 'на ARM64',
+                linuxNote: 'AppImage нужен FUSE. Без него запускайте с ключом --appimage-extract-and-run.',
+                android: 'Android', androidSub: 'Android 8 и новее',
+                googlePlay: 'Google Play', apk: 'Файл APK',
+                apkNote: 'Для APK Android попросит разрешить установку из этого источника.',
+                ios: 'iPhone и iPad', iosSub: 'iOS 15 и новее',
+                web: 'В браузере', webSub: 'Без установки, роутеры выдуманные',
+                open: 'Открыть демо',
+                webNote: 'Чтобы открыть свои роутеры из браузера, включите "Доступ из браузера" в настройках приложения на компьютере.',
+            },
+        }
+
+        const asked = new URLSearchParams(location.search).get('lang')
+        const lang = texts[asked] ? asked : (navigator.languages || [navigator.language]).some(l => /^(ru|be|uk|kk)\b/i.test(l)) ? 'ru' : 'en'
+        const t = texts[lang]
+        document.documentElement.lang = lang
+        document.title = t.heading
+        document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t[e.dataset.t] })
+        document.querySelectorAll('[data-lang]').forEach(e => { if (e.dataset.lang === lang) e.setAttribute('aria-current', 'true') })
+
+        // an option: label, link, what it is, and the icon of a store, a file or a page
+        const store = (label, href) => ({label, href, kind: '', icon: 'store', store: true})
+        const get = (label, key, kind) => ({label, href: latest, key, kind, icon: 'download'})
+        const options = {
+            winStore: store(t.microsoftStore, stores.microsoft),
+            winSetup: get(t.setup, 'windows-setup.exe', '.exe'),
+            winPortable: get(t.portable, 'windows-portable.zip', '.zip'),
+            winArm: get(t.arm, 'windows-arm64-setup.exe', '.exe'),
+            winArmPortable: get(t.armPortable, 'windows-arm64-portable.zip', '.zip'),
+            macArm: get(t.macArm, 'macos-arm64.dmg', '.dmg'),
+            macIntel: get(t.macIntel, 'macos-x64.dmg', '.dmg'),
+            debX64: get(t.deb, 'linux-amd64.deb', '.deb'),
+            rpmX64: get(t.rpm, 'linux-x86_64.rpm', '.rpm'),
+            imageX64: get(t.appImage, 'linux-x86_64.AppImage', 'AppImage'),
+            debArm: get(t.deb + ' ' + t.onArm, 'linux-arm64.deb', '.deb'),
+            rpmArm: get(t.rpm + ' ' + t.onArm, 'linux-aarch64.rpm', '.rpm'),
+            imageArm: get(t.appImage + ' ' + t.onArm, 'linux-aarch64.AppImage', 'AppImage'),
+            play: store(t.googlePlay, stores.play),
+            apk: get(t.apk, '.apk', '.apk'),
+            apple: store(t.appStore, stores.apple),
+            demo: {label: t.open, href: './', kind: '', icon: 'open'},
+        }
+        const o = options
+        const platforms = {
+            windows: {
+                title: t.windows, sub: t.windowsSub, note: t.windowsNote,
+                main: [o.winStore, o.winSetup, o.winPortable],
+                more: [get(t.msi, 'windows.msi', '.msi'), o.winArm, o.winArmPortable,
+                    get(t.legacy, 'windows-legacy-setup.exe', '.exe'), get(t.legacyPortable, 'windows-legacy-portable.zip', '.zip')],
+            },
+            mac: {title: t.mac, sub: t.macSub, note: t.macNote, main: [o.apple, o.macArm, o.macIntel], more: []},
+            linux: {title: t.linux, sub: t.linuxSub, note: t.linuxNote, main: [o.debX64, o.rpmX64, o.imageX64], more: [o.debArm, o.rpmArm, o.imageArm]},
+            android: {title: t.android, sub: t.androidSub, note: t.apkNote, main: [o.play, o.apk], more: []},
+            ios: {title: t.ios, sub: t.iosSub, note: '', main: [o.apple], more: []},
+            web: {title: t.web, sub: t.webSub, note: t.webNote, main: [o.demo], more: []},
+        }
+
+        const button = (option, primary) => {
+            const link = document.createElement('a')
+            link.className = 'button' + (primary ? ' primary' : '')
+            link.href = option.href
+            if (option.key) link.dataset.key = option.key
+            link.innerHTML = icons[option.icon]
+            const label = document.createElement('span')
+            label.textContent = option.label
+            link.append(label)
+            if (option.kind) {
+                const kind = document.createElement('span')
+                kind.className = 'kind'
+                kind.textContent = option.kind
+                link.append(kind)
+            }
+            return link
+        }
+        const element = (tag, className, text) => {
+            const e = document.createElement(tag)
+            if (className) e.className = className
+            if (text) e.textContent = text
+            return e
+        }
+
+        const ua = navigator.userAgent
+        const touchMac = /Macintosh/.test(ua) && navigator.maxTouchPoints > 2
+        const system = /Android/.test(ua) ? 'android'
+            : /iPhone|iPad|iPod/.test(ua) || touchMac ? 'ios'
+            : /Windows/.test(ua) ? 'windows'
+            : /Macintosh/.test(ua) ? 'mac'
+            : /Linux|X11|CrOS/.test(ua) ? 'linux'
+            : null
+
+        const grid = document.getElementById('grid')
+        for (const [id, platform] of Object.entries(platforms)) {
+            const card = element('section', 'card' + (id === system ? ' current' : ''))
+            const head = element('div', 'head')
+            const icon = element('div', 'icon')
+            icon.innerHTML = icons[id]
+            const names = element('div')
+            names.append(element('h2', '', platform.title), element('div', 'sub', platform.sub))
+            head.append(icon, names)
+            card.append(head)
+            platform.main.forEach((option, index) => card.append(button(option, index === 0)))
+            if (platform.more.length) {
+                const details = element('details')
+                const summary = element('summary')
+                summary.innerHTML = icons.more
+                summary.append(t.more)
+                const list = element('div', 'list')
+                platform.more.forEach(option => list.append(button(option, false)))
+                details.append(summary, list)
+                card.append(details)
+            }
+            if (platform.note) card.append(element('p', 'note', platform.note))
+            grid.append(card)
+        }
+
+        const show = picks => {
+            const platform = platforms[system]
+            document.getElementById('mine-icon').innerHTML = icons[system]
+            document.getElementById('mine-title').textContent = platform.sub
+            const actions = document.getElementById('mine-actions')
+            picks.forEach((option, index) => actions.append(button(option, index === 0)))
+            const notes = picks.some(option => option.store) ? [t.store] : []
+            document.getElementById('mine-note').textContent = [...notes, platform.note].join(' ')
+            document.getElementById('mine').hidden = false
+        }
+        fetch('https://api.github.com/repos/vasmarfas/networkhelm/releases/latest')
+            .then(response => response.ok ? response.json() : Promise.reject(response.status))
+            .then(release => {
+                const version = release.tag_name.replace(/^v/, '')
+                const prefix = 'NetworkHelm-' + version
+                const files = {}
+                for (const asset of release.assets) {
+                    if (asset.name.startsWith(prefix)) files[asset.name.slice(prefix.length).replace(/^-/, '')] = asset.browser_download_url
+                }
+                document.querySelectorAll('a[data-key]').forEach(link => { if (files[link.dataset.key]) link.href = files[link.dataset.key] })
+                document.getElementById('version').textContent = 'NetworkHelm ' + version
+                document.getElementById('news').textContent = t.newsIn + ' ' + version
+            })
+            .catch(() => {})
+
+        if (!system) return
+        if (system === 'windows') {
+            const choose = arm => show(arm ? [o.winArm, o.winArmPortable, o.winStore] : [o.winStore, o.winSetup, o.winPortable])
+            const data = navigator.userAgentData
+            if (data && data.getHighEntropyValues) data.getHighEntropyValues(['architecture']).then(v => choose(v.architecture === 'arm'), () => choose(false))
+            else choose(false)
+        } else if (system === 'linux') show(/aarch64|arm64/.test(ua) ? [o.debArm, o.rpmArm, o.imageArm] : [o.debX64, o.rpmX64, o.imageX64])
+        else show(platforms[system].main)
+    })()
+</script>
+</body>
+</html>

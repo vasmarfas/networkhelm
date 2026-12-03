@@ -1,6 +1,6 @@
 # Support the Project
 
-NetworkHelm is free for personal use and stays that way. If you want to help, here is how.
+NetworkHelm is free for personal use and will stay free. If you want to help, here is how.
 
 ## Donations
 
@@ -14,16 +14,30 @@ UQCYtzsovMRC1vFrXxxDXFlIetj7N_0KKHEwsJVaxKROYzNS
 
 ## Leave a Review
 
-The app is not in the stores yet. When it appears on Google Play and RuStore, a review there will help other administrators find it, and the links will be added here.
+A review in [Google Play](https://play.google.com/store/apps/details?id=com.vasmarfas.networkhelm), the [App Store](https://apps.apple.com/app/id6832219383) or the [Microsoft Store](https://apps.microsoft.com/detail/9N9L8MS1M008) helps other people find the app.
 
 ## Report a Router
 
-Teltonika and TR-064 are written from the vendors' documentation and have never met a real device; Keenetic and Netcraze, one KeeneticOS, were tested on a Keenetic Launcher (KN-1221), OPNsense, pfSense and VyOS in virtual machines only. If you run one of them, an issue with the model, the firmware version and what worked or did not helps more than anything else. Please leave addresses, passwords and keys out of it.
+Some devices I could test only in virtual machines or not at all:
+
+- Teltonika RutOS and TR-064: written from the makers' documentation, never met a real device.
+- OPNsense, pfSense and VyOS: virtual machines only.
+- Keenetic and Netcraze: one Keenetic Launcher (KN-1221).
+- Windows on ARM and Linux on ARM: the `arm64` files have not run on such hardware.
+
+If you run one of them, open an [issue](https://github.com/vasmarfas/networkhelm/issues) with the model, the firmware version and what worked or did not. That helps more than anything else. Leave addresses, passwords and keys out of it.
 
 ## If the App Does Not Start
 
-A desktop start that fails writes its cause to `NetworkHelm-startup-error.log` in the temporary folder: `%TEMP%` on Windows (paste it into the Explorer address bar), `/tmp` on Linux. A window that stops on an error writes it to `NetworkHelm-error.log` in the same folder and gives the full path in its message before it closes. Attach the file to an issue together with the system version and whether it runs in a virtual machine. If the installer or the portable EXE says the program does not support this version of Windows, you have Windows 7, 8 or 8.1, and the standard files need 64-bit Windows 10 or newer. The files marked `legacy` in the release are built for 64-bit Windows 7 SP1 and 8; I have not been able to run them there yet, so a report from such a machine is welcome.
+When the desktop app fails to start, it writes the cause to `NetworkHelm-startup-error.log` in the temporary folder: `%TEMP%` on Windows (paste it into the address bar of Explorer), `/tmp` on Linux. When a window stops on an error, the app writes it to `NetworkHelm-error.log` in the same folder and shows the full path before it closes.
+
+Attach the file to an issue, with the version of the system and whether it runs in a virtual machine.
+
+If the installer says the program does not support this version of Windows, you have Windows 7, 8 or 8.1. The usual files need 64-bit Windows 10 or newer. For 64-bit Windows 7 SP1 and 8 take the files marked `legacy`.
 
 ## Contact
 
-Questions and suggestions go to the [issue tracker](https://github.com/vasmarfas/networkhelm/issues). The section "When something does not work" in the [guide](GUIDE.md) covers the usual failures, so look there first. News about releases is in the Telegram channel: https://t.me/vasmarfas_channel. Using the app at work needs a separate agreement under the license; ask in an issue about that too.
+- Questions and suggestions: the [issue tracker](https://github.com/vasmarfas/networkhelm/issues). The usual failures are in the section "When something does not work" of the [guide](GUIDE.md), look there first.
+- Chat: https://t.me/vasmarfas_chat
+- News about releases: https://t.me/vasmarfas_channel
+- Using the app at work needs a separate agreement under the license. Ask about it in an issue too.

@@ -64,6 +64,8 @@ tasks.register<Sync>("pagesBundle") {
 """
     from(tasks.named("webAppBundle"))
     from("pages")
+    // the page of the downloads answers at /download and /downloads
+    from("pages/download.html") { rename { "downloads.html" } }
     filesMatching("index.html") {
         filter { line ->
             when (line.trim()) {

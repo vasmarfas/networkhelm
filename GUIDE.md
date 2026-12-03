@@ -1,380 +1,1416 @@
 # Guide
 
-This is what you need to get started: how to install the program, how to connect to a router, what to switch on at the router itself, and what to do when it does not work. There are no descriptions of individual windows. The program reads menus and fields from the router, and the meaning of the settings is explained by the makers; for MikroTik that is the RouterOS documentation. The project as a whole is described in [README.md](README.md).
+This is what you need to get started: how to install the program, how to connect to a router, what to turn on at the router itself and what to do when it does not work. It does not describe each window. The program reads menus and fields from the router, and the maker explains what the settings mean, for MikroTik that is the RouterOS documentation. The project as a whole is described in [README.md](README.md).
 
 **Русский:** [GUIDE.ru.md](GUIDE.ru.md)
 
 ## Installing
 
+Links to the stores and files for every system are on https://networkhelm.vasmarfas.com/download, the page offers the file for your device by itself.
+
 ### Windows
 
-Run the installer (`windows-setup.exe`), or unpack the portable archive (`windows-portable.zip`, no install needed) and start `NetworkHelm.exe` in it. If the file has no publisher signature, Windows shows "Windows protected your PC": press "More info", then "Run anyway".
+Run the installer `windows-setup.exe`, or unpack the portable archive `windows-portable.zip` and run `NetworkHelm.exe` in it. The program is also in the Microsoft Store.
 
-The portable archive keeps its settings in the `NetworkHelm data` folder beside `NetworkHelm.exe` and writes nothing to the user profile. If the installer says the program does not support this version of Windows, you have Windows 7, 8 or 8.1. There are files marked `legacy` for them.
+If the file has no publisher signature, Windows shows "Windows protected your PC". Press "More info", then "Run anyway".
+
+The portable version keeps settings, routers and passwords in the `NetworkHelm data` folder next to `NetworkHelm.exe` and writes nothing to the user profile.
+
+If the installer says the program does not support this version of Windows, you have Windows 7, 8 or 8.1. For 64-bit Windows 7 SP1 and 8 there are files marked `legacy`.
 
 ### macOS
 
-Open the DMG and drag NetworkHelm into Applications. If the program is not signed by Apple, macOS refuses to open it the first time. Open System Settings, Privacy & Security, find the message about NetworkHelm and press "Open Anyway". When macOS asks about access to the local network, allow it: without it the program cannot reach the routers of your network.
+Open the DMG and drag NetworkHelm into "Applications".
+
+If the program is not signed by Apple, macOS refuses to open it on the first start. Open "System Settings", "Privacy & Security", find the message about NetworkHelm and press "Open Anyway".
+
+When macOS asks about access to the local network, allow it. Without it the program cannot reach the routers of your network.
 
 ### Linux
 
-DEB and RPM go in through the package manager:
+DEB and RPM are installed with the package manager:
 
 ```bash
 sudo apt install ./NetworkHelm-<version>-linux-amd64.deb
 sudo dnf install ./NetworkHelm-<version>-linux-x86_64.rpm
 ```
 
-The AppImage is not installed: make the file executable (`chmod +x`) and run it. It mounts itself through FUSE and needs `fusermount` from the `fuse3` or `fuse` package; without FUSE, start it with `--appimage-extract-and-run`.
+The AppImage needs no install: make the file executable (`chmod +x`) and run it. It needs FUSE, that is `fusermount` from the `fuse3` or `fuse` package. Without FUSE run the AppImage with `--appimage-extract-and-run`.
 
 ### Android
 
-Download the APK and open it; Android asks for permission to install from that source. On the first connection allow "Nearby devices" for the program. Without it Android keeps the program out of the local network, and instead of a login you see "Android does not let NetworkHelm reach the local network".
+Install the program from [Google Play](https://play.google.com/store/apps/details?id=com.vasmarfas.networkhelm), or download the APK from the releases page and open it. Android asks for permission to install from that source.
+
+On the first connection allow "Nearby devices" for the program. Without it Android keeps the program out of the local network, and instead of a login you see "Android does not let NetworkHelm reach the local network".
 
 ### iOS
 
-There is no ready app, only an Xcode project. On a Mac with Xcode run `tools/ios/build-ssh.sh` once, then open `app/iosApp` and build the app for your own device.
+Install NetworkHelm from the [App Store](https://apps.apple.com/app/id6832219383), it needs iOS 15 or later. When iOS asks about access to the local network, allow it, otherwise the program cannot reach the routers.
 
-The neighbour list, MAC-Telnet and Wake-on-LAN go by broadcasts, which iOS lets an app send and receive only with the multicast entitlement that Apple grants on request. Until the app has it, the Neighbors tab, the login by MAC address and Wake-on-LAN are hidden on iOS. With the entitlement, MAC-Telnet also needs the MAC address of the device, and the connection window asks for it: iOS does not tell it to apps, and the router answers to the address the client names. It is the Wi-Fi Address under Settings → Wi-Fi → (i) next to the network, and with a private address it differs from network to network. The ARP table is closed to apps, so the LAN scanner lists no MAC address and vendor there. The language of the app is set in Settings → NetworkHelm → Language.
+The "Neighbors" tab, the login by MAC address and Wake-on-LAN work on iOS. For the login by MAC address (MAC-Telnet) the connection window also asks for the MAC address of the iPhone or iPad itself: iOS does not tell it to apps, and the router answers to the address the client names. It is the "Wi-Fi Address" in Settings, Wi-Fi, (i) next to the network. With a private address it differs from network to network.
+
+What iOS does not have:
+
+- MAC addresses and vendors in the LAN scanner. The ARP table is closed to apps.
+- RDAP in Whois, IP info and the speed test. They need HTTPS with the certificate checked by the system, see [Network tools](#network-tools).
+
+The language of the program on iOS is set in Settings, NetworkHelm, Language.
+
+You can build the app yourself on a Mac with Xcode. Run `tools/ios/build-ssh.sh` once, then open `app/iosApp` and build the app for your device.
 
 ## First connection
 
-The connection window opens on start. Its fields:
+The connection window opens on start.
+
+1. Type the address of the router. The program checks which ports answer and picks the platform and the protocol by itself.
+2. Type the user and the password.
+3. Press "Connect".
+
+The fields of the window:
 
 | Field | What to enter |
 | --- | --- |
-| Address | the name or IP address of the router; add a port after a colon if it is not the standard one |
-| Platform | the type of device; the program recognizes it by itself, and then "recognized" stands beside it |
-| Protocol | the way to connect; grey entries are ports that gave no answer |
+| Address | the name or IP address of the router. A non-standard port goes after a colon |
+| Platform | the type of device. The program recognizes it by itself and shows "recognized" next to it |
+| Protocol | the way to connect. Ports that did not answer are grey |
 | Port | change it only if the service on the router listens on a non-standard port |
 | User, Password | the account on the router |
 | Remember the password | keeps the password in the protected storage of the system |
-| Group, Comment | for order in the list of saved routers. A group with / in it is a path of folders, as Moscow/Center/Office 3 |
-| Via router | connect through the SSH of another saved router, when the one you need cannot be reached directly |
+| Group, Comment | for order in the list of saved routers. A group with `/` in it is a path of folders, for example `Moscow/Center/Office 3` |
+| Via router | connect through the SSH of another saved router when the one you need cannot be reached directly |
 
-As soon as you type an address, the program checks almost at once which ports of the router answer. It only tries to open a connection and reads the greeting, without logging in; from the answers it recognizes the device and picks a protocol. You can change the choice by hand. A router that guards against password guessing may count such a check as a login attempt and block your address. Then turn the check off in "Settings": the item "Recognize the device and check which protocols answer while the address is typed".
+While the login runs, the connection window shows its stages and the time of each in milliseconds: connection, login, opening the console, device info. If the login is slow, you see the stage it is stuck at. After the login a loading bar runs under the menu: reading the menu, window descriptions, warming up the windows, each stage with the number done out of the total.
 
-Press "Connect". The "Save" button puts the router in the list on the "Saved" tab, so next time you only pick it there: a click fills the form, a double click connects. The group of each router has a column of its own, and "In groups" beside "Import" puts the routers under a header per group, the ones without a group last; a click on a header folds or unfolds it, and the program keeps both for the next start. The "Neighbors" tab shows the MikroTik routers that announce themselves on your network. They do it every 30 to 60 seconds, and "Refresh" asks them to answer now. On a window 960 dp wide or more the form and the lists stand side by side at the full height of the window; the button at the right of the tabs moves the lists under the form and back. Under the form a bar divides the height between the two: drag it to give one more room, double-click it to give the form its own height back.
+### Port check
 
-With many routers the saved list is easier to keep in folders. The group of a router is a path of folders with a slash between them: Moscow/Center/Office 3 is the folder Office 3 in Center in Moscow. A group without a slash is a folder at the top, so a list from before stays as it was. The button with the tree beside "In groups" shows the saved routers as a tree of these folders, and the program keeps the choice. A folder shows the number of routers in it and opens or closes with a click. The filter above the tree looks for its text in the address, user, comment and group of each router and opens the folders of the routers it finds. Esc clears it. A click on a router fills the form and a double click connects, as in the table. The right mouse button or a long tap opens a menu: Connect, Edit and Remove for a router (a row of the table has the same menu), Rename for a folder. A renamed folder takes its routers and the folders in it along. The comment of a router stands in the tree as "Comments in tables" in the settings says: above the router, beside it, or nowhere. To move a router to another folder, change its group or drag it with the mouse onto the folder.
+As soon as you type an address, the program tries to open a connection to each port and reads the greeting without logging in. From the answers it recognizes the type of device and picks the protocol. You can change the choice by hand.
 
-In the window of a router the same tree stands at the left in the Connections panel, with a filter of its own. The first button of the toolbar shows and hides the panel, and its edge changes the width. The program keeps both. The panel and its button appear once the list has a saved router. A double click opens a router in a new tab through the connection screen, as if it were picked there: a router without a saved password stops there with the refused login, and the password goes into the form. The routers open in tabs carry a plug mark. The tab Snippets of the panel holds the snippets of the terminals. A double click on one opens a new terminal of the router in the current tab and types the snippet once the console shows its prompt: a router that first asks for a new password gets nothing until that is answered. With "Into every open terminal" ticked, a double click types the snippet at once into every terminal open in the tabs of all routers. Edit snippets in the menu of the panel opens the library of snippets. On a phone the panel is hidden and slides over the window from the item Connections of the More menu, and Back closes it.
+A router that guards against password guessing may count such a check as a login attempt and block your address. Then turn off "Recognize the device and check which protocols answer while the address is typed" in "Settings".
 
-If the connection goes over a protocol without encryption (the API on port 8728, HTTP, SNMP v2c), a warning appears under the fields and the main window carries a "Not encrypted" mark. The password and all data then cross the network in the clear, so work like that only on a network you trust.
+### Saved routers
 
-To open a configuration without a router, press "Open config file" or drop the file onto the connection window: an `/export` of RouterOS, an OpenWrt backup, a UCI file or a running-config of Keenetic (the output of `show running-config` or the startup-config file saved from the web interface) will do.
+The "Save" button puts the router in the list on the "Saved" tab. On the next start pick it there: a click fills the form, a double click connects.
+
+The group of each router has its own column. The "In groups" checkbox next to the "Import" button puts the routers under group headers, routers without a group go last. A click on a header folds and unfolds the group. The program keeps both until the next start.
+
+In a window 960 dp wide or more the form and the lists stand side by side at the full height of the window. The button to the right of the tabs moves the lists under the form and back. Under the form a bar divides the height between them: you can drag it, and a double click gives the form its own height back.
+
+The "Neighbors" tab shows the MikroTik routers that announce themselves on your network. They do it every 30-60 seconds, the "Refresh" button asks them to answer at once.
+
+### Folders
+
+With many routers keep them in folders. The group of a router is a path of folders with slashes: `Moscow/Center/Office 3` is the folder "Office 3" in the folder "Center" inside the folder "Moscow". A group without a slash becomes a top-level folder, so a list from before stays as it was.
+
+The "As a tree of folders" button next to the "In groups" checkbox shows the saved routers as a tree of these folders. The program keeps the choice.
+
+- A folder shows how many routers it holds. A click opens and closes it.
+- The filter above the tree looks for its text in the address, user, comment and group of each router and opens the folders of the routers it finds. Esc clears the filter.
+- A click on a router fills the form, a double click connects.
+- The right mouse button or a long tap opens a menu. For a router it has "Connect", "Edit" and "Remove" (a row of the table has the same menu), for a folder "Rename". A renamed folder takes its routers and nested folders along.
+- To move a router to another folder, change its group or drag it with the mouse onto the folder.
+
+The comment of a router stands in the tree as the "Comments in tables" setting says: above the router, next to it or nowhere.
+
+### Connections panel in the router window
+
+In the window of a router the same tree stands on the left, in the "Connections" panel, with its own filter. The panel appears once the list has at least one saved router.
+
+- The first button of the toolbar shows and hides the panel, the edge of the panel changes its width. The program keeps both.
+- A double click opens a router in a new tab through the connection screen, as if it were picked there. A router without a saved password stops on that screen with a refused login, and you can type the password into the form.
+- Routers open in tabs carry a plug mark.
+- On a phone the panel is hidden. It slides over the window from the "Connections" item of the "More" menu, the "Back" button closes it.
+
+The "Snippets" tab of the same panel holds the terminal snippets, see [Terminal snippets](#terminal-snippets).
+
+### Importing and exporting the list
+
+The "Import" button takes a CSV file, a file made with the "Export" button and a WinBox address book with its saved passwords: `Addresses.cdb` of WinBox 3 and 4 or a `.wbx` file exported from WinBox 3.
+
+A WinBox address book opens in the "Import from WinBox" window: tick the entries you need. Routers already in the list start unticked. If you tick one, its group, comment and, with "Import passwords" ticked, password are updated. Passwords from the book go into the same protected storage as the passwords of saved routers. The program does not read a book locked with a password: export the list from WinBox without a password.
+
+"Export" writes the saved routers and their passwords to a file sealed with a master password. Without the master password the file does not open.
+
+### Unencrypted connections
+
+If the connection goes over a protocol without encryption (the API on port 8728, HTTP, SNMP v2c), a warning appears under the fields, and the main window carries a "Not encrypted" mark. The password and all data then cross the network in plain text. Work like that only on a network you trust. How to move MikroTik to encryption is in [MikroTik RouterOS](#mikrotik-routeros).
+
+### A config file without a router
+
+To look at a configuration without a router, press "Open config file" or drop the file onto the connection window. An `/export` of RouterOS, an OpenWrt backup, a UCI file or a Keenetic running-config (the output of `show running-config` or the startup-config file from the web interface) will do. The file opens in the windows of the router read-only.
 
 ## Preparing the router
 
-The program reaches a router through services it already has. If the service it needs is off or closed by the firewall, the connection fails and the program says which port gave no answer.
+The program reaches a router through services it already has. If the service it needs is off or closed by the firewall, the connection fails, and the program says which port does not answer.
 
 ### MikroTik RouterOS
 
-The services are visible in WinBox and in the console: `/ip service print`. Any of these will do:
+The services are listed in WinBox and in the console: `/ip service print`. Any of them will do:
 
 | Way | Port | Notes |
 | --- | --- | --- |
-| TCP 8291 (WinBox port) | 8291 | the whole interface works over this one port, so no API, REST or SSH is needed; the program picks it first when the port answers; the login on this port does not work on RouterOS 6.42, pick the API there |
-| API-SSL | 8729 | encrypted; needs a certificate: without one RouterOS answers with anonymous TLS, which the program does not use |
+| TCP 8291 (the WinBox port) | 8291 | the whole interface works through it, API, REST and SSH are not needed. The program picks it first if the port answers. The login over it does not work on RouterOS 6.42, pick the API there |
+| API-SSL | 8729 | encrypted. It needs a certificate: without one RouterOS answers with anonymous TLS, which the program does not use |
 | API | 8728 | not encrypted |
 | REST over HTTPS and HTTP | 443 and 80 | RouterOS 7.1 and later only, the `www-ssl` and `www` services |
-| MAC-Telnet | UDP 20561 | for a router without an IP address; needs its MAC address and a shared layer 2 network, on iOS also the MAC address of the device |
+| MAC-Telnet | UDP 20561 | for a router without an IP address. It needs the MAC address of the router and a shared layer 2 network (the computer and the router in one segment, with no router between them), on iOS also the MAC address of the device |
 
-A new MikroTik usually has the login `admin`, with an empty password or one printed on the sticker. If the user group lacks the rights for a menu section, the program marks the section and says which right is missing.
+A new MikroTik usually has the login `admin` and an empty password or one printed on the sticker. If the group of the user has no rights to some section of the menu, the program marks it and says which rights are missing.
 
-When the password of the user has expired (RouterOS asks for a new one after `/user/expire-password`), the program offers to set it right after the login. "Skip" goes on with the old one, and the router asks again at the next login. The question comes through the console of the router, so it is seen over TCP 8291, SSH and MAC-Telnet, not over the API.
+#### Moving to encryption
 
-Over TCP 8291 the program reads the device through the console of the router at the first login and keeps what it read. The next logins check the router over the WinBox port in a few milliseconds: while its version, packages and the rights of the user stay as they were, the program takes what it kept, and the console opens only when something needs it, such as the terminal or a script. On a MIPS 951Ui a login went from about 1.8 s to 0.5 s. A quick login that fails goes on through the console by itself, and once a day a login goes through the console anyway, to read again what the WinBox port does not show, such as the device mode.
+The "Prepare router" window turns on API-SSL and closes the open services.
 
-An account of RADIUS, a user the router checks with a RADIUS server (`/user aaa use-radius=yes`), logs in over TCP 8291 and MAC-Telnet when "RADIUS account" is ticked in the connection window. The router then asks the RADIUS server with MS-CHAPv2, so the server has to take it. The box is off by default: without it the program never answers with MS-CHAPv2, against which anyone in the middle of the connection could try passwords. The console of the router logs in once more over the same connection. It opens at the first login to a router and later for the terminal, scripts and the windows the WinBox port lacks, so for those the RADIUS server has to allow the account two sessions at a time (shared-users in User Manager), and one more for each open terminal. Over the API, REST and SSH such an account logs in without the box.
+1. Connect any way without encryption. If the first attempt ends with a TLS error (API-SSL is on, but there is no certificate), pick "API (8728)" in the "Protocol" list.
+2. Click the "Not encrypted" mark in the main window. The "Prepare router" window opens.
+3. Tick the steps you need and press "Apply".
+4. From then on connect over API-SSL. The program asks about the certificate fingerprint once.
 
-To move to encryption, first connect another way. If the first attempt gives an error about TLS (API-SSL is on and has no certificate), pick "API (8728)" in the "Protocol" list. When the connection opens, click the "Not encrypted" mark in the main window: the "Prepare router" window opens. It has four steps, each of which you can tick or untick, and the commands run when you press Apply:
+The steps of the window, each can be ticked or unticked:
 
-- issue a self-signed certificate and turn on API-SSL (8729);
-- allow the API through an SSH tunnel (`forwarding-enabled=local`);
-- add the user group `networkhelm` with the rights the program needs; a separate user for the program can go in it instead of `admin`;
-- turn off the plain API (8728) and Telnet; while this connection goes over API 8728 the step is unavailable, since it would cut the connection.
+- Issue a self-signed certificate and turn on API-SSL (8729).
+- Allow the API through an SSH tunnel (`forwarding-enabled=local`).
+- Add the user group `networkhelm` with the rights the program needs. You can make a separate user in it instead of `admin`.
+- Turn off the plain API (8728) and Telnet. While the connection itself goes over API 8728, this step is not available, otherwise the connection would close.
 
-After that connect over API-SSL; the program asks about the fingerprint of the certificate once.
+#### Fast login over TCP 8291
 
-In the Container window of RouterOS the menu of a row has Shell and Log. Shell opens a terminal of the router with `/container/shell` in that container, `exit` brings back the console of the router. Log opens the tab Log, the last 100 lines each container keeps (RouterOS 7.20 and later), with the lines of that container alone. The list next to the search box shows the others. Before 7.20 the router writes what a container prints only to its own log, with the topic `container`, when the container has logging on.
+The first login to a router over TCP 8291 reads the device info through the console of the router, and the program keeps it. The next logins check the router through the WinBox port in a few milliseconds. While the version, the packages and the rights of the user stay the same, the program takes what it kept and opens the console only when it is needed, for example for a terminal or a script.
+
+| Router | Login through the console | Repeat login without the console |
+| --- | --- | --- |
+| CHR 7.25 | 0.82-0.88 s | 0.37-0.38 s |
+| RB951Ui (MIPS) | 1.6-2.1 s | 0.5-0.7 s |
+| RouterOS 6.49 | 6-7 s | 0.03 s |
+
+If the fast login fails, the login goes on through the console by itself. Once a day the login goes through the console anyway, to read again what the WinBox port does not show, for example the device mode.
+
+#### Menu and windows as in WinBox
+
+The "Menu and windows as in WinBox" setting works only for connections over TCP 8291, it is off by default. With it the menu, the windows, their tabs, fields and buttons come only from the descriptions the router gives WinBox, and the windows read and write rows over the same port. On an RB951Ui in this mode Interfaces opens in 0.47 s, Firewall in 0.14 s.
+
+The windows behave as in WinBox:
+
+- Conditions from the descriptions hide a field or make it grey. A grey field waits for the field it depends on, as the ports of a rule wait for a protocol with ports.
+- A field the router leaves unset opens with a plus button.
+- A new entry starts with the values from the descriptions.
+- The buttons and command windows of the router are there too: Upload Backup in Cloud Backup, the Connections tab in Firewall, Password... in the row menu of a user. A command window, for example Reboot or Repull of a container, sends the command once with the fields of the form and shows the answer.
+
+The windows and additions of NetworkHelm are not there in this mode: its log, the files and updates windows, copying as commands, quick filters, charts, links between windows and the rest.
+
+Without the setting the windows of NetworkHelm open with all additions. Their forms take the kinds of plain fields from the descriptions and ask the console for the rest. Over TCP 8291 the windows are not warmed up after the login. Switching the setting during a session reads the menu again.
+
+#### Expired password
+
+If the password of the user has expired (RouterOS asks for a new one after `/user/expire-password`), the program offers to set a new one right after the login. "Skip" keeps the old one, and the router asks again at the next login. The question comes through the console of the router, so you see it over TCP 8291, SSH and MAC-Telnet, but not over the API.
+
+#### RADIUS account
+
+A RADIUS account is a user the router checks through a RADIUS server (`/user aaa use-radius=yes`). Over TCP 8291 and MAC-Telnet such a user logs in if "RADIUS account" is ticked in the connection window. Over API, REST and SSH the checkbox is not needed.
+
+- The router asks the RADIUS server with MS-CHAPv2, and the server must accept it.
+- The checkbox is off by default. Without it the program does not answer with MS-CHAPv2: from such an answer someone in the middle of the connection can guess the password.
+- The console of the router logs in over the same connection once more. It opens on the first login to the router and later for the terminal, scripts and windows the WinBox port does not have. So the RADIUS server must allow the account two sessions at once (shared-users in User Manager) plus one for each open terminal.
+
+#### RouterOS containers
+
+In the Container window the row menu has Shell and Log.
+
+- Shell opens a terminal of the router with `/container/shell` in this container, `exit` returns to the console of the router.
+- Log opens the Log tab with the last 100 lines of each container (RouterOS 7.20 and later). First you see the lines of this container, the others are picked in the list next to the search. Before 7.20 the router writes the output of a container only to its own log with the `container` topic, and only if logging is on for the container.
 
 ### OpenWrt
 
 Pick the OpenWrt platform. There are two ways:
 
-- SSH, port 22. It needs the root password or a key. On a freshly flashed router you set the password in LuCI, under System, Administration.
-- ubus over HTTP (port 80) or HTTPS (port 443). It needs LuCI with the ubus module of the web server and rpcd; you log in as root with its password. Such a login gets what the ACL of LuCI allows. The windows of DHCP leases, ARP and wireless clients answer "Permission denied", the forms show the options without the types and hints that LuCI gives them, and the parts whose config no installed application of LuCI names are left out of the menu. The ACL file of the [OpenWrt package](server/README.md#directly-on-an-openwrt-router) lifts all of that, and so does a login over SSH.
+- SSH, port 22. It needs the root password or a key. On a freshly flashed router the password is set in LuCI, under System, Administration.
+- ubus over HTTP (port 80) or HTTPS (port 443). It needs LuCI with the ubus module of the web server and rpcd, the login is root with its password.
 
-At the top of the main window you can switch the menu view: "OpenWrt view", "Unified view" (the menus the program has for any router) and "LuCI view".
+A login through ubus gets only what the LuCI ACL (the list of rights of the web interface) allows. The windows of DHCP leases, ARP and Wi-Fi clients then answer "Permission denied", forms show parameters without the types and hints of LuCI, and sections whose config has no LuCI app installed are missing from the menu. The ACL file from the [package for OpenWrt](server/README.md#directly-on-an-openwrt-router) lifts these limits, and so does a login over SSH.
+
+The view of the menu is switched at the top of the main window: "OpenWrt view", "Unified view" (the menus the program has for any router) and "LuCI view".
 
 ### OPNsense
 
-Create an API key on the router: System, Access, Users, the user you need, API keys. A file with the key and the secret downloads. In the program enter the key in "User" and the secret in "Password". The port is 443.
+1. On the router create an API key: System, Access, Users, the user you need, API keys. A file with the key and the secret is downloaded.
+2. In the program put the key into the "User" field and the secret into "Password". The port is 443.
 
 ### pfSense
 
-The package pfSense-pkg-RESTAPI version 2 has to be installed: without it pfSense does not answer the API. There are two ways to log in: leave "User" empty and enter a key from System, REST API, Keys as the password, or give the login and password of a local user.
+It needs the pfSense-pkg-RESTAPI package version 2, without it pfSense does not answer the API. There are two ways to log in:
+
+- leave "User" empty and put the key from System, REST API, Keys into "Password".
+- give the login and password of a local user.
 
 ### VyOS 1.4 and later
 
-Turn on the HTTP API and create a key: `set service https api keys id <name> key <key>`, then `commit` and `save`. In the program the key goes into "Password"; VyOS has no user field. Every edit is applied and saved at once.
+1. Turn on the HTTP API and create a key: `set service https api keys id <name> key <key>`, then `commit` and `save`.
+2. In the program put the key into "Password". VyOS has no user field.
+
+Every change is applied and saved at once.
 
 ### Keenetic and Netcraze
 
-Netcraze is the brand Keenetic sells its routers under in Russia; both run the same KeeneticOS, and the program treats them alike. It talks to the router over RCI, the HTTP interface the router's own web interface uses. Enter the login and password of the web interface, or leave the login empty and put an access token of KeeneticOS 5.2 (the section "Users and access") in the password. A user with the `readonly` tag gets the windows read only.
+Netcraze is the brand under which Keenetic sells routers in Russia. Both run the same KeeneticOS, and the program works with them the same way.
 
-From the home network the address of the router and HTTP (port 80) will do. From the internet the router takes HTTPS only and answers HTTP with "403 insufficient security level". Connect to its cloud name on port 443: KeenDNS gives names in keenetic.link, keenetic.pro, keenetic.name and keenetic.io, CrazeDNS of Netcraze in netcraze.link, netcraze.pro, netcraze.club, netcraze.io and crazedns.ru. Typed into the connection window, such a name picks Keenetic over HTTPS at once, without probing the ports of the cloud. Where HTTPS is forwarded to another port, the address still has to be the name and not the IP: without the name in TLS the router breaks off the handshake. The cloud answers one name from several nodes, and a node may show a certificate of its own instead of the router's: the program then shows the window with the fingerprint and Trust again rather than dropping the connection.
+The program talks to the router through RCI, the HTTP interface its own web interface uses. Give the login and password of the web interface. Or leave the login empty and put an access token of KeeneticOS 5.2 (the "Users and access" section) as the password. A user with the `readonly` tag gets read-only windows.
 
-The menu, the windows and their fields take their names from the dictionary of the router's own web interface (`/assets/language/locale.<language>.json`), in the language of the program: with the program in Russian the menu reads Системный монитор, Интернет, Мои сети и Wi-Fi, Сетевые правила, Управление, as in the web interface of that router. A field the web interface does not show, such as the counters of errors of an interface, keeps the program's own name. A router without the dictionary of the language gets the English names.
+#### Connecting from home and from the internet
 
-The System Dashboard has the cards of the web interface. Internet: the connection with a graph of its rates each second, its address, mask, gateway, MAC address, DNS servers, KeenDNS name, content filter and traffic. About the System: CPU and memory, model, KeeneticOS, update channel and auto-update, uptime, time, active connections, access from the internet, the mode of KeenDNS, the service tag and the serial number. Applications: the WireGuard and OpenConnect servers, on or off. My Networks: the home networks with their clients on Wi-Fi and on the wire and their access points with band, channel and protection. Network Ports: the speed of each port and the one that goes to the internet. Wi-Fi Monitor: the load of the channel of each radio, its width, clients and temperature, and the extenders of the Wi-Fi system. Traffic Monitor: the hosts that sent and took the most in the last three minutes. All of it is one request to the router, as the web interface asks it; a router with a weak processor is not kept busy. Whether an update is available the dashboard does not say: the web interface asks the update server for it (`components list`), the program does not.
+From the home network the address of the router and HTTP (port 80) are enough.
 
-The menu follows the web interface: the same five groups, the same entries in the same order and with the same names. An entry shows when the web interface would show its page to this router: the program reads the installed components (`show version`) and the mode (`show system mode`) and checks the same conditions the code of the web interface does. Without the corewireless component there are no access points, Wireless ISP, Wi-Fi Monitor and Wireless ACL, without mws no Wi-Fi System, without the components of USB modems no Mobile, without QMI and LTE modems no SMS and USSD, without dsl and usbdsl no DSL, without ntce no IntelliQoS, without storage no Storages and Devices, without opkg no OPKG, without wireguard, openvpn, ipip, gre and eoip none of their tabs in Other Connections, without ndns and ddns no Domain Name, and a router in extender mode has no internet pages and no network rules. Status: the System Dashboard, the Traffic Monitor (the ten clients that received and sent the most in the last three minutes, with their rates) and the Wi-Fi Monitor (each radio with its channel, width, channel load and clients). Internet: Ethernet Cable (the cable connections and PPPoE over them), Mobile (USB modems), DSL (the state of the line and its settings), Wireless ISP (a connection to someone else's Wi-Fi network), all with live rates, traffic and the internet check; Other Connections with tabs for the VPN connections (PPTP, L2TP, SSTP and the other kinds), WireGuard and its peers, OpenVPN, the IPIP, GRE and EoIP tunnels and IPv6 over IPv4; Connection Policies; SMS and USSD of the modem. My Networks and Wi-Fi: clients, access points, segments, the Wi-Fi System with its extenders and settings, IntelliQoS. Network Rules: Internet Safety (content filter, DNS configuration, DNS interception, DNS proxy), the firewall with IPv4 and IPv6 tabs, port forwarding with the UPnP rules, routing, the KeenDNS domain name, Wireless ACL. Management: the system with firmware, time synchronisation, configuration, LEDs and buttons; Storages and Devices (USB drives with their partitions); Applications, the list of applications of the web interface (VPN servers, SMB, media server, UDP proxy and others) with whether their component is installed, and the tabs of the OpenConnect and WireGuard servers; users and the services they may use; Diagnostics with Ping, Traceroute and active connections; OPKG. Windows the web interface has no page of their own for stand at the end of their groups: DHCP Server and ARP under My Networks, DNS and NAT under Network Rules, clock, resources and schedules under Management. At the bottom of the menu: Interfaces (every interface of the router with live rates), IPv6, the system log (the last 500 lines, then only the new ones) and the command line.
+From the internet the router takes HTTPS only, to HTTP it answers "403 insufficient security level". Connect to its cloud name on port 443:
 
-All Settings is made from the router itself. The program asks the CLI of the router what commands it has (`help`, as the web CLI does for its hints) and makes a window of each context that keeps settings, such as ip http, ip ssh, dns-proxy, system clock or ntp, and of each interface with every setting its kind has: MTU, MAC, address, IPv6, ping check, schedule, rate limit, the authentication of PPPoE. In the menu an interface goes by its name alone, Bridge0 or WifiMaster0/AccessPoint1; its window is titled with the whole context, interface Bridge0. A command that keeps one value is a text field, one with choices a list, one with several values a field for each, one that is on or off a check box; the help of the command is the hint of the field. Commands that do something rather than keep a value, such as reboot or the generation of keys, have no field. A newer KeeneticOS or another model gets its own settings without a new version of the program. In the menu these windows are grouped by the first word of the context: Interfaces, IP, IPv6, DNS, Mesh Wi-Fi System, System Settings, VPN and Other; a context with nothing to set, such as `cloud` or `eula`, has no window. The router describes its commands the same way for one firmware, so the program keeps the descriptions and the dictionary on the disk under the model, the release and the components: the first connection reads them (about 10 seconds through the cloud), the next ones take them from the disk.
+- KeenDNS gives names in keenetic.link, keenetic.pro, keenetic.name and keenetic.io.
+- CrazeDNS of Netcraze gives names in netcraze.link, netcraze.pro, netcraze.club, netcraze.io and crazedns.ru.
 
-What can be changed besides: a client's name, internet access and permanent IP address (naming a client registers it, removing it forgets it); the SSID, password, security (none, WPA2-PSK, WPA2-PSK + WPA3-PSK, WPA3-PSK) and on/off of an access point; the name and description of segments, connections and interfaces; firewall rules, each in the access list of its interface and direction as the web interface keeps them, moved by dragging, switched off and described; static routes, NAT, DHCP pools and static leases, own DNS servers, users with the services they may use, the router's host and domain name; new PPTP, L2TP and SSTP connections with server, user and password, the description and on/off of a connection of any kind (RCI takes no server for the other kinds, they are made in the web interface); connection policies with description and multipath; the access list of each access point (off, white list or black list) with the MAC addresses of registered clients (the router refuses others: "MAC address … is unknown"). The protocol of a firewall rule is TCP, UDP, ICMP, ESP, GRE, IPv4, IPIP, the number of another protocol or a service from the list of the web interface, such as "TCP/22 - Secure Shell (SSH)": a service goes to the router as its protocol and destination port. KeeneticOS keeps no ICMP type and code in IPv4 access lists. The addresses of a rule are written as 192.0.2.0/24 or a single address, an empty field means any; ports as 22, 1000-2000, <1024 or >1023. A port forwarding rule is made as in the web interface: input (an interface or a subnet), output (this router, a registered client, another address or an interface), a protocol from the list of the web interface (TCP, UDP, TCP/UDP, ICMP, all protocols and 41 services), a single port forwarded to another one or a range, and a schedule; rules are moved by dragging and switched off with a toggle. The connections to the provider are edited as in the web interface: the IPv4 setting (automatic, manual or not used) and IPv6, DNS servers and ignoring those of the provider, the MAC address, the device name, MTU, 802.1x, Ping Check, a PPPoE, PPTP or L2TP tunnel over the cable with its account, and the priority of the connection; Wireless ISP adds the network, security and key, BSSID, always on or on demand, and TTL; a modem adds the APN, the network type and roaming. A WireGuard connection is made of the text of a .conf file (the router reads it itself, as Load from File of the web interface does) or of the fields with a key pair the router makes. The router never gives the private key back: an empty field leaves it as it is, and a separate button makes a new pair. Peers are a list of their own with the address and port, allowed subnets, keepalive and the preshared key. OpenVPN is made of the text of an .ovpn file, an IP tunnel with its address, far end and source, IPv6 over IPv4 with the address of the broker. IPv6 firewall rules work as the IPv4 ones and keep the ICMPv6 type and code. A schedule is a line such as start 08:00 mon,tue; stop 17:00 mon,tue, `*` for every day. The LEDs: a mode (all on, all off, the main ones or the port LEDs off) with a schedule, and the job of each LED; the buttons: what a press, a double press and a long press do (a job the router protects, such as the reset at a long press of Reset, is only shown). Firmware: the channel and automatic updates; Check for Updates asks the update server, and Update KeeneticOS, after a confirmation, downloads the version, writes it to flash and restarts the router. SMS messages are sent, marked as read and removed; a USSD request waits up to a minute for the operator; a USB drive is ejected safely. DSL, OPKG and IntelliQoS are shown only. The comparison of configurations works with Keenetic too: the running-config is split by the contexts of the CLI. A change applies at once, and in the same request the program asks the router to save its configuration, as the web interface does.
+Such a name in the connection window picks Keenetic over HTTPS at once, and the program does not check the ports of the cloud. If HTTPS is forwarded to another port, the address must still be the name and not an IP: without a name in TLS the router drops the connection.
 
-The password of a user goes to the router as the MD5 hash of user:realm:password and as the NT hash, the two hashes the web interface sends; the NT hash is what the VPN servers with MS-CHAP check.
+The cloud answers for one name from several nodes, and a node may present its own certificate instead of the certificate of the router. Then the program shows the window with the fingerprint and the "Trust" button again, and the connection does not drop.
 
-The command line sends each line to RCI (`parse`), the way the web CLI of the router does, and prints the answer as the CLI prints it over SSH: the names of the fields aligned at the colon, an inner block to the right of it. The context stays from line to line (`interface Bridge0`, then `description …`, then `exit`). A long command such as `tools ping 8.8.8.8` prints its lines as the router gives them, and Ctrl+C stops it in the router too. The real CLI over SSH is open on the home network only (`ip ssh` keeps the security level private). Where SSH of the router is forwarded from the internet, put its address and port into the field "SSH" of the connection window, 192.0.2.1:2222 for example: the command line then goes over SSH with the login and password of the web interface. Telnet the program does not use.
+#### SSH only: RCI over SSH
 
-A router can also be managed over SSH alone, with its web interface closed to the internet: the "RCI over SSH" method of the connect screen. Address and port are those of the router's SSH, user and password those of the web interface. Over SSH the program learns the address of the router's home network (`show interface`) and reaches RCI through an SSH tunnel to that address: the router does not answer with its web interface on its own loopback. The windows and the command line share the one SSH connection.
+You can manage the router over SSH alone, without opening the web interface to the internet. Pick "RCI over SSH" in the connection window. The address and the port are those of the SSH of the router, the login and the password those of the web interface.
 
-Tested on a Keenetic Launcher (KN-1221) with KeeneticOS 5.1.8 through CrazeDNS and through its SSH forwarded to port 2222: every window and the menu by the router's components; IPv4 and IPv6 firewall rules, port forwarding rules of every kind, a schedule and a WireGuard connection with a peer were made, changed and removed, and after the checks the router's configuration matches the original. The settings of the connections to the provider were only read there: they carry the tester's internet. The router has no modem, DSL or USB, so SMS, USSD, DSL and storages are not tested on a real router; the firmware install was not run.
+Over SSH the program learns the address of the home network of the router (`show interface`) and reaches RCI through an SSH tunnel to that address: the web interface of the router does not answer requests from its own loopback. The windows and the command line go over one SSH connection.
+
+#### Menu
+
+The menu, the windows and the fields take their names from the dictionary of the web interface of the router itself (`/assets/language/locale.<language>.json`) in the language of the program. With the program in English the menu looks like the web interface of this router: System dashboard, Internet, My networks and Wi-Fi, Network rules, Management. A field the web interface does not show, for example the error counters of an interface, has a name of its own. A router without a dictionary in the language gets English names.
+
+The menu follows the web interface: the same five groups, the same items in the same order and with the same labels.
+
+- Status: System dashboard, Traffic monitor (the ten clients that received and sent the most in the last three minutes, with their speed) and Wi-Fi monitor (each radio with its channel, width, channel load and clients).
+- Internet: Ethernet cable (wired connections and PPPoE over them), Mobile (USB modems), DSL (line state and its settings), Wireless ISP (a connection to someone else's Wi-Fi network), all with live speed, traffic and an internet check. Other connections with tabs for VPN connections (PPTP, L2TP, SSTP and the other kinds), WireGuard and its peers, OpenVPN, IP tunnels IPIP, GRE and EoIP, and IPv6 over IPv4. Connection priorities. SMS and USSD of the modem.
+- My networks and Wi-Fi: clients, access points, segments, the Wi-Fi system with extenders and settings, IntelliQoS.
+- Network rules: Internet safety (content filter, DNS configuration, interception of DNS requests, DNS proxy), the firewall with IPv4 and IPv6 tabs, port forwarding with UPnP rules, routing, the KeenDNS domain name, Wi-Fi access control.
+- Management: the system with firmware, time sync, configuration, LEDs and buttons. Storage and devices (USB disks with partitions). Applications: the list of web apps (VPN servers, SMB, media library, UDP proxy and others) with a mark whether the component is installed, and tabs for the OpenConnect and WireGuard servers. Users and the services they are allowed to use. Diagnostics with Ping, Traceroute and active connections. OPKG.
+
+Windows that the web does not have as a separate page stand at the end of their groups: DHCP server and ARP in My networks, DNS and NAT in Network rules, time, resources and schedules in Management. At the bottom of the menu are Interfaces (all interfaces of the router with live speed), IPv6, the system log (the last 500 lines, then only new ones) and the command line.
+
+An item is shown if the web would show its page to this router. The program reads the installed components (`show version`) and the mode (`show system mode`) and checks the same conditions as the code of the web:
+
+| Component missing | What the menu does not have |
+| --- | --- |
+| corewireless | access points, Wireless ISP, Wi-Fi monitor and access control |
+| mws | Wi-Fi system |
+| USB modem components | Mobile |
+| QMI and LTE modems | SMS and USSD |
+| dsl and usbdsl | DSL |
+| ntce | IntelliQoS |
+| storage | Storage and devices |
+| opkg | OPKG |
+| wireguard, openvpn, ipip, gre, eoip | their tabs in Other connections |
+| ndns and ddns | domain name |
+
+In extender mode there are no internet and network rules pages.
+
+#### System dashboard
+
+The System dashboard has the same cards as the web:
+
+- Internet: the connection with a speed chart once a second, address, mask, gateway, MAC address, DNS servers, KeenDNS name, content filter and traffic.
+- About the system: CPU load and memory, model, KeeneticOS version, update channel and auto-update, uptime, current time, active connections, access from the internet, KeenDNS mode, service tag and serial number.
+- Applications: the WireGuard and OpenConnect servers, on or off.
+- My networks and Wi-Fi: home networks with their Wi-Fi and wired clients and their access points with band, channel and security.
+- Network ports: the speed of each port and the provider port.
+- Wi-Fi monitor: channel load of each radio, channel width, clients and temperature, the extenders of the Wi-Fi system.
+- Traffic monitor: the clients that sent and received the most in the last three minutes.
+
+All this is one request to the router, as in the web interface, so a router with a weak CPU is not overloaded. The dashboard does not show whether there is an update: the web interface asks the update server about it (`components list`), the program does not.
+
+#### Windows from the commands of the router
+
+All settings are built from the router itself. The program asks its CLI for the list of commands (`help`, as the web CLI does for its hints) and makes a window from each section that keeps settings: ip http, ip ssh, dns-proxy, system clock, ntp and others. Each interface has a window too, with all settings of its type: MTU, MAC, address, IPv6, ping check, schedule, rate limit, PPPoE authentication. In the menu an interface is named only by its name, for example Bridge0 or WifiMaster0/AccessPoint1, and the window by the full context, interface Bridge0.
+
+The fields of a window are built from the commands. A command with one value becomes a text field, one with choices a list, one with several values a field for each, on and off a checkbox. The help of a command becomes the hint of the field. Commands that do something instead of keeping a value, for example a reboot or key generation, have no fields.
+
+In the menu these windows are grouped by the first word of the section: Interfaces, IP, IPv6, DNS, Wi-Fi system, System settings, VPN and Other. A section with nothing to set, for example `cloud` or `eula`, has no window. A new KeeneticOS or another model gets its settings without a new version of the program.
+
+For one firmware the router describes the commands the same way. So the program keeps the descriptions and the dictionary on disk by model, release and components. The first connection reads them, through the cloud in about 10 seconds, the next ones take them from disk.
+
+#### What you can change
+
+- Clients: name, internet access and permanent IP address. A name registers a client, deleting it forgets the client.
+- Access points: SSID, password, security (none, WPA2-PSK, WPA2-PSK + WPA3-PSK, WPA3-PSK) and on or off. The access list of each point (not used, white list or black list) with the MAC addresses of registered clients. Other addresses the router rejects with "MAC address ... is unknown".
+- Name and description of segments, connections and interfaces.
+- IPv4 and IPv6 firewall rules. Each rule sits in the access list of its interface and direction, the way the web interface keeps them. Rules are moved by dragging, turned off and given a description.
+- Port forwarding, static routes, NAT, DHCP pools and static leases, your own DNS servers.
+- Users with the services they are allowed to use, the name of the router and the domain.
+- New PPTP, L2TP and SSTP connections with server, user and password. Description and on or off for a connection of any kind. Connections of the other kinds are created in the web interface: for them RCI does not take a server.
+- Connection priorities with description and multipath.
+
+**Firewall rule.** Protocol: TCP, UDP, ICMP, ESP, GRE, IPv4, IPIP, the number of another protocol or a service from the list of the web, for example "TCP/22 - Secure Shell (SSH)". A service goes to the router as a protocol and a destination port. Addresses are written as 192.0.2.0/24 or a single address, an empty field means any address. Ports are written as 22, 1000-2000, <1024 or >1023. The IPv4 access lists of KeeneticOS do not keep the ICMP type and code. IPv6 rules work the same way and keep the ICMPv6 type and code.
+
+**Port forwarding rule** is set as in the web:
+
+- input: an interface or a subnet.
+- output: this router, a registered client, another address or an interface.
+- protocol from the same list as in the web: TCP, UDP, TCP/UDP, ICMP, all protocols and 41 services.
+- a single port forwarded to another one, or a port range.
+- schedule.
+
+Rules are reordered by dragging and turned off with a switch.
+
+**Provider connections** are edited as in the web: IPv4 setup (automatic, manual or not used) and IPv6, DNS servers and ignoring the DNS of the provider, MAC address, device name, MTU, 802.1x, Ping Check, a PPPoE, PPTP or L2TP tunnel over the cable with its account, and the connection priority. Wireless ISP also has the network, security and key, BSSID, the "Always on" or "On demand" mode and TTL. A modem has APN, network type and roaming.
+
+**WireGuard** is created from the text of a .conf file or from fields with a key pair the router makes. The router parses the .conf file itself, as the web interface does when it loads a file. The router does not give out the private key: an empty field does not change it, and a separate button makes a new pair. Peers have their own list with address and port, allowed subnets, keepalive and preshared key.
+
+**Other tunnels.** OpenVPN is created from the text of an .ovpn file. An IP tunnel is created with the address, the remote side and the source, IPv6 over IPv4 with the address of the broker.
+
+**Schedule** is set with a line like `start 08:00 mon,tue; stop 17:00 mon,tue`, `*` means every day.
+
+**LEDs and buttons.** For the LEDs you set the mode (all on, all off, main ones or port LEDs) with a schedule and the job of each LED. For the buttons you set the action for a press, a double press and a long press. An action the router protects, for example a reset by a long press of Reset, is only shown.
+
+**Firmware**: channel and auto-update. "Check for Updates" asks the update server. "Update KeeneticOS" asks for confirmation, then downloads the version, writes it to flash and reboots the router.
+
+**Modem and USB.** SMS are sent, marked as read and deleted. A USSD request waits for the answer of the operator up to a minute. A USB drive is ejected safely. DSL, OPKG and IntelliQoS are only shown.
+
+A change applies at once, and in the same request the program asks the router to save the configuration, as the web interface does. The window for comparing configurations works with Keenetic too: the running-config is parsed by CLI sections.
+
+The password of a user goes to the router as the same two hashes the web interface sends: MD5 of "user:realm:password" and an NT hash. VPN servers with MS-CHAP check the NT hash.
+
+#### Command line
+
+The command line sends each line to RCI (`parse`), as the web CLI of the router does, and prints the answer the way the CLI over SSH prints it: field names aligned at the colon, a nested block further right. The context stays between lines: `interface Bridge0`, then `description ...`, then `exit`. A long command, for example `tools ping 8.8.8.8`, prints lines as the router answers. Ctrl+C stops it on the router too.
+
+The real CLI over SSH is open only from the home network (`ip ssh` with the private access level). If the SSH of the router is forwarded from the internet, give its address and port in the "SSH" field of the connection window, for example 192.0.2.1:2222. Then the command line goes over SSH with the login and password of the web interface. The program does not use Telnet.
+
+#### Tested
+
+I tested on a Keenetic Launcher (KN-1221) with KeeneticOS 5.1.8 through CrazeDNS and through SSH forwarded to port 2222. All windows and menus for the components of the router were opened. IPv4 and IPv6 firewall rules, port forwards of all kinds, a schedule and a WireGuard connection with a peer were created, changed and deleted, and after the test the configuration of the router matched the original.
+
+The settings of the provider connections were only read on it: the owner of the router reaches the internet through them. This router has no modem, DSL or USB, so SMS, USSD, DSL and drives are not tested on a real router. I did not run a firmware install.
 
 ### Linux over SSH
 
-Pick "Linux / SSH host" in the list of devices. On a Linux host the program reads interfaces, addresses, routes, neighbours, sockets (`ss`), storage, processes, services and the log (journald or logread), and changes what an administrator changes over SSH. Commands that need root run as they are when the login is root, through `sudo -n` when sudo lets the login in without a password, and through `sudo -S` with the password of the login otherwise. With a key, type the password into the password field as well: it goes to sudo only. Each command through sudo is a line in the log of the host, so the windows that need root are read every 30 seconds and at once after a change made in the program. Commands of the windows take six SSH channels at most: OpenSSH opens ten on one connection (MaxSessions), and the terminal and Files get the rest.
+Pick "Linux / SSH host" in the list of platforms. The program reads the interfaces, addresses, routes, neighbors, sockets (`ss`), storage, processes, services and log (journald or logread) of the host and changes what an administrator changes over SSH. The windows call it a host.
 
-The host's dashboard: CPU load with a chart, memory and swap, load average, distribution, kernel, architecture, virtualisation, processor, uptime; the network, with the interface of the default route and its rates each second, the addresses of the interfaces, gateway and DNS; disks and how full they are; services: failed ones, how many run, how many ports listen, the firewall, whether a reboot is required; the processes that take the most CPU and memory; who is logged in; temperatures where the kernel gives them. Sockets: every connection, and a Listening Ports tab with port, address, protocol, process with its PID and user, as `lsof -i` or `ss -tulnp` show them. Process memory is in KB, MB and GB. The windows call such a machine a host, not a router.
+#### Root rights
 
-Files of a Linux host opens at the root. The house button above the tree leads to the home folder of the login, the folder with a clock to /tmp. A link to a folder opens as the folder, so /bin and /lib of newer distributions show what lies in /usr/bin and /usr/lib.
+The program runs commands that need root like this:
 
-Interfaces: MTU, comment and on/off; the Virtual tab makes and removes VLANs (on a chosen interface, with an id of 1-4094), bridges, dummy interfaces and tunnels to another host: GRE with an optional key, GRETAP, IPIP, SIT, VXLAN and GENEVE with a VNI and a UDP port (4789 and 6081 unless another is given; without a port the kernel would put VXLAN on 8472). A tunnel without a local address takes the one the host leaves by toward the remote end. Keep After Reboot keeps a tunnel in netplan, NetworkManager, systemd-networkd or ifupdown, except GENEVE, which netplan and NetworkManager do not know. The tunnels the kernel makes for itself as a module loads, gre0, tunl0, sit0 and the like, are not shown. Addresses and routes are edited in place, added and removed, static neighbours added and removed, all with `ip`, that is in the running system. The Keep After Reboot box of a form writes the same change to the network configuration of the distribution, so it survives a reboot: to the NetworkManager profile (`nmcli connection modify`), to a netplan file of its own, `/etc/netplan/90-networkhelm.yaml`, checked with `netplan generate`, to a `networkhelm.conf` drop-in of the systemd-networkd `.network` file, or as `post-up`/`pre-down` lines in the ifupdown stanza of the interface, checked with `ifquery`. Nothing is restarted: the running system has the change already. A file is copied before it is written, and the copy comes back if the check fails. Removing an address, a route or a virtual interface removes it from the configuration too, where it is written there. wicked, the old ifupdown form with `address` and `netmask` and one-line netplan files are not edited; where there is no manager, the box answers that the change lasts until a reboot. The program does not switch off or remove the interface the session came through, nor remove the address it came to.
+- as they are, if the login is root.
+- through `sudo -n`, if sudo lets the user in without a password.
+- otherwise through `sudo -S` with the login password. With a key login put the password into the password field as well: it goes only to sudo.
 
-Storage: mounted file systems and how full they are, with mount, remount and unmount; disks and partitions (`lsblk`) with model, serial number and file system; the entries of `/etc/fstab`; SMART (`smartctl`): health, temperature, power-on hours, reallocated and pending sectors, wear, and a short test of the chosen disk. A container has no SMART, it has no disks.
+Each command through sudo leaves a line in the log of the host. So the windows that need root are read once every 30 seconds and right after a change from the program.
 
-The log of the host has tabs: System, the whole log; Kernel, the messages of the kernel; Authentication, logins and sudo (facilities auth and authpriv); Errors, messages of level err and above; Previous Boot, the log of the boot before, where journald keeps it on disk. Where there is journald the program reads it (`journalctl`, then only the lines after the last one read); without it, the buffer of `logread`, the files `/var/log/messages`, `/var/log/syslog`, `/var/log/auth.log`, `/var/log/secure` and `dmesg`. A login outside the groups `adm` and `systemd-journal` on Debian and Ubuntu sees only its own lines of the journal, so the program reads such a log as root. Each read through sudo is itself a line of the log, so those tabs are read every 30 seconds; a root login reads them at every poll. An LXC container gets no messages of the kernel: its Kernel tab stays empty.
+The commands of the windows take no more than six SSH channels. OpenSSH opens ten on one connection (MaxSessions), the rest stay for the terminal and the files.
 
-Firewall shows what manages the host and a tab for each tool it has. ufw: the rules, numbered as `ufw delete` numbers them whether ufw is on or off, added with action, direction, protocol, ports, addresses, interface and comment; the settings: on or off, the default policies, logging. ufw is not turned on without a rule for the port of the session: it keeps the running session and refuses the next login. firewalld: the services, ports, protocols, sources, interfaces and rich rules of each zone, added to and removed from the running and the permanent configuration at once; the zones with their target and masquerade, Make Default, Reload and Keep Runtime as Permanent. nftables: the rules with their handles and counters, added to a chain of a table and removed by handle; the chains with hook, priority and policy. iptables and ip6tables: the rules of each table and chain in the order the kernel checks them, added at the end or at a position; the chains with their policies and counters. Save for Boot writes the rules where the service of the distribution loads them: /etc/iptables/rules.v4 on Debian and Ubuntu (loaded by iptables-persistent), /etc/sysconfig/iptables on Fedora, RHEL and openSUSE, /etc/iptables/rules-save on Alpine, /etc/iptables/iptables.rules on Arch, and /etc/nftables.conf, /etc/sysconfig/nftables.conf or /etc/nftables.nft for nftables. Where ufw or firewalld keeps the rules, they write them again when they start, and the program does not save over them.
+The terminal of the host has a button that makes a root console: it types `sudo -s` and answers sudo with the login password when sudo asks for it.
 
-Before each change of the firewall the host keeps the rules it has (iptables-save, nft list ruleset, a copy of /etc/ufw or /etc/firewalld) and starts a job that puts them back in 60 seconds. After the change the program runs a command over the same connection; when the host answers within 10 seconds, the job is removed. A change that cuts the session thus undoes itself within a minute. A rule that keeps the running session and refuses new logins is caught by a second login: before the first change of the firewall the program logs in to the host once more with the same address and credentials and, when that login gets in, repeats it after every change. When it no longer gets in, the rules it had come back at once and the window says why the change did not stay. A host that refuses the user a second session is checked through its session alone. Each such login is a line in the log of logins of the host.
+#### System monitor and sockets
 
-Rules of ufw, nftables and iptables are edited in place and moved by dragging their rows, firewalld rules are edited in place. When a firewall change fails, the rules saved before it come back at once, without waiting the minute.
+The system monitor of the host shows:
 
-Packages through the manager the host has (apt, dnf, yum, zypper, pacman, apk): Installed, where New installs by name and Remove removes; Updates, with Upgrade of the selected ones, Upgrade All and Refresh Lists. Each command answers with what the manager printed. Services of systemd and OpenRC: Start, Stop, Restart, Reload, Enable and Disable, and whether a service starts at boot in a column. Processes: Hang Up, Terminate and Kill.
+- CPU load with a chart, memory and swap, load average.
+- distribution, kernel, architecture, virtualization, processor, uptime.
+- network: the interface of the default route with a speed chart once a second, the addresses of the interfaces, gateway and DNS.
+- disks with how full they are.
+- services: failed ones, how many run, how many ports listen, the firewall, whether a reboot is needed.
+- the processes that take the most CPU and memory.
+- who is logged in, and temperatures if the kernel gives them.
 
-The terminal of such a host has a button that makes the console root: it types `sudo -s` and gives sudo the password of the login when sudo asks for it.
+Sockets show all connections. A separate "Listening Ports" tab shows the port, address, protocol, process with PID and user, like `lsof -i` or `ss -tulnp`. Process memory is shown in KB, MB and GB.
 
-Tested in LXC containers with Debian 12 (ifupdown), Ubuntu 24.04, Fedora 44, Arch Linux and openSUSE Leap 16 (systemd-networkd), Rocky Linux 9 (NetworkManager) and Alpine 3.24 (ifupdown-ng, OpenRC and busybox): on each a dummy interface and an address on it were made with Keep After Reboot and removed, and the configuration came back the same. SMART was tested on a Proxmox node with two SATA disks.
+#### Files
+
+Files of the host opens at the root. The button with a house above the tree goes to the home folder of the login, the folder with a clock to /tmp. A link to a folder opens as a folder, so /bin and /lib of new distributions show what is in /usr/bin and /usr/lib.
+
+#### Interfaces, addresses and routes
+
+For interfaces you change MTU, comment and on or off. Addresses and routes are edited in place, added and removed, static neighbors are added and removed. All this goes through `ip`, that is into the running system.
+
+The "Virtual" tab creates and removes:
+
+- VLANs on the chosen interface, with an ID of 1-4094.
+- bridges and dummy interfaces.
+- tunnels to another host: GRE with or without a key, GRETAP, IPIP, SIT, VXLAN and GENEVE with a VNI and a UDP port. If the port is not set, VXLAN gets 4789, GENEVE 6081. Without a port the kernel would put VXLAN on 8472.
+
+A tunnel without a local address takes the one the host uses to reach the remote end. Tunnels the kernel makes by itself when it loads a module (gre0, tunl0, sit0 and the like) are not shown.
+
+The program does not turn off or remove the interface the session came through. It does not remove the address the session came to either.
+
+#### Keeping changes after a reboot
+
+The "Keep After Reboot" checkbox in the form writes the same change into the network configuration of the distribution, so it survives a reboot:
+
+| Network manager | Where the change goes | Check |
+| --- | --- | --- |
+| NetworkManager | the connection profile (`nmcli connection modify`) | |
+| netplan | its own file `/etc/netplan/90-networkhelm.yaml` | `netplan generate` |
+| systemd-networkd | a `networkhelm.conf` drop-in for the `.network` file | |
+| ifupdown | `post-up` and `pre-down` lines in the block of the interface | `ifquery` |
+
+The program restarts nothing: the running system already has the change. The file is copied before the write, and if the check fails, the copy goes back. Removing an address, a route or a virtual interface removes it from the configuration too, if it is written there.
+
+Limits:
+
+- the program does not edit wicked, the old ifupdown format with `address` and `netmask`, and one-line netplan files.
+- GENEVE is not kept in netplan and NetworkManager: they do not know it.
+- where there is no manager, the checkbox answers that the change lasts until a reboot.
+
+#### Storage
+
+- Mounted file systems with how full they are: mount, remount and unmount.
+- Disks and partitions (`lsblk`) with model, serial number and file system.
+- Entries of `/etc/fstab`.
+- SMART (`smartctl`): health, temperature, power-on hours, reallocated and pending sectors, wear and a short test of the chosen disk. A container has no SMART: it has no disks.
+
+#### Log
+
+The log of the host is split into tabs:
+
+| Tab | What it has |
+| --- | --- |
+| System | the whole log |
+| Kernel | kernel messages |
+| Authentication | logins and sudo (facility auth and authpriv) |
+| Errors | messages with level err and higher |
+| Previous Boot | the log of the previous boot, if journald keeps it on disk |
+
+Where there is journald, the program reads it (`journalctl`, then only new lines after the last one read). Without journald it reads the `logread` buffer, the files `/var/log/messages`, `/var/log/syslog`, `/var/log/auth.log`, `/var/log/secure` and `dmesg`.
+
+On Debian and Ubuntu a login outside the `adm` and `systemd-journal` groups sees only its own lines in the log, so the program reads such a log as root. Each read through sudo itself becomes a line in the log, so these tabs refresh once every 30 seconds. A root login refreshes them on every poll. In an LXC container the kernel does not give out its messages, and the Kernel tab is empty there.
+
+#### Firewall
+
+The window shows what manages the rules of the host and has a tab for each tool it finds.
+
+- ufw: rules with numbers as `ufw delete` counts them, and whether ufw is on. A new rule sets action, direction, protocol, ports, addresses, interface and comment. The settings have on or off, default policies and logging. ufw is not turned on without a rule for the port of the session: it would keep the running session and refuse the next login.
+- firewalld: services, ports, protocols, sources, interfaces and rich rules of each zone. They are added and removed at once in the running and the permanent configuration. There are also zones with target and masquerade, "Make Default", "Reload" and "Keep Runtime as Permanent".
+- nftables: rules with handles and counters, added to a chain of a table and removed by handle. Chains with hook, priority and policy.
+- iptables and ip6tables: the rules of each table and chain in the order the kernel checks them. They are added at the end or at a given position. Chains with policies and counters.
+
+Rules of ufw, nftables and iptables are edited in place and reordered by dragging rows, firewalld rules are edited in place.
+
+"Save for Boot" writes the rules where the service of the distribution takes them from:
+
+| Distribution | File |
+| --- | --- |
+| Debian, Ubuntu | `/etc/iptables/rules.v4` (loaded by iptables-persistent) |
+| Fedora, RHEL, openSUSE | `/etc/sysconfig/iptables` |
+| Alpine | `/etc/iptables/rules-save` |
+| Arch | `/etc/iptables/iptables.rules` |
+| nftables | `/etc/nftables.conf`, `/etc/sysconfig/nftables.conf` or `/etc/nftables.nft` |
+
+Where ufw or firewalld keeps the rules, they write them again on start, and the program does not save over them.
+
+#### Change guard
+
+A firewall change can cut the session. The guard protects against that. The same guard stands behind the risky VPN and Docker changes described below.
+
+1. Before the change the host saves the current rules (iptables-save, nft list ruleset, a copy of /etc/ufw or /etc/firewalld) and starts a job that puts them back in 60 seconds.
+2. After the change the program runs a command over the same connection. If the host answers within 10 seconds, the job is removed.
+3. Before the first firewall change the program logs in to the host once more with the same address and credentials. If that login works, it repeats it after each change: this catches a rule that keeps the running session but refuses new logins.
+
+A change that cut the session rolls itself back within a minute. If the second login is refused, the old rules come back at once, and the window says why the change did not stay. If the change fails, the saved rules also come back at once, without waiting the minute.
+
+A host that does not give the user a second session is checked only through its own session. Each such login leaves a line in the login log of the host.
+
+#### Packages, services and processes
+
+Packages work through the manager the host has: apt, dnf, yum, zypper, pacman, apk. On the "Installed" tab the "New" button installs a package by name, and "Remove" removes it. On the "Updates" tab you can upgrade the chosen packages, all packages and the package lists. Each command answers with what the manager printed.
+
+systemd and OpenRC services: start, stop, restart, reload, enable and disable at boot. Start at boot is shown in a column.
+
+Processes: Hang Up, Terminate and Kill.
+
+#### Proxmox VE
+
+If the host is a Proxmox VE node (it has `pvesh`), the menu gets a Proxmox item, one window with tabs:
+
+| Tab | What it has |
+| --- | --- |
+| Node | version, kernel, boot mode, uptime, processors, CPU load, IO delay, load average, memory, swap, KSM and the root disk |
+| Storage | the storages of the node with used and free space |
+| Virtual Machines, LXC Containers | the guests of the whole cluster with node, CPU, memory, disk and uptime |
+| Snapshots | a new snapshot with name, description and, for a VM, memory, Roll Back and delete |
+| Backups | backups in the active storages of the node. A new backup is made by `vzdump` into the chosen storage with mode, compression and a note, delete goes through `pvesm free` |
+| Tasks | the last 50 tasks of the node with their log and a stop for a running one |
+| Cluster Log | the log of the cluster |
+
+Guests can be started and stopped: Start, Shutdown, Stop, Reboot, Suspend and Resume. The form of a guest changes the cores, the sockets of a VM, memory, the swap of a container, start at boot and the description. Console opens a terminal of the program with `qm terminal` or `pct enter`, only for the guests of this node. A VM needs a `serial0: socket` port for it, Ctrl+O leaves the console of a VM.
+
+Everything goes through `pvesh` as root or through sudo, without API tokens. Tables are read once every 30 seconds and right after a command of the program. A command that starts a task waits up to 20 seconds for its end and on failure shows the end of the task log. `vzdump` does not wait, Tasks follows it.
+
+The networks of the node are shown in the network windows of the host. There is no restore from a backup and no migration between nodes.
+
+#### Tested
+
+I tested in LXC containers with Debian 12 (ifupdown), Ubuntu 24.04, Fedora 44, Arch Linux and openSUSE Leap 16 (systemd-networkd), Rocky Linux 9 (NetworkManager) and Alpine 3.24 (ifupdown-ng, OpenRC and busybox). On each a dummy interface and an address were created with "Keep After Reboot" and removed, and after that the configuration matched the original. SMART was tested on a Proxmox node with two SATA disks.
 
 ### VPN on a Linux host
 
-The VPN group of the menu has a window for each VPN found on the host: WireGuard, AmneziaWG, OpenVPN, IPsec (strongSwan through swanctl), Libreswan, L2TP (xl2tpd), PPTP (pptpd), OpenConnect (ocserv), OpenConnect Client, PPTP Connections and SSTP Client for the host as a client, Tailscale and ZeroTier; one that Install Now puts on the host shows at once. Users holds the users of all servers at once, Connections the live sessions. Overview is there on every host: it lists each of them with whether it is installed and the packages it needs, and Install Now puts in the rows chosen with the package manager of the host once asked and shows what it printed; a package the repositories of the host lack is named with where it comes from (the repositories of Tailscale and ZeroTier). AmneziaWG, which no distribution of the lab packages, Install Now puts in itself: the tools from the PPA of Amnezia on Ubuntu, elsewhere built from the source of their latest release; where the kernel module does not load, in a container always, amneziawg-go runs the tunnel over /dev/net/tun, built with Go from go.dev, whose archive is checked against the sum go.dev gives and removed after the build. Bringing a tunnel or a client of the host up, NAT through ufw or firewalld and the ports a server opens in firewalld, the restart of WireGuard, OpenVPN or AmneziaWG after a change and the settings of Tailscale and ZeroTier that move routes go through the same guard as a change of the firewall. NAT for the clients of a server needs ufw or firewalld; without them an interface of wg-quick takes it through its own hooks and a server of OpenVPN through a unit of systemd of its own, bound to the unit of the server. A new interface of WireGuard and a new server of OpenVPN start at once; WireGuard takes the first free port from 51820, and the port of a server is open in ufw or firewalld whether or not it has NAT. DNS of an interface of wg-quick is the DNS of the host itself and needs `resolvconf`; the DNS for clients goes to Client DNS of their peers. An interface with `SaveConfig = true` is not changed: wg-quick would write over the change as it goes down. The WireGuard window has New Server and Import Client Config. New Server opens a form whose tabs the host fills in: the next free name wgN, the first free port from 51820, the first network 10.N.0.0/24 no address or route of the host overlaps, the address of the interface of the default route for clients (a private one gets a note that clients on the internet need the external address), DNS for clients, NAT, start at boot and a first client; Create and Start writes the file, checks it with wg-quick, brings the interface up and shows the configuration of the first client with its QR code. The address, DNS and routes for clients can be set once for an interface in its tab Clients. Import Client Config takes such a configuration pasted or from a file and brings it up as an interface of wg-quick; a configuration with DNS needs resolvconf on the host. The OpenVPN window has the same pair: New Server on its tab Servers makes the PKI, the server and its first client and shows the .ovpn of the client with its QR code, Import Client Config on its tab Connections takes such an .ovpn. Where a tunnel takes the default route of the host, an import keeps the way to the computer of this session outside of it by a route of its own, and a new server or connection starts at boot only once it came up under the guard. Keys, passwords and preshared keys go to the host on the input of a command, never on its command line, and reads and error messages show them as `(hidden)`. Configurations and profiles for clients open as text to copy, with a QR code when the text fits into one.
+The VPN group of the menu has a window for each VPN found on the host: WireGuard, AmneziaWG, OpenVPN, IPsec (strongSwan through swanctl), Libreswan, L2TP (xl2tpd), PPTP (pptpd), OpenConnect (ocserv), Tailscale and ZeroTier. For the host as a client there are OpenConnect Client, PPTP Connections and SSTP Client. Users holds the users of all servers at once, Connections the live sessions.
 
-WireGuard: the interfaces kept by wg-quick, NetworkManager and systemd-networkd with their peers, and those that only run; a new interface is a file of wg-quick. A new peer gets a key pair made on the host, a preshared key and the next free IPv4 address of the network of the interface. The private key of the client stays on the host in `/etc/wireguard/networkhelm/<interface>/<name>.key` with mode 600, so Client Config shows the configuration and its QR code again later; with Keep Client Key on Host off, the key is deleted once the configuration has been shown. NAT for Clients masquerades the network of the interface and opens its port through ufw or firewalld, whichever keeps the rules of the host, or through PostUp and PostDown of wg-quick where neither does.
+#### Installing
 
-OpenVPN: a new server gets a PKI of easy-rsa in `/etc/openvpn/server/<name>/` (EC P-256 keys, certificates for ten years, a CA without a password), tls-crypt, a CRL and a management socket the panel ends sessions through. Clients are certificates: a fixed address and turning a client off go into its file of client configuration, removal revokes the certificate and makes the CRL again, and Client Config shows an `.ovpn` with the CA, certificate, key and tls-crypt inside. A start, and the restart after a change, fails when the service is not active 5 seconds later, and the old file comes back. Connections is the host as a client: an `.ovpn` already on the host is copied in, and its login goes to a file of its own.
+Overview is there on any host: each VPN, whether it is installed and which packages it needs. Install Now asks for confirmation, then installs the ticked rows with the package manager of the host and shows its output. A VPN installed this way shows in the menu at once. For a package the repositories of the host do not have, Overview names the source too, for example the Tailscale and ZeroTier repositories.
 
-IPsec shows the connections in the files of `/etc/swanctl` and makes servers of IKEv2 for the clients built into Windows, macOS, iOS and Android: a CA of their own, a certificate of the server for the name or address clients reach it by, users with EAP-MSCHAPv2 whose secrets one file keeps. The form and the wizard of a server set the IKE and ESP proposals, DPD, rekey times, MOBIKE, IKE fragmentation, unique IDs, forced UDP encapsulation and when the certificate is sent; a profile for Windows or Apple starts with a warning when the proposals leave out AES256 with SHA256 and group 14, which those clients ask for. Connections made elsewhere are shown and left as they are. Start at Boot is that of the strongSwan service, so it is the same for every connection. Users shows for each user an Apple profile (`.mobileconfig` with the CA), an Android profile for the strongSwan app (`.sswan`) and a PowerShell script for Windows. NAT for the pool goes by the policy of IPsec, with UDP 500 and 4500 opened. Clients is the host connecting to another server with EAP or a preshared key, the CA of the server and the networks to send through the tunnel. Libreswan shows the conns of `/etc/ipsec.conf` and `/etc/ipsec.d` and makes and changes its own, one to a file of `/etc/ipsec.d` with its preshared key in a file of secrets; pluto exits with 0 for a conn it cannot use, so the new file stays only when `ipsec addconn` reports no failure.
+AmneziaWG is not in the packages of the distributions I tested on, and Install Now installs it by itself:
 
-L2TP is a server for the clients built into Windows, macOS and iOS: xl2tpd with a file of pppd of its own and a connection of strongSwan in transport mode with a preshared key the host makes unless one is given. Its users are lines of `/etc/ppp/chap-secrets` under the name of the server; the lines of other servers stay as they are. UDP 1701 is open only to what came through IPsec: a rule with the policy of IPsec in ufw, a direct rule that drops it in the clear with firewalld. Stop also ends the IPsec SAs of the server. PPTP gives the logins and the traffic of its users to anyone who records them, as MS-CHAPv2 and MPPE are broken, so its wizard makes a server only with Insecure, Create It ticked and a change of the server needs Insecure, Change It. The wizard sets the addresses, DNS, NAT and the first user and answers with a script for Windows; the form of the server also takes the connection limit, MTU, MRU and LCP echoes. PPTP Connections connects the host to such a server from the answer of its wizard and needs only the pptp client, as a client has no pptpd.
+- on Ubuntu the tools come from the Amnezia PPA, elsewhere they are built from the source of the latest release.
+- where the kernel module does not load (always in a container), amneziawg-go runs the tunnel through /dev/net/tun. Go from go.dev builds it. The Go archive is checked against the checksum from go.dev and removed after the build.
 
-OpenConnect is ocserv: its settings, a certificate for the name clients reach it by, whose pin the clients take, and the users of its ocpasswd file. A changed file goes through `ocserv --test-config` and comes back when that fails; a running server takes it with `occtl reload`, or restarts when its ports or network changed. OpenConnect Client and SSTP Client make a unit of systemd for each connection: openconnect reads its password from a file of mode 600, sstpc leaves it to pppd, which finds it in chap-secrets. An SSTP connection checks the certificate of the server against its CA file or the CA bundle of the system unless Skip Certificate Check is ticked; it can take all the traffic of the host, the way to the current session staying outside the tunnel, use the DNS of the server and set the MTU. Connect waits up to 20 seconds for the device of the tunnel and, when the unit stops on the way, shows the end of its journal. AmneziaWG has the window of WireGuard for awg-quick in /etc/amnezia/amneziawg, with peers, client configurations with QR codes, New Server and Import Client Config, and a Disguise tab: Jc, Jmin, Jmax, S1, S2 and H1–H4, and S3, S4 and I1–I5 where the awg of the host lists them (versions 1.5 and 2.0). New Server proposes the disguise AmneziaVPN gives a new server, in the form of version 1.0 every client reads: 4 to 6 junk packets of 10 to 50 bytes, paddings of 15 to 149 bytes with S2 other than S1 + 56, and four message types of its own. The ranges are checked: Jc 1–128, Jmin up to Jmax, Jmax up to 1280, S1 up to 1132, S2 up to 1188, S3 up to 1216, S4 up to 32, H1–H4 from 5 to 2147483647 without overlaps. A client configuration carries the disguise of its interface, and AmneziaVPN and the AmneziaWG apps import it as a file or a QR code. A changed disguise restarts a running interface under the guard. On a host of OpenRC, such as Alpine, Start at Boot first puts in /etc/init.d/awg-quick, a service no package brings. Tailscale shows the node, its settings and the peers of its tailnet. The node logs in only with an auth key typed into its form, to the server of Tailscale or to the one in Login Server, such as Headscale; otherwise Connect answers with the login URL for you to open, and Log Out ends the login. Use as Exit Node sends the traffic of the host through the chosen peer. Besides routes, DNS, SSH and the exit node the form sets automatic updates, the web interface and the operator user, and its Firewall tab SNAT for subnet routes, stateful filtering and the netfilter mode; each change goes through tailscale set under the guard. ZeroTier joins networks by their ID, leaves them and sets what a network may change on the host: managed and global addresses, the default route and DNS. A network shows its routes and DNS servers, the Peers tab lists the roots and nodes with their latency and path, and the Node tab sets the port, port mapping and the TCP relay in local.conf, after which the service restarts under the guard.
+#### Common to all VPNs
 
-Users is one list over all servers, as PPP Secrets in RouterOS: a peer of WireGuard by the name in its comment, a certificate of OpenVPN by its common name, a secret of EAP, a user of ocpasswd and a line of chap-secrets of L2TP or PPTP are one user where the names meet. A new user gets what each chosen server needs and one password for every service that takes one; when none is given, the host makes one only for a user of IKEv2, whose secret keeps it to be shown again. Turning a user off, taking a server from it and removing it act on every server it is on; a session of L2TP or PPTP lasts until its client leaves. Client Configs shows the configuration for each of its servers. Rate Limit is written as in RouterOS, `5M/20M` for the upload and download of the client, and limits the addresses the user has alone in WireGuard: HTB on the interface toward the client and on an IFB for what comes from it. The limits are kept in `/etc/networkhelm/vpn-limits` and set again by a rule of udev when the interface comes back.
+- The [guard](#change-guard) covers bringing up a tunnel or a client of the host, NAT through ufw or firewalld, the ports a server opens in firewalld, the restart of WireGuard, OpenVPN or AmneziaWG after a change, and Tailscale and ZeroTier settings that change routes.
+- NAT for the clients of a server needs ufw or firewalld. Without them NAT is done by the wg-quick interface with its hooks, and for an OpenVPN server by a separate systemd unit bound to the unit of the server.
+- A new WireGuard interface and a new OpenVPN server start at once. WireGuard takes the first free port from 51820. The port of the server is opened in ufw or firewalld regardless of NAT.
+- The DNS of a wg-quick interface is the DNS of the host itself, it needs `resolvconf`. DNS for the clients is set in Client DNS of their peers.
+- An interface with `SaveConfig = true` is not edited: on stop wg-quick would write the running interface over the change.
+- If a tunnel takes the default route of the host, the import keeps the path to the computer of this session outside the tunnel with a separate route. A new server or connection is set to start at boot only after it came up under the guard.
+- Keys, passwords and preshared keys go to the host through the input of a command, never in its command line. In reads and in error texts they are shown as `(hidden)`.
+- Configurations and profiles for clients open as text to copy, with a QR code if the text fits into one.
 
-Connections shows a tile for each service with its port, sessions and rates, a chart of the rates and the live sessions, read every 3 seconds: peers of WireGuard and AmneziaWG with a handshake under three minutes, clients of OpenVPN from its status file, IKE SAs of strongSwan, users of ocserv with the client program they report, and sessions of accel-ppp. The bytes of a WireGuard or AmneziaWG peer are counted since its interface came up, not since the session began. Disconnect turns a WireGuard or AmneziaWG peer off, so that its client does not come back at once, and cuts the other sessions off; Open Peer and Client Config work on a session of either. The Connection Log takes OpenVPN and charon from the journal of systemd. WireGuard and AmneziaWG keep no history, so Install Collector puts a script on the host that a timer of systemd, or cron under OpenRC, runs every 30 seconds; it writes the start, the end and the counters of the sessions of WireGuard, OpenVPN and strongSwan to `/var/lib/networkhelm/vpn-sessions.jsonl`. The log shows a day, a week or a month, sums by user and exports CSV.
+#### WireGuard
 
-Tested in LXC containers with Debian 12, Ubuntu 24.04, Fedora 44, Alpine 3.24 and Arch Linux: WireGuard peers, NAT and sessions in the panel, and the rate limit, where `2M/5M` gave 4.78 Mbit/s toward the client and 1.93 from it against 1.4 Gbit/s without a limit; IKEv2 of strongSwan with Libreswan 5.4.1; GRE and VXLAN between Debian (ifupdown) and Ubuntu (systemd-networkd); Tailscale 1.98 and ZeroTier 1.16 without accounts. Every server was also made through the windows alone on Debian 12 and reached from Ubuntu 24.04 by Import Client Config: WireGuard with a split and a full tunnel, OpenVPN, ocserv with OpenConnect and AmneziaWG, which runs through amneziawg-go as a container loads no module, carried pings and HTTP, and IKEv2 got an established SA and a ping through its virtual address. L2TP got as far as the SA of IPsec and the control connection: pppd cannot open `/dev/ppp` in these containers, so the sessions of L2TP, PPTP and SSTP were not run, nor accel-ppp, which the distributions do not package.
+The window shows the interfaces kept by wg-quick, NetworkManager and systemd-networkd with their peers, and the ones that only run. A new interface is a wg-quick file.
 
-On a node of Proxmox VE (a host with `pvesh`) the menu has Proxmox, one window with tabs. Node: version, kernel, boot mode, uptime, processors, CPU load, IO delay, load average, memory, swap, KSM and the root disk. Storage: the storages of the node with what is used and free. Virtual Machines and LXC Containers: the guests of the whole cluster with their node, CPU, memory, disk and uptime; Start, Shutdown, Stop, Reboot, Suspend and Resume, and the form of a guest changes the cores, the sockets of a VM, memory, the swap of a container, start at boot and the description; Console opens a terminal of the program with `qm terminal` (a VM needs `serial0: socket`, Ctrl+O leaves it) or `pct enter`, for the guests of this node alone. Snapshots: a new one with a name, a description and, for a VM, its memory; Roll Back and removal. Backups: the backups in the active storages of the node; a new one is `vzdump` to the storage chosen with a mode, compression and notes, removal is `pvesm free`. Tasks: the last 50 tasks of the node with the log of each and Stop for a running one. Cluster Log: the log of the cluster. All of it goes through `pvesh` as root or through sudo, with no token of the API; the tables are read every 30 seconds and at once after a command of the program. A command that starts a task waits up to 20 seconds for its end and shows the end of the log of the task when it fails; `vzdump` does not wait, and Tasks follows it. The window of networks of the host shows the networks of the node. Restoring a backup and migrating guests between nodes are not offered.
+New Server opens a form whose tabs the host fills in by itself:
+
+- the next free name wgN and the first free port from 51820.
+- the first network 10.N.0.0/24 that does not overlap the addresses and routes of the host.
+- the address for clients: the address of the interface of the default route. A private address carries a hint that clients from the internet need a public one.
+- DNS for clients, NAT, start at boot and the first client.
+
+"Create and Start" writes the file, checks it with wg-quick, brings the interface up and shows the config of the first client with a QR code. Address, DNS and routes for the clients are set once per interface on the Clients tab.
+
+Import Client Config takes such a config pasted or from a file and brings it up as a wg-quick interface. A config with DNS needs resolvconf on the host.
+
+A new peer gets a key pair made on the host, a preshared key and the next free IPv4 address from the network of the interface. The private key of the client stays on the host in `/etc/wireguard/networkhelm/<interface>/<name>.key` with mode 600, so "Client Config" shows the configuration and its QR code later too. With "Keep Client Key on Host" unticked the key is deleted after the configuration is shown the first time.
+
+"NAT for Clients" masquerades the network of the interface and opens its port through ufw or firewalld, whichever keeps the rules of the host. Where there is neither, NAT goes through PostUp and PostDown of wg-quick.
+
+#### OpenVPN
+
+New Server on the Servers tab makes the PKI, the server and the first client and shows its .ovpn with a QR code. Import Client Config on the Connections tab takes such an .ovpn.
+
+A new server gets an easy-rsa PKI in `/etc/openvpn/server/<name>/` (EC P-256 keys, certificates for ten years, a CA without a password), tls-crypt, a CRL and a management socket through which the panel ends sessions.
+
+Clients are certificates. A static address and turning a client off are written to its client config file. Deleting revokes the certificate and issues the CRL again. "Client Config" shows the `.ovpn` with the CA, certificate, key and tls-crypt inside.
+
+A start or a restart after a change counts as failed if the service is not active after 5 seconds. Then the previous file comes back.
+
+The Connections tab is the host as a client: an `.ovpn` already on the host is copied over, the login goes into a separate file.
+
+#### IPsec and Libreswan
+
+IPsec shows the connections from the `/etc/swanctl` files and creates IKEv2 servers for the clients built into Windows, macOS, iOS and Android. A server gets its own CA, a certificate for the name or address the clients come to, and users with EAP-MSCHAPv2 whose secrets are kept in one file.
+
+- The form and the wizard of a server set the IKE and ESP proposals, DPD, rekey time, MOBIKE, IKE fragmentation, ID uniqueness, forced UDP encapsulation and when to send the certificate.
+- A profile for Windows or Apple starts with a warning if the proposals do not have AES256 with SHA256 and group 14, which these clients ask for.
+- Connections not made here are shown and stay as they are.
+- "Start at Boot" is the start at boot of the strongSwan service, one for all connections.
+- Users shows for each user an Apple profile (`.mobileconfig` with the CA), an Android profile for the strongSwan app (`.sswan`) and a PowerShell script for Windows.
+- NAT for the pool goes by the IPsec policy, UDP 500 and 4500 are opened.
+- The Clients tab connects the host to someone else's server with EAP or a preshared key, with the CA of the server and the networks that go through the tunnel.
+
+Libreswan shows the conns from `/etc/ipsec.conf` and `/etc/ipsec.d`, but creates and edits only its own: one per file in `/etc/ipsec.d`, the preshared key in a separate secrets file. pluto exits with code 0 even for a conn it cannot accept. So a new file stays only if `ipsec addconn` reported no error.
+
+#### L2TP and PPTP
+
+L2TP is a server for the clients built into Windows, macOS and iOS: xl2tpd with its own pppd file and a strongSwan connection in transport mode with a preshared key. If the key is not set, the host makes one.
+
+- Users are lines of `/etc/ppp/chap-secrets` under the name of this server. Lines of other servers stay as they were.
+- UDP 1701 is open only to what came through IPsec. In ufw this is a rule with the IPsec policy, in firewalld a direct rule that drops UDP 1701 that came in plain text, without IPsec.
+- Stop also ends the IPsec SAs of this server.
+
+PPTP gives the logins and traffic of its users to anyone who recorded them: MS-CHAPv2 and MPPE are broken. So the wizard creates a server only with "Insecure, Create It" ticked, and a change of the server needs "Insecure, Change It". The wizard sets addresses, DNS, NAT and the first user and answers with a script for Windows. The form of the server also sets the connection limit, MTU, MRU and LCP echo.
+
+"PPTP Connections" connects the host to such a server with the answer of its wizard. It needs only the pptp client, pptpd is not needed on the client.
+
+#### OpenConnect and SSTP
+
+OpenConnect is ocserv: settings, a certificate for the name the clients come to (they pin it), and the users of the ocpasswd file. A changed file goes through `ocserv --test-config` and comes back on an error. A running server takes it with `occtl reload`, and restarts when the ports or the network change.
+
+OpenConnect Client and SSTP Client create a systemd unit for each connection. openconnect reads the password from a file with mode 600. sstpc leaves the password to pppd, which finds it in chap-secrets.
+
+An SSTP connection checks the certificate of the server against its CA file or the CA bundle of the system, unless Skip Certificate Check is ticked. It can send all traffic of the host into the tunnel (the path to the current session stays outside it), take the DNS of the server and set the MTU. Connect waits up to 20 seconds for the tunnel device. If the unit stopped on the way, Connect shows the end of its log.
+
+#### AmneziaWG
+
+AmneziaWG has a window like WireGuard, for awg-quick in /etc/amnezia/amneziawg: peers, client configs with a QR code, New Server and Import Client Config. The Disguise tab sets the obfuscation: Jc, Jmin, Jmax, S1, S2 and H1-H4, and S3, S4 and I1-I5 where the awg of the host names them (versions 1.5 and 2.0).
+
+New Server offers the obfuscation AmneziaVPN gives a new server, in the version 1.0 form any client understands: 4-6 junk packets of 10-50 bytes, padding of 15-149 bytes, S2 not equal to S1 + 56, four own message types.
+
+The program checks the ranges:
+
+| Parameter | Allowed |
+| --- | --- |
+| Jc | 1-128 |
+| Jmin, Jmax | Jmin not above Jmax, Jmax up to 1280 |
+| S1 | up to 1132 |
+| S2 | up to 1188 |
+| S3 | up to 1216 |
+| S4 | up to 32 |
+| H1-H4 | from 5 to 2147483647, no overlaps |
+
+A client config carries the obfuscation of its interface, AmneziaVPN and the AmneziaWG apps take it as a file or a QR code. A change of the obfuscation restarts the running interface under the guard. On a host with OpenRC, for example Alpine, "Start at Boot" first installs /etc/init.d/awg-quick: no package provides such a service.
+
+#### Tailscale and ZeroTier
+
+Tailscale shows the node, its settings and the nodes of its network.
+
+- The node logs in only with an auth key typed into the form, to the Tailscale server or to the one given in Login Server, for example Headscale. Without a key Connect answers with a login link the user opens. Log Out ends the login.
+- "Use as Exit Node" sends the traffic of the host through the chosen node.
+- Besides routes, DNS, SSH and the exit node the form sets auto-update, the web interface and the operator user.
+- The Firewall tab sets SNAT for subnet routes, stateful filtering and the netfilter mode.
+
+Each Tailscale change goes through tailscale set under the guard.
+
+ZeroTier joins networks by their ID, leaves them and sets what a network may change on the host: managed and global addresses, the default route and DNS. A network shows its routes and DNS servers. The Peers tab shows the root servers and nodes with latency and path. The Node tab sets the port, port mapping and TCP relay in local.conf, then the service restarts under the guard.
+
+#### Users
+
+Users is one list across all servers, like Secrets of PPP in RouterOS. A WireGuard peer by the name in its comment, an OpenVPN certificate by common name, an EAP secret, an ocpasswd user and a chap-secrets line of L2TP or PPTP count as one user if the names match.
+
+- A new user gets what each chosen server needs, and one password for all services that take one. If no password is typed, the host makes one only for IKEv2: the EAP secret keeps the password, and it can be shown again.
+- Turning a user off, taking a server from it and deleting it act on all servers where it is. An L2TP or PPTP session lasts until the client leaves by itself.
+- "Client Configs" shows the configuration for each of its servers.
+- "Rate Limit" is written as in RouterOS: `5M/20M` means the upload and download of the client. The limit applies to the addresses the user has as its own in WireGuard: HTB on the interface towards the client and on IFB for what comes from it. The limits are kept in `/etc/networkhelm/vpn-limits` and set again by a udev rule when the interface comes back.
+
+#### Connections and log
+
+Connections shows a tile for each service with port, number of sessions and speed, a speed chart and the live sessions. Sessions are read every 3 seconds:
+
+- WireGuard and AmneziaWG peers with a handshake younger than three minutes. Their bytes count from the moment the interface came up, not from the start of the session.
+- OpenVPN clients from the status file.
+- strongSwan IKE SAs.
+- ocserv users with the client program they report.
+- accel-ppp sessions.
+
+Disconnect turns off a WireGuard or AmneziaWG peer, so its client does not come back at once, and cuts the other sessions. "Open Peer" and "Client Config" work with the sessions of both.
+
+The connection log takes OpenVPN and charon from the systemd journal. WireGuard and AmneziaWG keep no history, so "Install Collector" puts a script on the host that a systemd timer runs every 30 seconds, under OpenRC cron. The script writes the start, end and counters of WireGuard, OpenVPN and strongSwan sessions to `/var/lib/networkhelm/vpn-sessions.jsonl`. The log shows a day, a week or a month, totals per user, and exports to CSV.
+
+#### Tested
+
+I tested in LXC containers with Debian 12, Ubuntu 24.04, Fedora 44, Alpine 3.24 and Arch Linux:
+
+- WireGuard peers, NAT and sessions in the panel.
+- rate limit: with `2M/5M` 4.78 Mbit/s to the client, 1.93 Mbit/s from the client, 1.4 Gbit/s without a limit.
+- strongSwan IKEv2 with Libreswan 5.4.1.
+- GRE and VXLAN between Debian (ifupdown) and Ubuntu (systemd-networkd).
+- Tailscale 1.98 and ZeroTier 1.16 without accounts.
+
+Each server was also created only with the windows of the program on Debian 12, and Ubuntu 24.04 connected to it through Import Client Config. WireGuard with a split and a full tunnel, OpenVPN, ocserv with OpenConnect and AmneziaWG passed ping and HTTP. AmneziaWG went through amneziawg-go: the module does not load in a container. IKEv2 has the SA up, and ping goes over the virtual address.
+
+L2TP reached the IPsec SA and the control connection. pppd in these containers does not open `/dev/ppp`, so L2TP, PPTP and SSTP sessions did not start. accel-ppp did not start either: it is not in the packages of the distributions.
 
 ### Proxy servers on a Linux host
 
-Overview lists Squid, tinyproxy, 3proxy, Dante, shadowsocks-libev, sing-box and Xray with whether each is installed, the state of its service, the ports its process listens on and its config file; Install Now installs the chosen rows after a confirmation and shows what the installation printed: packages in one call of the manager of the host, and Xray and sing-box, where the repositories have none, from the latest release on GitHub, whose page the Packages column then shows. A release puts the program in /usr/local/bin, for Xray also geoip.dat and geosite.dat after checking the archive against its .dgst, a service of systemd or OpenRC and an empty config where there was none; curl and unzip come from the manager where the host lacks them. Squid: the ports, cache, DNS, timeout and log settings of squid.conf (sizes and times with their units, 256 MB or 30 seconds, as Squid reads a bare number as bytes or seconds), a parent proxy every request goes through (cache_peer with never_direct), caching on or off (cache deny all), the http_access rules in their order (a new rule goes before `http_access deny all`, and dragging keeps the rules on their sides of an `include`), the acl lines, and the users of basic_ncsa_auth, whose passwords are hashed on the host (`openssl passwd -apr1`, or `cryptpw` of busybox where openssl is missing). A changed squid.conf goes through `squid -k parse` and comes back when that fails; a running Squid takes it with `squid -k reconfigure`, and a new cache_dir restarts it. Basic Auth of Users adds the rule that lets the users in before `deny all`; the package of Debian, Fedora and Alpine allows `localhost` above it, so from the host itself Squid still goes without a login. tinyproxy: the port, the listening and outgoing addresses, the allowed and denied clients, the ports CONNECT may reach, limits, the Via and X-Tinyproxy headers, the upstream proxy and the users of BasicAuth, whose names and passwords take letters, digits, dots, dashes and underscores alone, as tinyproxy parses them; tinyproxy has no check of its file, so a running one is restarted, and when it does not come up within 3 seconds the old file comes back. Squid also sums up its access log of the last 30 days, rotated and compressed files as well, by clients and by sites: the requests and the bytes of the last day, week and month. shadowsocks-libev: the server of its config.json (addresses, port, password, an AEAD cipher, mode, timeout, plugin, TCP Fast Open, reuse of the port, no delay, IPv6 first and the DNS servers of ss-server), restarted with the old file back if it does not come up, and Client Link, the ss:// link of SIP002 with its QR code; a server on loopback or on every address gets the address the session reached the host by. The package of Debian runs the server with DynamicUser and needs config.json readable by all, so any user of the host can read its password. Dante (danted on Debian and Ubuntu, sockd on Fedora, Arch and Alpine): the settings outside the rules (internal, external and the rotation of its addresses, the SOCKS and client methods, the users it runs as, the timeouts of negotiation, connection and idle traffic, the log), the client and socks rules in the order Dante checks them (a new rule goes before the rule of its kind for any address), and the users of the method username, accounts of the system without a shell whose passwords go to chpasswd. A changed file goes through `danted -V` or `sockd -V` and comes back when it fails; the file the packages give has no internal address and fails it until one is set. The method username checks passwords against /etc/shadow, which only root reads, so with it the program sets `user.privileged: root` (Debian gives proxy there, and the logins fail with it); a new rule logs `error connect disconnect`, as without `log:` Dante writes nothing of the clients of a rule. 3proxy (packaged by Fedora): the settings before its rules (DNS servers and the size of their cache, log and its rotations, connections, timeouts, addresses), the lines of auth, allow, deny and flush together with the services they apply to, in the order of the file and moved by dragging, as 3proxy reads them in that order, and the users of its users lines, a new password stored as an MD5 crypt (CR); 3proxy has no check of its file, so a running one restarts, and the old file comes back when it does not come up. sing-box and Xray: their inbounds (tag, kind, address, port, TLS or Reality, transport, users) and users in tables, a new user with a UUID or password the host makes, Client Link for VLESS, VMess, Trojan, Shadowsocks and Hysteria2 with its QR code (for Reality the program makes the public key from the private one itself), and config.json whole in the editor of Edit config.json: `sing-box check -c` or `xray run -test -c` reads the new file in its place, and it comes back when the check fails or the service does not come up. New on the Inbounds tab (or New Server on the Service tab) is the wizard of a server of one of the schemes VLESS + REALITY, Shadowsocks 2022, Trojan + TLS, VLESS + WS + TLS and, with sing-box, Hysteria2 with the salamander obfuscation, the certificate signed by the program itself, files of the host or ACME of sing-box (links of a server with a self-signed certificate let a client of sing-box skip its check and a client of Xray pin it, pcs): the tag, the port (443, then 8443, then a free one above 20000), the site Reality borrows its handshake from (dl.google.com) and the name of the first user come filled in, the kernel makes the UUID, the program itself the key of Reality and /dev/urandom the short ID; the file goes through the check, the service starts and starts at boot, and when it does not come up the old file comes back and the service stops. The wizard removes the shadowsocks inbound of the example config of the package of sing-box, whose password is in the repository of sing-box. Client Links of an inbound gives the links of all its users with their QR codes, and Remove removes the inbound. The form of an inbound changes all its settings: the tag, the port and the listening address, the transport (network, path, Host, the service name of gRPC), TLS or Reality (server names, ALPN, the files of the certificate, the target, the short IDs and the private key of Reality), sniffing of Xray, the cipher and key of Shadowsocks and, with sing-box, salamander and the speeds of Hysteria2. A secret left empty after + is made anew by the host; an inbound turned to Reality gets a key, a short ID and the site of the wizard, one turned to TLS without a certificate one the program signs itself, and a new tag or port moves the rule of ufw or firewalld. A user can be renamed and given another flow or a new secret. The Outbounds tab lists the outbounds with their server, the outbound they dial through and which one is the default; New makes a direct one, a block one (Xray) or one to the server of a link, which can dial through another outbound for a chain, and Make Default puts an outbound first (and removes route.final of sing-box). An outbound a rule, a chain or the default still names is not removed. The Routing tab keeps the rules in their order, moved by dragging: domains (with subdomains, or full:, keyword:, regexp:), geosite, geoip, addresses and inbounds go to an outbound or to block, the blackhole outbound of Xray and the reject action of sing-box. Geosite and geoip are the files of Xray and, for sing-box, which has no geosite of its own since 1.12, the rule sets of SagerNet that sing-box downloads when it starts. Block Ads adds the rule that blocks category-ads-all. Conditions the form does not take, such as ports, stay in the rule and show under Other Conditions. The links come up at once after OK of the wizard. The wizard opens the port of the new server in ufw or firewalld where one keeps the rules, and Remove of the inbound closes it. Install Now removes the shadowsocks inbound of the example config of the package of sing-box, whose password is published in the repository of sing-box, right after the installation; while it is in the file, the service of sing-box neither starts nor starts at boot and the file is not saved. The Clients tab of Xray and sing-box makes a client on this host from the link of a server (vless://, vmess://, trojan://, ss://, hy2://; Xray without Hysteria 2): a file of its own, /etc/networkhelm/<program>/<name>.json, and a service of its own, <program>-client-<name>, so a server of the same program on the host keeps its config. The client takes SOCKS on 127.0.0.1 (sing-box HTTP on the same port as well); its file goes through the check of the program, and its service starts and starts at boot. The client of sing-box up to 1.14.4 does not reach a server of REALITY on Xray 26, as it sends no X25519MLKEM768, so for a link of REALITY of a server of Xray the Clients tab of sing-box of these versions refuses and offers the client of Xray. A file with the comments Xray allows is no JSON for the tables and is changed in the editor alone. Xray 26 from its release was tested on Debian 12 and Ubuntu 24.04: servers of VLESS with REALITY and of Trojan with TLS made by the wizard carried requests of the clients of Xray made from their links. System Proxy writes one address with its login to `/etc/environment` (which pacman and apk read too), to a file of apt of its own, to `dnf.conf`, to `/etc/sysconfig/proxy` of zypper and to a drop-in of the unit of Docker, which restarts Docker. Passwords stand in those files as the programs need them; the windows never show them back, and an empty password field keeps the old one.
+#### Installing
+
+Overview shows Squid, tinyproxy, 3proxy, Dante, shadowsocks-libev, sing-box and Xray: whether each is installed, the state of the service, the ports the process listens on and the config file. Install Now asks for confirmation, then installs the chosen rows and shows the output of the install.
+
+- Packages are installed with one call of the manager of the host.
+- Xray and sing-box, where the repositories do not have them, are installed from the latest release on GitHub, and the Packages column then shows the releases page. The release puts the program in /usr/local/bin, for Xray also geoip.dat and geosite.dat with the archive checked against its .dgst, a systemd or OpenRC service and an empty config if there was none. If curl and unzip are missing, the manager installs them.
+
+#### Squid
+
+The window edits squid.conf:
+
+- ports, cache, DNS, timeouts and log. Sizes and times are written with units, for example 256 MB or 30 seconds: Squid reads a bare number as bytes or seconds.
+- an upstream proxy that all requests go through (cache_peer with never_direct).
+- caching on or off (cache deny all).
+- http_access rules in order. A new rule goes before `http_access deny all`. Dragging keeps rules on their side of an `include`.
+- acl lines.
+- basic_ncsa_auth users. Their passwords are hashed on the host: `openssl passwd -apr1`, without openssl `cryptpw` from busybox.
+
+A changed squid.conf goes through `squid -k parse` and comes back on an error. A running Squid takes it with `squid -k reconfigure`, and a new cache_dir restarts it.
+
+Basic Auth of Users adds a rule that lets the users in before `deny all`. The Debian, Fedora and Alpine packages allow `localhost` above it, so from the host itself Squid still lets you in without a login.
+
+Squid also sums up its access log for 30 days, with rotated and compressed files, by clients and by sites: requests and bytes for a day, a week and a month.
+
+#### tinyproxy
+
+- Port, listen addresses and addresses of outgoing connections.
+- Allowed and denied clients, ports for CONNECT, limits.
+- The Via and X-Tinyproxy headers, an upstream proxy.
+- BasicAuth users. Their names and passwords may contain only Latin letters, digits, dots, hyphens and underscores, otherwise tinyproxy does not parse them.
+
+tinyproxy has no file check, so a running tinyproxy restarts after a change. If it is not up within 3 seconds, the previous file comes back.
+
+#### shadowsocks-libev
+
+The window edits the server from config.json: addresses, port, password, AEAD cipher, mode, timeout, plugin, TCP Fast Open, port reuse, no delay, IPv6 first and the DNS servers of ss-server. After a change the service restarts, and if it does not come up, the previous file comes back.
+
+Client Link gives an ss:// link by SIP002 with a QR code. If the server listens on loopback or on all addresses, the link gets the address the session came to the host on.
+
+The Debian package runs the server with DynamicUser, and config.json must be readable by everyone. So any user of the host sees the password in it.
+
+#### Dante
+
+Dante is called danted in Debian and Ubuntu and sockd in Fedora, Arch and Alpine. The window edits:
+
+- the settings outside the rules: internal, external and the rotation of its addresses, SOCKS and client methods, the users it runs as, negotiation, connect and idle timeouts, the log.
+- client and socks rules in the order Dante checks them. A new rule goes before the rule of its kind for any addresses.
+- the users of the username method. These are system accounts without a shell, their passwords go to chpasswd.
+
+A changed file goes through `danted -V` or `sockd -V` and comes back on an error. The file from the packages does not set internal and does not pass the check until the address is set.
+
+The username method checks the password against /etc/shadow, which only root reads. So with it the program sets `user.privileged: root`. Debian has proxy there, and with it the login fails. A new rule writes `error connect disconnect` to the log: without `log:` Dante writes nothing about the clients of the rule.
+
+#### 3proxy
+
+3proxy (the Fedora package):
+
+- the settings before the rules: DNS and the size of its cache, the log and the number of its rotations, connections, timeouts, addresses.
+- auth, allow, deny and flush lines together with the services they belong to, in the order of the file and with dragging. 3proxy reads them in order.
+- the users of the users lines. A new password is written as crypt MD5 (CR).
+
+3proxy has no file check, so a running 3proxy restarts after a change. If it does not come up, the previous file comes back.
+
+#### sing-box and Xray
+
+The window shows the inbounds (tag, kind, address, port, TLS or Reality, transport, users) and the users in tables.
+
+- A new user gets a UUID or a password the host gives out.
+- Client Link gives a link for VLESS, VMess, Trojan, Shadowsocks and Hysteria2 with a QR code. The program derives the public Reality key from the private one by itself.
+- Edit config.json opens the whole config.json in the editor.
+
+After a change `sing-box check -c` or `xray run -test -c` reads the new file in its place. If the check fails or the service does not come up, the file comes back.
+
+**New server.** New on the Inbounds tab (or New Server on the Service tab) opens the server wizard with one of the schemes: VLESS + REALITY, Shadowsocks 2022, Trojan + TLS, VLESS + WS + TLS, for sing-box also Hysteria2 with salamander obfuscation.
+
+- Certificate: signed by the program itself, files of the host, or ACME for sing-box. The links of a server with a self-signed certificate let a sing-box client skip the check and an Xray client pin it (pcs).
+- Tag, port (443, then 8443, then a free one above 20000), the site Reality takes the handshake from (dl.google.com) and the name of the first user are already filled in.
+- The core gives out the UUID, the program makes the Reality key itself, the short ID comes from /dev/urandom.
+
+The file goes through the check, the service starts and is set to start at boot. If the service does not come up, the previous file comes back and the service stops. The links appear right after OK in the wizard. The wizard opens the port of the new server in ufw or firewalld if one of them keeps the rules, and Remove of the inbound closes it.
+
+The shadowsocks inbound from the example of the sing-box package has a password published in the sing-box repository. The wizard removes such an inbound, Install Now removes it right after the install. While it is in the file, the sing-box service does not start, is not set to start at boot, and the file is not saved.
+
+**Editing an inbound.** Client Links of an inbound gives the links of all its users with QR codes, Remove deletes the inbound. The form of an inbound edits all its settings: tag, port and address, transport (network, path, Host, gRPC service name), TLS or Reality (server names, ALPN, certificate files, target, short ID and private Reality key), sniffing for Xray, Shadowsocks cipher and key, for sing-box salamander and Hysteria2 speeds.
+
+- A secret left empty after "+" is made again by the host.
+- An inbound switched to Reality gets the key, short ID and site of the wizard. An inbound switched to TLS without a certificate gets a certificate signed by the program itself.
+- A new tag or port moves the ufw or firewalld rule.
+- A user can be renamed and given another flow and secret.
+
+**Outbounds.** The tab shows the outbounds with their server, the outbound they go through, and which one is the default. New makes direct, block (for Xray) or an outbound to a server from a link. Such an outbound can go through another one, that is a chain. Make Default puts an outbound first and for sing-box removes route.final. An outbound that a rule, a chain or the default points to is not deleted.
+
+**Routing.** The tab keeps the rules in order, with dragging. Domains (with subdomains, or full:, keyword:, regexp:), geosite, geoip, addresses and inbounds go to an outbound or to block: the blackhole outbound for Xray and the reject action for sing-box. geosite and geoip for Xray are its files. sing-box has had no geosite of its own since 1.12, there these are the SagerNet rule sets sing-box downloads on start. Block Ads adds a rule that blocks category-ads-all. Conditions the form does not have, for example ports, stay in the rule and are shown in Other Conditions.
+
+**Clients.** The Clients tab of Xray and sing-box makes a client on this host from the link of a server: vless://, vmess://, trojan://, ss://, hy2:// (Xray without Hysteria 2). The client gets a separate file `/etc/networkhelm/<program>/<name>.json` and a separate service `<program>-client-<name>`, so a server of the same program on the host keeps its config. The client takes SOCKS on 127.0.0.1, sing-box also HTTP on the same port. The file goes through the check of the program, the service starts and is set to start at boot.
+
+A sing-box client before 1.14.4 does not connect to REALITY servers on Xray 26: it does not send X25519MLKEM768. So for a REALITY link of an Xray server the Clients tab of sing-box refuses on these versions and offers an Xray client.
+
+A file with the comments Xray allows is not JSON for the tables and is edited only in the editor.
+
+Xray 26 from the release was tested on Debian 12 and Ubuntu 24.04: the requests of Xray clients made from their links went through VLESS + REALITY and Trojan + TLS servers created by the wizard.
+
+#### System Proxy
+
+System Proxy writes one proxy address with a login into several places:
+
+- `/etc/environment`, both pacman and apk read it.
+- its own apt file.
+- `dnf.conf`.
+- `/etc/sysconfig/proxy` for zypper.
+- a drop-in for the Docker unit, after which Docker restarts.
+
+The passwords lie in these files the way the programs expect them. The windows do not show them back, and an empty password field keeps the old one.
 
 ### Containers on a Linux host
 
-When the host has `docker` or `podman`, the menu gets a Containers group, one window with a tab for each of its entries. The windows of what Install Now or the Packages window puts on the host show in the menu at once, and those of what they take off leave it, without connecting again. The program speaks to the API of the engine through `docker system dial-stdio` (`podman system dial-stdio`) in a channel of the SSH session, as `docker -H ssh://` does: nothing is installed on the host and no port is opened. The engine is reached as the login when the login may use it: root, a member of the group `docker` (that group is as good as root on the host), rootless Docker through `DOCKER_HOST` or the socket in `$XDG_RUNTIME_DIR`. When the engine answers "permission denied", the program goes through sudo, as the other windows of the host do. A login other than root goes to the system Podman through sudo when `/run/podman/podman.sock` exists, and to its own Podman otherwise; when the socket of the login does not answer, the program starts `podman system service --time=900`, which ends by itself after 15 minutes without connections. A `docker` command that is the script of podman-docker counts as Podman. Podman 3 (Ubuntu 22.04) has no `dial-stdio`, and the program does not reach it. The group always has Overview: Docker, Podman and Compose with their versions and the packages the distribution names them by (docker.io on Debian and Ubuntu, moby-engine on Fedora, docker-ce and docker-compose-plugin from the repository of Docker on RHEL and its kin, docker-cli-compose on Alpine, podman-compose where Podman stands alone). Where `docker` is the script of podman-docker, the Docker row says so and offers no package: moby-engine conflicts with podman-docker. Install Now puts in the rows chosen with the package manager of the host once asked and shows what it printed; Docker that was not there starts at once and with the host (`systemctl enable --now docker`, on Alpine `rc-update` and `rc-service`). Where Compose v1 alone stands (`docker-compose` 1.29.2 of Ubuntu and Debian 12), the row of Compose offers v2, and v1 has a row of its own with no package. On a host without an engine Overview is all the group has. The entries of the group open one window, Containers, with a tab each in the order of the menu (Overview, Containers, Images, Volumes, Networks, Stacks, Pods with Podman, Registries, Monitor, System); on a host without an engine it has Overview alone, and the tabs of the engine come within five seconds of an installed engine answering. A login in the group `docker` is root on the host through Docker, and on the first connection that finds it the program says so in a line above the windows, once for each host.
+If the host has `docker` or `podman`, the menu gets a Containers group. Its items open one Containers window with tabs in the order of the menu: Overview, Containers, Images, Volumes, Networks, Stacks, Pods for Podman, Registries, Monitor, System. On a host without an engine the group and the window have only Overview.
 
-Containers: a row starts with the letters of its state, as the flags of RouterOS: R running, P paused, S restarting, X stopped, E stopped with an error code or dead, H healthy, U unhealthy; then name, stack (the Compose project), image, status, creation time, address, published ports, CPU and memory, and the column menu adds the rest; Start, Stop, Restart, Pause, Resume, Kill, Hang Up, Recreate with Pulled Image, Duplicate, Save as Image and Remove with Volumes. The form of a container has the tabs of `docker run`: General, Env, Ports, Mounts, Network, Resources, Restart, Healthcheck, Security, Logging and Runtime, and its values are written as on the command line (`8080:80/tcp`, `src:dst:ro`, `512m`, `1m30s`). CPU, memory, pids and the restart policy change in place (`docker update`), a new name renames the container; any other change recreates it, and only with the Recreate box ticked. The old container is renamed, the new one is made and started, and only then the old one is removed; when a step fails, the new one goes and the old one gets its name back and starts again. Variables whose names hold pass, secret, token, key, credential, private or auth stand in the field Secret Variables: their values are not read back, an empty value keeps the old one, and Inspect shows them masked. With "Hide passwords and keys" on, every line of the field stands as dots with an eye, as a password does, and the journal shows its values as dots. The window of a container has the tabs Logs (follows the container; a filter, the last 100, 500 or 5000 lines or all, time stamps, Save writes the shown lines to a file; stderr in another colour), Terminal (`exec` with a shell and a user, or `attach`), Stats (CPU in percent of one core, memory against its limit, network and disk per second, for the last two minutes), Processes (`top`), Inspect, Changes (`diff`) and Files (a list that `ls -la` reads inside the container, empty for an image without ls, such as distroless or scratch; downloading and uploading through the archives of the API).
+What Install Now or the packages window put on the host appears in the menu at once, and what was removed disappears, without a new connection. The engine tabs appear within five seconds after the installed engine starts to answer.
 
-Terminal in the menu of a row opens the shell of the container at once: bash where the image has it, sh otherwise. The tab Terminal of a window opened by another item asks for the shell and the user first, and an empty shell means the same choice.
+#### How the program reaches the engine
 
-Images: a row for each tag with its ID, size, creation time and how many containers use it; Pull with the progress of each layer, Pull Again, Tag and Push, History, Inspect, Remove and Remove Forced, Save to File and Load from File (the file stays on the host, Files brings it to the computer). Volumes: driver, mount point, how many containers mount it, whether it is anonymous; a new volume takes a driver, options and labels. Browse shows the files of a volume through a helper container: `alpine:latest` with the volume in `/volume` and no network, made only after you agree and removed when the window closes, at the latest after an hour. Networks: bridge, macvlan and ipvlan with subnet, gateway, range, IPv6, parent interface and mode, internal and attachable; the containers of a network, connecting a container with an alias and an address, disconnecting it. Docker takes no aliases on its default bridge, and the window says so before asking it. Prune of containers, images, volumes and networks first lists what would go and removes the ticked ones one by one, so an element the engine keeps does not stop the others.
+The program talks to the engine API through `docker system dial-stdio` (`podman system dial-stdio`) in a channel of the SSH session, like `docker -H ssh://`. Nothing is installed on the host, no ports are opened.
 
-Stacks are the Compose projects found by the labels of their containers and the folders `~/stacks/<name>` that hold a Compose file. The program runs `docker compose` or `podman compose`, otherwise `docker-compose` or `podman-compose`, in the folder of the stack and the way the engine is reached (through sudo, as root): Up, Down, Down with Volumes, Restart, Pull, Build, the services with their state, one log of all containers of the stack, and editing compose.yaml and .env, where Compose reads the stack with the draft (`config`) before the file is replaced. A new stack is written into `~/stacks/<name>` from the window, from a template or as a clone of a Git repository; Compose reads it before it starts, and a stack it cannot read does not stay. Ten templates come with the program: nginx, PostgreSQL, Redis, Home Assistant, AdGuard Home, Uptime Kuma, WordPress with MariaDB, Gitea, Grafana and Prometheus, with placeholder passwords in their .env; Save as Template in the editor of a stack adds your own. Registries keeps the logins of registries where the program keeps passwords (see Where the data lives). A login goes in the `X-Registry-Auth` header with each pull and push of its registry from the windows Pull and Tag and Push, with the pull of Recreate with Pulled Image, and with the one a new container or a recreate from the form needs when the host lacks the image; it stays nowhere on the host. Compose pulls the images of a stack with the logins of the host alone; `docker login` on the host runs only at the button Log In on the Host, with the password on stdin.
+The program reaches the engine as the login user if the engine is open to that user. This is so for root, for a member of the `docker` group (this group equals root on the host) and for rootless Docker through `DOCKER_HOST` or a socket in `$XDG_RUNTIME_DIR`. If the engine answers "permission denied", the program goes through sudo, like the other windows of the host.
 
-Monitor has the tabs Engine (version of the engine and its API, operating system, kernel, storage driver, cgroup, processors and memory, containers by state, images, root folder, whether the engine is rootless, and the state of Swarm, which the program only shows; below them, the containers that take the most CPU and memory), Events (what the engine kept of the last hour or 24 hours, then what happens, with a filter by kind and by name, image or ID), Disk (`system df`: how much images, containers, volumes and the build cache take and how much of it a prune would free); System has daemon.json and Prune of containers, images, volumes and networks; the build cache is not pruned here. Pods of Podman: status, containers, how many of them run, networks; Start, Stop, Restart, Pause, Resume, Kill, and removal together with the containers.
+A login in the `docker` group gets root on the host through Docker. On the first connection where this shows, the program says so in a line above the windows, once for each host.
 
-A macvlan or ipvlan network whose parent is the interface the session came through (or a VLAN on it), a container connected to such a network from the window of the network and a saved daemon.json go through the same guard as a change of the firewall: the host puts the old state back in 60 seconds unless the program reaches it after the change, and the second login checks that new sessions still get in. daemon.json is first checked with `dockerd --validate --config-file`; then it is written, Docker restarts (`systemctl restart docker`, `rc-service docker restart` on Alpine), and the program waits up to 30 seconds for `docker info`. When a step fails or the session is lost, the old file comes back and Docker restarts again. A container that the form makes, Duplicate copies or Recreate makes anew on such a network goes without the guard. A rootless engine reaches no interface of the host and needs no guard. Podman has no daemon.json, and rootless Docker keeps its own in `~/.config/docker` of the login and restarts with `systemctl --user restart docker`; the tab changes the file of the system Docker alone and says so for both.
+Podman:
 
-Tested in LXC containers with Arch Linux (Docker 29.9.3, Compose 5.7.1) and Fedora 44 (Podman 5.8.9, podman-compose 1.6.0): containers were made from the form, changed, recreated and removed, a stack of two services went up, was edited and went down, pods, a volume browsed through the helper container, networks with aliases, and daemon.json saved under the guard (12.8 seconds with the restart of Docker). Push to a registry, a pull from a private registry with a saved login, rootless Docker, the Podman of a login other than root and macvlan on the interface of the session were not tested on a real host.
+- A login other than root gets the system Podman through sudo if there is `/run/podman/podman.sock`, otherwise its own Podman.
+- If the socket of the login does not answer, the program starts `podman system service --time=900`, and the service ends by itself after 15 minutes without connections.
+- The `docker` command from the podman-docker package counts as Podman.
+- Podman 3 (Ubuntu 22.04) has no `dial-stdio`, the program cannot reach such a Podman.
+
+#### Installing
+
+Overview shows Docker, Podman and Compose with versions and packages under the names the distribution gives: docker.io in Debian and Ubuntu, moby-engine in Fedora, docker-ce and docker-compose-plugin from the Docker repository in RHEL and its relatives, docker-cli-compose in Alpine, podman-compose where only Podman is installed.
+
+Install Now asks for confirmation, then installs the ticked rows with the package manager of the host and shows its output. Docker that was not there before starts at once and is set to start at boot: `systemctl enable --now docker`, on Alpine `rc-update` and `rc-service`.
+
+- Where `docker` is the podman-docker script, the Docker row says so and offers no package: moby-engine conflicts with podman-docker.
+- If only Compose v1 is installed (`docker-compose` 1.29.2 in Ubuntu and Debian 12), the Compose row offers v2, and v1 stands as a separate row without a package.
+
+#### Containers
+
+A container row starts with state letters, like the flags of RouterOS:
+
+| Letter | State |
+| --- | --- |
+| R | running |
+| P | paused |
+| S | restarting |
+| X | stopped |
+| E | stopped with an error code, or dead |
+| H | healthy |
+| U | unhealthy |
+
+Then come the name, the stack (Compose project), image, status, creation time, address, published ports, CPU and memory. The column menu adds the other columns. Commands: Start, Stop, Restart, Pause, Resume, Kill, Hang Up, Recreate with Pulled Image, Duplicate, Save as Image and Remove with Volumes.
+
+The form of a container is split into tabs by the keys of `docker run`: General, Env, Ports, Mounts, Network, Resources, Restart, Healthcheck, Security, Logging and Runtime. Values are written as on the command line: `8080:80/tcp`, `src:dst:ro`, `512m`, `1m30s`.
+
+- CPU, memory, pids and the restart policy change on the fly (`docker update`). A new name is a rename.
+- Any other change recreates the container, and only with the Recreate field ticked. The old container is renamed, the new one is created and started, and only then the old one is removed. If a step fails, the new one is removed, and the old one gets its name back and starts again.
+
+Variables whose name has pass, secret, token, key, credential, private or auth in it go into the Secret Variables field. Their values are not read back, an empty value keeps the old one, and on the "Inspect" tab they are masked. With "Hide passwords and keys" on, each line of the field is shown as dots with an eye, like a password, and the change log also has dots instead of values.
+
+The container window:
+
+| Tab | What it has |
+| --- | --- |
+| Logs | follows the container. Text filter, the last 100, 500, 5000 lines or all, time. "Save" writes the shown lines to a file. stderr in another colour |
+| Terminal | `exec` with a shell and a user, or `attach` |
+| Stats | CPU in percent of one core, memory against the limit, network and disk per second over the last two minutes |
+| Processes | `top` |
+| Inspect | inspect |
+| Changes | `diff` |
+| Files | the list is read by `ls -la` inside the container. For an image without ls, for example distroless or scratch, the list is empty. Download and upload go through API archives |
+
+Terminal in the row menu opens the shell of the container at once: bash if the image has it, otherwise sh. The Terminal tab of a window opened by another item first asks for the shell and the user. An empty shell means the same choice, bash or sh.
+
+#### Images, Volumes and Networks
+
+Images shows a row for each tag with ID, size, creation time and the number of containers that use it. Commands: Pull with the progress of each layer, Pull Again, Tag and Push, History, Inspect, remove and Remove Forced, Save to File and Load from File. The file stays on the host, the files window moves it to the computer.
+
+Volumes shows the driver, the mount point, the number of containers that mount it and whether the volume is anonymous. A new volume is created with driver, options and labels. Browse shows the files of a volume through a helper container `alpine:latest` with the volume in `/volume`, without network. It is created only after you agree and is removed when the window closes, at the latest after an hour.
+
+Networks: bridge, macvlan and ipvlan with subnet, gateway, range, IPv6, parent interface and mode, internal and attachable. A network shows its containers, and you can connect a container with an alias and an address and disconnect it. Docker does not take aliases on the default bridge, and the window says so before the request.
+
+Prune of containers, images, volumes and networks first shows what will go and removes the ticked items one by one. An item the engine does not give up does not stop the others.
+
+#### Stacks
+
+Stacks shows the Compose projects found by the labels of their containers, and the folders `~/stacks/<name>` with a Compose file. The program calls `docker compose` or `podman compose`, without them `docker-compose` or `podman-compose`, in the folder of the stack and the same way as the engine (through sudo as root).
+
+- Up, Down, Down with Volumes, Restart, Pull, Build.
+- Services with their state and one log of all containers of the stack.
+- Editing compose.yaml and .env. Compose first reads the stack with the draft (`config`), and only then the file is replaced.
+
+A new stack goes into `~/stacks/<name>`: files from the window, a template or a clone of a Git repository. Compose reads it before the start, and a stack it could not read does not stay.
+
+The program comes with ten templates: nginx, PostgreSQL, Redis, Home Assistant, AdGuard Home, Uptime Kuma, WordPress with MariaDB, Gitea, Grafana and Prometheus. The passwords in their .env are placeholders. "Save as Template" in the stack editor adds your own template.
+
+#### Registries
+
+Registries keeps the registry logins where the program keeps passwords (see [Where the data lives](#where-the-data-lives)). The login goes in the `X-Registry-Auth` header with each pull and push of its registry:
+
+- from the Pull and Tag and Push windows.
+- with the pull of Recreate with Pulled Image.
+- with a pull that a new container or a recreate from the form needs when the host does not have the image.
+
+The login does not stay on the host. Compose pulls the images of a stack only with the logins of the host itself. `docker login` on the host runs only from the "Log In on the Host" button, the password goes to its stdin.
+
+#### Monitor, System and Pods
+
+Monitor:
+
+- "Engine": the engine and API version, system, kernel, storage driver, cgroup, processors and memory, containers by state, images, root folder, whether the engine is rootless, and the state of Swarm, which the program only shows. Below are the containers that take the most CPU and memory.
+- "Events": what the engine kept for the last hour or day, then what happens now, with a filter by kind and by name, image or ID.
+- "Disk" (`system df`): how much images, containers, volumes and build cache take and how much of it a prune would free.
+
+System shows daemon.json and "Prune" of containers, images, volumes and networks. The prune does not touch the build cache.
+
+Pods of Podman: status, containers, how many of them run, networks. Start, Stop, Restart, Pause, Resume, Kill and remove together with the containers.
+
+#### Changes under the guard
+
+The [guard](#change-guard) covers the changes that can cut the session:
+
+- a macvlan or ipvlan network whose parent is the interface the session came through, or a VLAN on it.
+- connecting a container to such a network from the network window.
+- saving daemon.json.
+
+The host puts the old state back in 60 seconds if the program cannot reach it after the change, and a second login checks that new sessions are still let in. A container that the form creates on such a network, that Duplicate copies or Recreate recreates goes without the guard. A rootless engine does not reach the interfaces of the host and does not need the guard.
+
+daemon.json is first checked with `dockerd --validate --config-file`. Then it is written, Docker restarts (`systemctl restart docker`, on Alpine `rc-service docker restart`), and the program waits up to 30 seconds for `docker info`. If a step fails or the session is lost, the previous file comes back, and Docker restarts again.
+
+Podman has no daemon.json, and rootless Docker keeps its own in `~/.config/docker` of the login and restarts with `systemctl --user restart docker`. The tab edits only the file of the system Docker and says so in both cases.
+
+#### Tested
+
+I tested in LXC containers with Arch Linux (Docker 29.9.3, Compose 5.7.1) and Fedora 44 (Podman 5.8.9, podman-compose 1.6.0). Containers were created from the form, edited, recreated and removed. A stack of two services was brought up, edited and brought down. Pods, a volume through the helper container, networks with aliases and daemon.json under the guard (12.8 seconds together with the Docker restart) were tested.
+
+Not tested on a real host: push to a registry, pull from a private registry with a saved login, rootless Docker, Podman for a login other than root, and macvlan on the interface of the session.
 
 ### Other devices
 
-Pick "Other device". SSH is enough for Linux. UPnP and TR-064 find the device on port 1900 (a FRITZ!Box serves its description on port 49000) and are read only.
+Pick "Other device: SNMP, UPnP". For Linux SSH will do, see [Linux over SSH](#linux-over-ssh). UPnP and TR-064 find a device by port 1900 (a FRITZ!Box has its description on port 49000) and work read-only.
 
-SNMP v2c reads interfaces, addresses, routes, ARP, neighbours and storage into windows of their own; the community goes in the field "Community", which shows what you type and starts as `public`; there is no user field. SNMP v3 needs a user name and passwords.
+#### SNMP
 
-After the main menu appears, the program walks the agent the way `snmpwalk` does: the trees mib-2 (1.3.6.1.2.1), enterprises (1.3.6.1.4.1) and the SNMP modules (1.3.6.1.6.3). The walk takes at most 12 seconds and 20 000 objects, reads 20 rows of each column and 500 objects of each subtree it does not know; the windows read the rest when they open. While it runs, the windows of the main menu already work; when it ends, a "MIB" group appears in the menu with one window per MIB module (IF-MIB, Q-BRIDGE-MIB, POWER-ETHERNET-MIB and so on): a tab for each table and a form for each group of single values. What the main menu already shows (interfaces, addresses, routes, ARP, storage, the system name) does not repeat there. Names, types and value lists come from a built-in dictionary of 30 standard modules and the net-snmp modules; values are shown as a person reads them: states by name, times as durations, MAC and IP addresses as such, yes and no. A window of the "MIB" group reads at most 1000 rows of a table and refreshes every 10 seconds.
+For SNMP v2c put the community into the "Community" field. Its text is not hidden, the default is `public`, there is no user field. SNMP v3 needs a user name and passwords.
 
-A subtree the dictionary does not know, a maker's own objects under enterprises for example, shows as a window named after the maker (MikroTik, Cisco, Huawei, ...) with one row per object: OID under the subtree, type and value, at most 2000 rows.
+The program reads interfaces, addresses, routes, ARP, neighbors and storage into separate windows of the main menu.
 
-Writing needs a community or a user with write rights. Any column the dictionary marks read-write or read-create can be changed; all the changes of one row go in one request, which the agent applies whole or not at all. Rows are added and removed in tables with a RowStatus column (VLANs of Q-BRIDGE-MIB, SNMP targets, communities, VACM views): the new row needs its index first (for a table numbered by one integer the window proposes the next free number), and the program sends createAndGo, or createAndWait, the values and active to an agent that wants the row built in steps; a row the agent does not accept is removed again. Tables without RowStatus remove rows only where the standard gives a value for it, such as `invalid` of dot1dStaticStatus. A value of an unknown OID can be changed in the type the agent reported; counters are never written. SNMP tables have no order, so rows cannot be moved. There is no rollback like Safe Mode: a wrong change of a VACM, USM or community table can lock the program out of the agent.
+Once the main menu is there, the program walks the agent the way `snmpwalk` does: the mib-2 (1.3.6.1.2.1), enterprises (1.3.6.1.4.1) and SNMP modules (1.3.6.1.6.3) trees. The walk takes no more than 12 seconds and 20000 objects. It reads 20 rows from each column and 500 objects from each unknown subtree. The windows read the rest when you open them. While the walk runs, the windows of the main menu already work.
+
+When the walk is done, the menu gets the "MIB" group with a window for each MIB module (IF-MIB, Q-BRIDGE-MIB, POWER-ETHERNET-MIB and so on). The window has a tab for each table and a form for each group of single values. What the main menu already has (interfaces, addresses, routes, ARP, storage, system name) is not repeated there. A window of the "MIB" group reads no more than 1000 rows of a table and refreshes once every 10 seconds.
+
+Names, types and value lists come from a built-in dictionary of 30 standard modules and net-snmp modules. Values are shown the way a person reads them: states as words, time as a duration, MAC and IP addresses as addresses, "yes" and "no".
+
+A subtree the dictionary does not know, for example the vendor's own objects under enterprises, is shown in a window with the name of the vendor (MikroTik, Cisco, Huawei and others). It has a row per object: the OID inside the subtree, type and value, no more than 2000 rows.
+
+#### Writing over SNMP
+
+Writing needs a community or a user with write access.
+
+- You can change any column the dictionary marks as read-write or read-create. All changes of one row go in one request, and the agent applies all of it or nothing.
+- The value of an unknown OID is changed in the type the agent reported. Counters are never written.
+- Rows are added and removed in tables with a RowStatus column: VLANs from Q-BRIDGE-MIB, SNMP targets, communities, VACM views. A new row first gets its index, for a table numbered by one number the window offers the next free number. The program sends createAndGo, and to an agent that builds a row step by step createAndWait, the values and active. A row the agent did not take the program removes again.
+- In tables without RowStatus rows are removed only where the standard defines a value for it, for example `invalid` of dot1dStaticStatus.
+- SNMP tables have no row order, so rows are not moved.
+
+**SNMP has no rollback like Safe Mode.** A wrong change of the VACM, USM or community tables can lock the program out of the agent.
 
 ## Safety
 
-If a router changes its certificate or its SSH key, the program tells you: it remembers the fingerprints of the certificates and keys you accepted. Protocols without encryption are marked in the connection window and in the main window. "Settings" has "Hide passwords and keys" (they stand as dots in tables, dialogs and the journal, and the eye in a field shows the value) and "Ask before removing from the router".
+The program keeps the fingerprints of accepted certificates and SSH keys. If a router has changed its certificate or key, the program tells you. Protocols without encryption are marked in the connection window and in the main window.
+
+"Settings" has two items:
+
+- "Hide passwords and keys": in tables, dialogs and the change log they are dots, the eye in the field shows the value.
+- "Ask before removing from the router".
 
 ### Safe Mode
 
-Safe Mode protects against an edit after which the router stops answering. How it works depends on the router.
+Safe Mode protects against a change after which the router stops answering: if the connection drops, the router puts the old settings back by itself. How it works depends on the router.
 
-On RouterOS press Safe Mode in the top bar. While it is on, the router takes the settings back by itself if the connection is lost. The button turns into a menu with a count of edits: "Keep changes" keeps them, "Roll back changes" undoes them. If you close the connection without choosing, the program asks whether to keep the edits.
+**RouterOS.** Press Safe Mode in the top bar. While it is on, the router puts the old settings back by itself if the connection is lost. The button turns into a menu with a change counter: "Keep changes" keeps them, "Roll back changes" undoes them. If you close the connection without a choice, the program asks whether to keep the changes.
 
-On VyOS the button turns on commit-confirm for every edit. If the program is left without a connection after an edit, VyOS reboots in about a minute with the configuration saved before it.
+**VyOS.** The button turns on commit-confirm for each change. If the program loses the connection after a change, VyOS reboots in about a minute with the configuration saved before it.
 
-On OpenWrt, OPNsense and pfSense the top bar has an Apply button instead of Safe Mode: it puts the edits you made into effect. On OpenWrt the apply goes through `uci apply` with a rollback, and if the connection is lost after it, the router returns to its previous configuration. On OPNsense 24.7 the rules of the firewall are rolled back, and the API of 26.7 has no rollback. pfSense has none at all. Where there is no way back, the program says so.
+**OpenWrt, OPNsense and pfSense.** Instead of Safe Mode the bar has an "Apply" button, it applies the changes made.
+
+- OpenWrt applies them through `uci apply` with rollback. If the connection is lost after that, the router goes back to the previous configuration.
+- OPNsense 24.7 rolls back firewall rules. The API of version 26.7 has no rollback.
+- pfSense has no rollback at all.
+
+Where there is no way to roll back, the program says so.
+
+**Linux.** Firewall, VPN and Docker network changes are protected by the [guard](#change-guard): if the connection is lost after a change, the host puts the old state back in a minute.
 
 ## In a browser
 
-A browser cannot open connections to routers on its own, so a gateway stands between the two. It keeps the saved routers and their passwords and connects to the routers in place of the page.
+A browser cannot open connections to routers by itself, so a gateway stands between it and the router. The gateway keeps the saved routers and their passwords and connects to the routers in place of the page.
 
-**From the desktop app.** "Settings", "Access from a browser…". Set a password (you log in as `admin`), choose a port and press "Open the access". The window shows the addresses of the computer and the fingerprint of the certificate; there is a QR code for a phone. Open the address in the browser of a phone or of another computer on the same network. The browser warns once about the self-signed certificate: compare its SHA-256 fingerprint with the one in the window and go on. While the access is open, its port shows in the title of the window, and the next start of the app opens it again. The box "Any address, not only the local networks" is for access from outside the home network (through a forwarded port or a VPN); the gateway then asks for a code from an authenticator app every time (Google Authenticator, Aegis, 2FAS and the like).
+### From the desktop app
 
-**As a separate gateway.** The archive of the gateway (`NetworkHelm-gateway-<version>-windows-x64.zip` or `-linux-x64.tar.gz`) unpacks and runs without any Java installed: `networkhelm-gateway.bat` on Windows, `./networkhelm-gateway.sh` on Linux. The password of the first start shows once, in the console window or in the log; if you lose it, set a new one with the `--reset-password` option. The gateway also runs as a jar (Java 17 or newer is needed): `java -jar NetworkHelm-gateway-<version>.jar`; the address of the Docker image, if one was published, is in the description of the release. Then open `https://<address of the computer>:8443`. By default the gateway answers local networks only; the `--public` option opens it to any address and makes the code compulsory, and `--code` asks for the code on the local network as well.
+1. Open "Settings", "Access from a browser...".
+2. Set a password (the login is `admin`), pick a port and press "Open the access". The window shows the addresses of the computer and the certificate fingerprint, and a QR code for a phone.
+3. Open the address in the browser of a phone or another computer on the same network.
+4. The browser warns once about the self-signed certificate. Compare its SHA-256 fingerprint with the one in the window and go on.
 
-**Straight on an OpenWrt router.** A router with LuCI can serve the page itself and reach only itself through `/ubus`; a page served that way has no terminal and no files.
+While the access is open, the port is shown in the title of the window. On the next start the app opens the access again.
+
+The "Any address, not only the local networks" checkbox is for access from outside the home network, through a forwarded port or a VPN. The gateway then asks for a code from an authenticator app (Google Authenticator, Aegis, 2FAS and the like) every time.
+
+### As a separate gateway
+
+The gateway archive (`NetworkHelm-gateway-<version>-windows-x64.zip` or `-linux-x64.tar.gz`) is unpacked and run without installing Java: `networkhelm-gateway.bat` on Windows, `./networkhelm-gateway.sh` on Linux. Then open `https://<computer address>:8443`.
+
+- The password of the first start is shown once in the console window or in the log. If you lost it, set a new one with `--reset-password`.
+- The gateway also runs as a jar, it needs Java 17 or later: `java -jar NetworkHelm-gateway-<version>.jar`. The address of the Docker image, if one is released, is in the release notes.
+- By default the gateway answers only local networks. `--public` opens it to any address and makes the code mandatory, `--code` turns the code on for the local network too.
 
 More about the gateway (all options, Docker, a container on a RouterOS router, a systemd service) is in [server/README.md](server/README.md).
 
-**The demo page.** https://networkhelm.vasmarfas.com/ shows the interface on made-up routers and a made-up Linux host. It has no gateway, and a page in a browser can only send HTTP, so it cannot reach most real routers. RouterOS does not help: its REST API sends no CORS headers and answers the preflight request with 503 (the REST API page of MikroTik says so), so a page cannot call it even over HTTPS with a trusted certificate. Chrome's Direct Sockets, which would give a page real TCP, are exposed only to isolated contexts such as installed Isolated Web Apps, not to ordinary pages. How that page is built and what it can do is in [app/webApp/README.md](app/webApp/README.md).
+### Directly on an OpenWrt router
+
+A router with LuCI can serve the page itself and reach only itself through `/ubus`. Such a page has no terminal and no files. How to set it up is in [server/README.md](server/README.md#directly-on-an-openwrt-router).
+
+### Demo page
+
+https://networkhelm.vasmarfas.com/ shows the interface on made-up routers and a made-up Linux host. It has no gateway, and a page in a browser can do only HTTP, so it cannot reach most real routers.
+
+RouterOS does not help here. Its REST API sends no CORS headers and answers a preflight request with 503 (the MikroTik page about the REST API says so), so the page cannot call it even over HTTPS with a trusted certificate. Direct Sockets in Chrome would give a page real TCP, but they are open only to isolated contexts like installed Isolated Web Apps, not to ordinary pages.
+
+How such a page works and what it can do is in [app/webApp/README.md](app/webApp/README.md).
 
 ## Network tools
 
-The "Network tools" button in the connection window and the wrench in the top bar of a router open fourteen tools that run on this computer or phone, not on the router.
+The "Network tools" button in the connection window and the wrench in the top bar of a router open a set of tools. They run on the computer or phone itself.
 
-| Tool | What it does | Where it works |
-|---|---|---|
-| Ping | Echoes through the system `ping` (on Android `/system/bin/ping`, no root needed; on iOS an ICMP socket that needs no privileges) or, as a second method, the time to open a TCP connection to a port (443 by default). A count or "until stopped", the interval, the timeout, the packet size, the TTL, the don't-fragment flag, and IPv4 or IPv6 to force; the address the name resolved to is shown. A chart of the last 100 round-trip times (a lost reply is a red bar), the last 20 replies, and sent, received, lost in per cent, minimum, average, maximum and jitter (the deviation of the times from their average). "Find path MTU" sends echoes of different sizes with the flag set and narrows in on the largest one that passes (IPv4 only, from 576 to 1500 bytes) | Desktop, Android, iOS |
-| Traceroute | The same `ping` with TTL from 1 to 30; each hop with its address, host name and time. The name is a reverse lookup through the system resolver that runs after the hop is shown, waits at most 2.5 s and can be turned off. It stops at the target or after eight silent hops in a row | Desktop, Android, iOS |
-| Port scanner | TCP connections to a list or a range of ports of one host (`22,80,443`, `1-1024`), 64 at once by default, 800 ms each; a port that does not connect is shown as closed or filtered | Desktop, Android, iOS |
-| LAN scanner | Scans a range: `192.168.1.0/24`, `192.168.1.10-100`, `192.168.1.10-192.168.1.99` or an address with a mask, at most 4096 addresses (the network and the broadcast address of a subnet are left out). It starts with the /24 of this device and, if there are several networks, offers a list. Every address gets an echo (48 addresses at once) and TCP connections to ports 22, 53, 80, 139, 443, 445, 5000, 8080, 8291 and 62078; a host that answers either is listed with its name, MAC address, vendor, round-trip time and open ports. MAC addresses are read from the ARP table of this device, and a host that is in the table but ignored every probe is listed too; iOS and Android 10 and newer close the table to apps, and there the list has no MAC address and vendor columns | Desktop, Android, iOS |
-| DNS lookup | A, AAAA, MX, NS, TXT, CNAME, PTR, SOA, SRV and CAA over UDP from Cloudflare, Google, Quad9, Yandex or any server you type; a truncated answer is asked again over TCP. An IP address is looked up as PTR | Desktop, Android, iOS |
-| Whois | Two tabs. RDAP asks the registry over HTTPS about a domain, an IP address, a network in CIDR form or an AS number and lists status, dates, name servers, registrar and the contacts the registry makes public as rows; the raw JSON is one tick away. The server comes from the IANA files at data.iana.org, rdap.org stands in when they name none. Port 43 asks whois.iana.org, follows its referral to the registry and, when the registry names one, to the registrar; a server that fails leaves on the screen what it had sent and is named under the text | RDAP: Desktop, Android; port 43: Desktop, Android, iOS |
-| IP info | An address, a host name or nothing (your public address). Shows the addresses a name resolves to, the reverse name, the AS, prefix, country and registry from the DNS service of Team Cymru, the network record from RDAP with the abuse contact, and the location and provider from ipwho.is (ipapi.co if that fails); for your own address also the address of the other family from ipify. Every block names the host it asked and fails on its own | Desktop, Android |
-| Speed test | Latency (median and jitter of five requests), download and upload over four parallel connections to speed.cloudflare.com or to another server with the same /meta, /__down and /__up; the first half second of a phase is not counted, the next 8 s are, and the figure on the screen is live. Stop cuts the connections | Desktop, Android |
-| Wake-on-LAN | Sends the magic packet to a MAC address by UDP broadcast (255.255.255.255, port 9 by default) | Desktop, Android, iOS with the multicast entitlement |
-| Subnet calculator | Network, mask, wildcard, broadcast, first and last host, number of hosts, class and the binary form for IPv4; network, first and last address and their number for IPv6. A range (`192.168.1.10-192.168.5.110`, or `192.168.1.10-100` where the number is the last octet) gives its first and last address, their number, the fewest CIDR blocks that cover it exactly and the smallest network around it | Everywhere |
-| Subnet splitter | Three modes. Equal cuts a network, or a range that is exactly one network, into parts by their number (rounded up to a power of two) or by a prefix; the table shows up to 1024 parts. VLSM gives every host count its own block, the biggest first, inside a network or a range; a block is never smaller than a /30. Summarize merges a list of networks and ranges, one per line or separated by commas, into the fewest CIDR blocks | Everywhere |
-| Transfer time | Gives the third of size, speed and time when two are typed: sizes from B to TiB (decimal and binary), speeds from bit/s to GB/s, time in hours, minutes and seconds. Overhead in per cent is the share of the speed that carries no data. For a known size the time at 10 Mbit/s, 100 Mbit/s and 1 Gbit/s is listed under the result | Everywhere |
-| Port reference | 109 well-known TCP and UDP ports with the protocol, the service and a short description in the language of the interface. The filter takes the start of a number, a part of the service, the protocol or a word of the description. The port scanner names open ports from the same list | Everywhere |
-| MAC vendor lookup | Finds the vendor in the IEEE registry that comes with the program (58 623 blocks of 2026-09-25); the longest prefix wins | Everywhere |
-| IP ↔ HEX | Turns IPv4 addresses into the hex value of a DHCP option as RouterOS takes it (`10.103.0.250` → `0x0A6700FA`); with a sub-option code it adds the code and the length, as option 43 wants them (`1` gives `0x01040A6700FA`). A hex value is read back as addresses, as sub-options in code-length-value form and as text | Everywhere |
+| Tool | Computer | Android | iOS | Browser |
+| --- | --- | --- | --- | --- |
+| Ping, Traceroute | yes | yes | yes | no |
+| Port scanner, LAN scanner, DNS lookup | yes | yes | yes | no |
+| Whois | yes | yes | port 43 only | no |
+| IP info, Speed test | yes | yes | no | no |
+| Wake-on-LAN | yes | yes | yes | no |
+| Subnet calculator, Subnet splitter, Transfer time, Port reference | yes | yes | yes | yes |
+| WiFi channels, WiFi by country, MAC vendor lookup, IP and HEX, Password generator | yes | yes | yes | yes |
 
-A browser can open no sockets, so the page shows the calculator, the splitter, the port reference, the transfer time, the MAC lookup and IP ↔ HEX. On iOS the echoes of the ping, the traceroute and the LAN scanner go through an ICMP socket that needs no privileges.
+A browser does not open sockets, so on the page only the tools without network work. The others stay in the list marked "only in the app".
 
-RDAP, IP info and the speed test send requests to third-party hosts, which the line under their form lists. They need HTTPS with the certificate check of the system, which the desktop and Android have; on iOS only the port 43 whois remains of the three, in a browser none.
+RDAP in Whois, IP info and the speed test send requests to third-party hosts, which are listed in a line under their form. They need HTTPS with the certificate checked by the system, and that is there on a computer and on Android. On iOS of these three only Whois over port 43 works.
 
-The scan sends many packets, so run it only on networks you manage. On Android 10 and later the ARP table is closed to apps, so the scan shows no MAC addresses there and misses the hosts that answer nothing but ARP. A MAC address with the "locally administered" bit set, which phones use for privacy, has no vendor and is marked "random or local".
+The scanners send many packets. Run them only on networks you manage.
+
+**Ping.** Echo requests through the system `ping`. On Android it is `/system/bin/ping`, no root needed, on iOS an ICMP socket that needs no rights. The second way measures the time to set up a TCP connection to a port, 443 by default.
+
+- You set the count or "Until stopped", interval, timeout, packet size, TTL, the "Don't fragment" flag and a forced choice of IPv4 or IPv6.
+- It shows the address the name resolved to, a chart of the last 100 response times (a lost response is drawn as a red bar) and the last 20 responses.
+- Totals: sent, received, lost in percent, minimum, average, maximum and jitter, that is how far the times stray from the average.
+- "Find path MTU" sends echoes of different sizes with the "Don't fragment" flag and finds the largest packet that gets through. IPv4 only, from 576 to 1500 bytes.
+
+**Traceroute.** The same `ping` with TTL from 1 to 30. Each hop has an address, a name and a time. The name comes from a reverse lookup through the system resolver: it runs after the hop is shown, waits no more than 2.5 s and is turned off with a checkbox. The trace stops at the target or after eight silent hops in a row.
+
+**Port scanner.** TCP connections to a list or range of ports of one host (`22,80,443`, `1-1024`), by default 64 at once and 800 ms for each. A port that did not connect is shown as closed or filtered. Open ports are named from the port reference.
+
+**LAN scanner.** Checks a range: `192.168.1.0/24`, `192.168.1.10-100`, `192.168.1.10-192.168.1.99` or an address with a mask, no more than 4096 addresses. The network address and the broadcast of a subnet are not checked. The scanner starts with the /24 of this device, and if there are several networks, it offers a list.
+
+Each address gets an echo request (48 addresses at once) and TCP connections to ports 22, 53, 80, 139, 443, 445, 5000, 8080, 8291 and 62078. A host that answered anything goes into the list with name, MAC address, vendor, response time and open ports. MAC addresses come from the ARP table of this device. A host that is in the table but answered none of the checks is shown too.
+
+iOS and Android 10 and later close the ARP table to apps. There the list has no MAC address and vendor columns, and hosts that answer only ARP are not found.
+
+**DNS lookup.** A, AAAA, MX, NS, TXT, CNAME, PTR, SOA, SRV and CAA over UDP at Cloudflare, Google, Quad9, Yandex or a server you type in. A truncated answer is asked again over TCP. An IP address is looked up as PTR.
+
+**Whois.** Two tabs.
+
+- RDAP asks the registry over HTTPS about a domain, an IP address, a network in CIDR notation or an AS number. It shows status, dates, DNS servers, registrar and the contacts the registry discloses as lines. The raw JSON is turned on with one checkbox. The server comes from the IANA files on data.iana.org, and if they do not have it, rdap.org is asked.
+- Port 43 asks whois.iana.org, follows its referral to the registry and, if the registry names a registrar, to the registrar. A server that refused leaves on screen what it managed to send and is named under the text.
+
+**IP info.** Type an address or a host name, an empty field means your public address. The tool shows:
+
+- the addresses the name resolves to, and the reverse name.
+- AS, prefix, country and registry from the DNS service of Team Cymru.
+- the network record from RDAP with an abuse contact.
+- location and provider from ipwho.is, and if it did not answer, from ipapi.co.
+- for your own address also the address of the other family from ipify.
+
+Each block names the host it asked. A failure of one block does not stop the others.
+
+**Speed test.** Latency (median and jitter over five requests), download and upload over four parallel connections to speed.cloudflare.com or another server with the same `/meta`, `/__down` and `/__up`. The first half second of a phase is not counted, the next 8 s are, and the number on screen changes as it goes. "Stop" cuts the connections.
+
+**Wake-on-LAN.** Sends a magic packet to a MAC address by broadcast UDP, by default to 255.255.255.255, port 9.
+
+**Subnet calculator.** For IPv4 it shows the network, mask, wildcard, broadcast, first and last host, number of hosts, class and the binary form. For IPv6 it shows the network, the first and last address and their number. A range (`192.168.1.10-192.168.5.110` or `192.168.1.10-100`, where the number is the last octet) gives the first and last address, their number, the smallest set of CIDR blocks that covers the range exactly and the smallest network around it.
+
+**Subnet splitter.** Three modes.
+
+- "Equal" splits a network (or a range that is exactly one network) into parts by their number or by prefix. The number of parts is rounded up to a power of two, the table holds up to 1024 parts.
+- VLSM gives each host count its own block, from the largest to the smallest, inside a network or a range. A block is not smaller than /30.
+- "Summarize" merges a list of networks and ranges, one per line or separated by commas, into the smallest set of CIDR blocks.
+
+**Transfer time.** From two of three values (size, speed, time) it computes the third. Sizes from B to TiB, decimal and binary, speeds from bit/s to GB/s, time in hours, minutes and seconds. Overhead in percent is the share of the speed that carries no data. For a known size the result also shows the time at 10 Mbit/s, 100 Mbit/s and 1 Gbit/s.
+
+**Port reference.** 109 well-known TCP and UDP ports with protocol, service and a short description in the language of the interface. The filter takes the start of a number, part of a service name, a protocol or a word from the description.
+
+**WiFi channels.** The channels of the 2.4, 5 and 6 GHz bands with frequencies. The band and the width are picked with buttons. For 2.4 GHz at 40 MHz you also pick where the second half of the channel goes: above (Ce) or below (eC). For 5 and 6 GHz the 40, 80 and 160 MHz blocks are shown. "Show the chart" draws the channels on a MHz axis and marks non-overlapping channels, DFS (the router checks for radar before it starts), PSC, the chosen channel and the channels it touches. A click on a channel in the chart or in the table shows what it touches.
+
+The frequency field in the wireless, wifi and CAPsMAN windows of RouterOS has a button with a radio icon and the "Channels" hint, it opens the same list. For a wireless interface the list is checked against the channels the router allows. An unavailable channel says with which width it would fit, for example "fits with 20/40mhz-eC".
+
+**WiFi by country.** Which frequencies, widths and power a country allows. The "Country" view shows the rules of one country, the "Where allowed" view finds the countries where the needed channel, width and power not below the given one are allowed. The rules come from wireless-regdb, the Linux kernel and OpenWrt work by them. RouterOS has its own rules: open the tools from the window of a router with the wireless or wifi package and pick the router itself as the source. The wifi package needs a radio, without one the window says so. The radio and its license may allow less than the rules of the country.
+
+**MAC vendor lookup.** Looks up the vendor in the built-in IEEE registry (58623 blocks as of 2026-09-25), the longest prefix wins. A MAC address with the "locally administered" bit, which phones use to hide the device, has no vendor and is marked "random or local".
+
+**IP and HEX.** Turns IPv4 addresses into the value of a DHCP option in hex, the way RouterOS takes it: `10.103.0.250` gives `0x0A6700FA`. With a sub-option code it adds the code and the length, as option 43 needs: with code `1` you get `0x01040A6700FA`. A hex value is read back: addresses, sub-options as code-length-value, and text.
+
+**Password generator.** A password of 4 to 128 characters, 16 by default, of lowercase and uppercase Latin letters, digits and the characters `!#%&*+-.:=@^_~`. It has no `$`, `?`, `"`, `'`, backtick, `\`, `;`, `[`, `]`, `{`, `}` and no space: the RouterOS console and scripts read them in their own way. The strength in bits is shown under the password. "Another" makes a new password, "Copy" puts it on the clipboard.
 
 ## Appearance
 
-Settings > Theme offers three themes. Modern is the default: flat controls in the layout of WinBox 4. Legacy repeats WinBox 3, with raised buttons and framed tabs, and stays light until "Look" is set to Dark. Material follows Material Design 3: pill-shaped buttons, rounded windows with a thin frame, tonal selection of the current item, and the title of the active window in a tint of the accent. Its sizes are made for a mouse: table rows 26 dp high against 24 in Modern, fields and window titles 32 dp; on a touch screen, a phone, a tablet or a foldable, every theme grows to 48 dp for a finger, and in a narrow window under a mouse to 40 dp. "Table rows" in the same settings adds up to 8 dp to every row of a table or takes 2 away. "Comments in tables" puts the comment of a row above it, in a column or nowhere, in every table. The comments button of a table window gives that table a mode of its own and stays highlighted while it has one; "As in the settings" at the top of its menu returns the table to the setting, and a change of the setting returns every table to it. "Colour" picks one of eight accents, and Material builds both its light and its dark palette from it. On Android 12 and later "System colours" takes the palette Android builds from the wallpaper instead. "Look" chooses between light, dark and the setting of the system; Modern and Material follow the system until it is changed.
+### Themes
 
-A settings window opens its tables with buttons, as in WinBox: Static, Cache, Adlist and Forwarders of IP › DNS open one window "DNS" with a tab for each, and a second button switches that window to its tab. "Open the tables of a settings window as its tabs" in Settings puts them on tabs of the settings window instead, and the window grows to show the whole form; the same holds for SNMP, NTP, UPnP, NAT-PMP, RoMON and Accounting of RouterOS 6. Windows that were open before the change keep their layout.
+The "Theme" list in the settings has three themes:
 
-A group of the left menu opens as a panel beside the menu. "Open the groups of the left menu downward" in Settings lists its windows under its name instead, as the web interface of Keenetic does, and makes the menu 40 dp wider for their names; a narrow window always lists them so.
+| Theme | What it is |
+| --- | --- |
+| Modern | the default. Flat controls and the layout of WinBox 4 |
+| Legacy | follows WinBox 3: raised buttons, tabs in a frame. It stays light until dark is picked in "Look" |
+| Material | made after Material Design 3: pill buttons, rounded windows with a thin border, a tonal highlight of the current item, the title of the active window in a shade of the accent. Table rows are 26 dp against 24 in Modern, fields and window titles 32 dp |
 
-On a foldable the program follows the fold. Half open on a table, the windows stand above the fold, and the toolbar with the menu lies below it, under the hand; on a phone the title of the window with Back goes down too. Upright as a book, the menu reaches the fold and the windows stand beyond it. When the Connections panel leaves the menu less than its width before the fold, the layout stays the usual one. A window keeps what it shows, the text typed into it and its tab, when the device folds and the layout turns from the wide one to that of a phone. A window the screen no longer holds after a turn or a fold moves in and shrinks to the screen. Once there is room again it gets its place and size back, unless it was moved or resized in between. The keyboard of a touch screen does not shrink the windows: the area scrolls to the field being typed into.
+"Look" picks light, dark or "As the system". Modern and Material follow the system until the look is changed.
 
-On Windows, macOS and Linux "Draw without the graphics card" in Settings has the processor draw the windows in memory. In a test with ten windows open the program took 170 MB less memory and nothing on the graphics card, and a third more processor time. The setting applies after a restart of the program. The builds marked legacy always draw this way.
+"Colour" picks one of eight accents, and Material builds both the light and the dark palette from it. On Android 12 and later "System colours" takes the palette Android builds from the wallpaper instead.
 
-Over TCP 8291 the program can build the menu and the windows the way WinBox does: the setting "Menu and windows as in WinBox", off by default. With it the menu, the windows, their tabs, fields and buttons and the conditions that hide a field or grey it out come only from the descriptions the router gives WinBox, and the windows read and write their rows over the same port. A field the router leaves unset opens with its plus button, a field WinBox greys out waits for the field it depends on, as the ports of a rule wait for a protocol with ports, and a new record starts with the defaults of the descriptions. The windows of NetworkHelm are left out in this mode: its Log, Files and update windows, copying as commands, quick filters, charts, links between windows and its other additions. Off, the windows of NetworkHelm with all their additions, whose forms take the kinds of plain fields from the descriptions and ask the console the rest, and over TCP 8291 nothing is warmed after the login. Turning the setting while connected reads the menu again.
+"Edit theme" opens the editor of the current theme. The built-in theme does not change: your own copy is saved with a name like "Modern, mine". The editor sets the name, the light and dark palettes, sizes, the font (the built-in Inter or the system one) and its size, the icons of menus and lists (no icon, a colour by place or your own picture) and the style of controls, classic or Material. The preview shows the result before saving. "Export theme" saves the theme to a `<name>.json` file, "Import theme" loads such a file, "Delete theme" removes your own theme.
 
-The tabs of other routers live as the setting "Tabs of other routers" says. "Keep within the memory", the default, leaves each tab open with its windows reading the router, so a return to a tab shows its windows at once. While the program takes more memory than the limit, the tab left longest ago is dropped first: the Java heap counts on a computer and Android, the memory of the process on iOS, and the automatic limit is three fifths of what the platform gives the program. "Keep reading" keeps every tab whatever the memory. "Drop, read again on return" works as before 1.5: a tab not in front stops reading and reads its windows again when it comes back. A kept tab costs traffic, the load of its router and memory. In the browser the memory is not measured, and every tab is kept.
+### Sizes
 
-The app's own messages are in the language of the interface: with the Russian interface an error of a connection, a field check or a window is in Russian. A text the router sent is shown as it came.
+The sizes are made for a mouse. On a touch screen, that is on a phone, a tablet or a foldable, any theme grows to 48 dp for a finger. In a narrow window with a mouse the controls grow to 40 dp. "Table rows" in the same settings add up to 8 dp to each table row or take 2 away.
 
-The transfers of the Files window and the session of a terminal belong to the connection, not to the window. A minimized window or one under others does not stop them; a closed Files window leaves its transfers running, and opened again it shows their queue. Disconnecting from the router stops them.
+### Tables and menus
+
+"Comments in tables" puts the comment of a row above it, in a column, or removes it completely in all tables. The comments button in a table window sets a mode of its own for this table and stays highlighted while it has one. The "As in the settings" item at the top of its menu returns the table to the common setting, and a change of the setting returns all tables to it.
+
+A settings window opens its tables with buttons, as in WinBox. For example, Static, Cache, Adlist and Forwarders in IP › DNS open one "DNS" window with a tab for each table, and the next button switches that window to its tab. The "Open the tables of a settings window as its tabs" setting puts them as tabs of the settings window itself, and the window grows to the height of the whole form. SNMP, NTP, UPnP, NAT-PMP, RoMON and Accounting in RouterOS 6 work the same way. Windows opened before the switch stay as they were.
+
+A group of the left menu opens as a panel to the side of the menu. "Open the groups of the left menu downward" shows its windows as a list under the name, like the Keenetic web interface, and makes the menu 40 dp wider so the names fit. In a narrow window the list is always under the name.
+
+The "Menu and windows as in WinBox" setting is described in the section about [MikroTik](#menu-and-windows-as-in-winbox).
+
+### Foldable devices
+
+On a foldable device the program takes the fold into account.
+
+- If you half open the device and stand it on a table, the windows stay above the fold, and the toolbar and the menu lie below it, at hand. On a phone the window title with the "Back" button goes down as well.
+- If you hold the device like a book, the menu goes up to the fold, and the windows stand past it. When an open "Connections" panel leaves the menu less than its width before the fold, the layout stays the usual one.
+
+A window keeps what it had, the typed text and the tab, when the device is folded and the layout changes from wide to phone. A window that does not fit on the screen after a rotation or a fold moves inside and shrinks. When there is room again, the window goes back to its old place and size, if it was not moved or resized meanwhile. The on-screen keyboard does not shrink a window: the area scrolls to the field you type into.
+
+### Drawing without the graphics card
+
+On Windows, macOS and Linux the "Draw without the graphics card" setting gives the drawing of windows to the processor. With ten windows open the program took 450 MB instead of 624 MB and nothing on the graphics card, and spent a third more processor time. The setting works after a restart of the program. Builds marked legacy always draw this way.
+
+### Tabs of other routers
+
+The "Tabs of other routers" setting decides what a router tab that is not in front does:
+
+- "Keep within the memory", the default. Each tab stays open, its windows go on reading the router, and coming back to the tab shows the windows at once. While the program takes more than the limit, the tab left first is dropped first. The Java heap counts on a computer and Android, the process memory on iOS. The limit is set in the "Memory of the program" field, the automatic limit is three fifths of what the platform gives the program.
+- "Keep reading": all tabs stay open with any memory.
+- "Drop, read again on return": the way it was before 1.5. A tab not in front stops reading and reads its windows again on return.
+
+An open tab costs traffic, load on its router and memory. A browser does not measure memory, and all tabs are kept there.
+
+The transfers of the "Files" window and a terminal session belong to the connection, not to the window. A window that is minimized or covered by others does not stop them. A closed "Files" window lets the transfers go on, and opened again it shows their queue. Only disconnecting from the router stops them.
+
+### Language of messages
+
+The program writes its own messages in the language of the interface: with an English interface an error of the connection, of a field check or of a window refusal is in English. Text the router sent is shown as it is.
 
 ## Terminal snippets
 
-The bar above a terminal has the Snippets menu and a button that shows the snippet panel beside the console. The panel holds the snippets as a tree of folders under a filter. A double click on a snippet, or Enter on the chosen one, types it into this console, and a click on a folder opens or closes it. The menu of the panel moves it to the left or the right, and dragging its edge changes its width. The side, the width and whether the panel is shown stay on the device. The Snippets menu lists the same tree: each folder under the one it lies in, and the snippets indented under their folder.
+A snippet is prepared text the program types into the console of a router. Snippets are shared by all routers and go to your other devices with synchronisation.
 
-Edit snippets in either menu opens the library: the snippets and their folders as a tree. New snippet opens the editor of one snippet with its name, folder, text and Keys, and a double click on a snippet or Edit opens the chosen one there. The button beside the folder picks one of the folders, a path typed there makes a new one. New folder asks for a path such as `AAA/cao`, and a folder lasts while a snippet lies in it. Rename folder changes the path of every snippet in the folder and in the folders inside it. With a mouse, a snippet dragged onto a folder moves into it, and dragged onto another snippet it stands before that one. The arrows move the chosen snippet up and down among the snippets of its folder, and Move to folder takes it to another folder, which is the way on a touch screen. Remove deletes the chosen snippet, or a folder with its snippets after a question. Nothing is saved before OK of the library.
+### Snippet panel and menu
 
-A line break in the text of a snippet is Enter. With Keys ticked, which a new snippet has, these sequences work in the text: `\r` Enter, `\n` line feed, `\t` Tab, `\e` Escape, `\b` Backspace, `\\` a backslash and `\p` a pause of one second, during which nothing is typed. For example, `start shell user root\r\p\npasswd_temp\r` types the command, waits a second and types the password. The snippets are the same for every router and go to the other devices with synchronisation. A device with a version before 1.5 puts the snippets of folders back at the top, so update every device before you sort snippets into folders.
+The bar above the terminal has a "Snippets" menu and a button that shows the snippet panel next to the console.
+
+- In the panel the snippets lie in a tree of folders, with a filter field above it.
+- A double click on a snippet or Enter on the selected one types it into this console. A click on a folder opens or closes it.
+- The menu of the panel moves it to the left or right, dragging its edge changes the width. The side, the width and whether the panel is shown are kept on this device.
+
+The "Snippets" menu shows the same tree: each folder stands under the one it lies in, snippets indented under their folder.
+
+### Snippets from the connections panel
+
+On the "Snippets" tab of the "Connections" panel in the window of a router a double click on a snippet opens a new terminal of the router of the current tab. The snippet is typed when the console shows its prompt. A router that first asks for a new password gets nothing until that question is answered.
+
+With "Into every open terminal" ticked, a double click types the snippet at once into every terminal open in the tabs of all routers. The "Edit snippets..." item in the menu of the panel opens the library.
+
+### Library
+
+"Edit snippets..." in any of the menus opens the library: snippets and their folders as a tree. Nothing is saved until OK in the library.
+
+- "New snippet" opens the editor of one snippet with a name, a folder, the text and the "Keys" checkbox. A double click on a snippet or the "Edit" button opens the selected one there.
+- The button next to the folder picks one of the folders, a typed path creates a new one.
+- "New folder" asks for a path like `AAA/cao`. A folder lives while there is a snippet in it.
+- "Rename folder" changes the path of all snippets of the folder and the folders nested in it.
+- With the mouse you can drag a snippet onto a folder, and it moves there, or onto another snippet, and it goes before that one.
+- The arrows move the selected snippet up and down among the snippets of its folder. "Move to folder" takes it to another folder. On a touch screen this is the way to rearrange snippets.
+- "Remove" removes the selected snippet, and a folder with its snippets after a question.
+
+### Keys in the text
+
+A line break in the text of a snippet means Enter. With the "Keys" checkbox, which a new snippet has ticked, these sequences work in the text:
+
+| Sequence | What it types |
+| --- | --- |
+| `\r` | Enter |
+| `\n` | line feed |
+| `\t` | Tab |
+| `\e` | Escape |
+| `\b` | Backspace |
+| `\\` | a backslash |
+| `\p` | a pause of one second with nothing typed |
+
+Without the checkbox a backslash stays in the text, as in a snippet of an older version. For example, `start shell user root\r\p\npasswd_temp\r` types a command, waits a second and types the password.
+
+A device with a version before 1.5 moves snippets out of folders back to the top. Update the program on all devices before you put snippets into folders.
 
 ## When something does not work
 
-| What you see | What it means | What to do |
+| What you see | What is wrong | What to do |
 | --- | --- | --- |
-| "… does not accept connections on port N: the service is off or the port is closed" | the service on the router is off, or the firewall closes the port | turn the service on (on RouterOS, for example, `/ip service enable api`) or pick another protocol; grey entries in the list are the ports that gave no answer |
-| "… does not answer" | a wrong address, no route, or a firewall that silently drops packets | check the address, ping the router, make sure you are on the same network; if the router sits behind another router, use the "Via router" field |
-| "… cannot be found" | the name does not resolve to an address | enter the IP address |
-| "The router refused the login: …" | a wrong login or password, or the user has no rights for that service | check them and, on RouterOS, the user group |
-| "… and NetworkHelm could not agree on TLS …" | API-SSL is on in RouterOS, but the service has no certificate | pick "API (8728)", connect, and issue a certificate in the "Prepare router" window |
-| "No SNMP answer from …" | the community is wrong or is not allowed to read (a switch counts such a request as "illegal operation for community name supplied"), the agent is off, or UDP 161 is closed | on the agent check the community: it must exist with read rights and let your address in; SNMP v2c must be on |
-| "the SNMP agent answered notWritable for …" (or noAccess, readOnly, authorizationError) | the object is read-only on this agent or the community or user may not write it | use a community or user with write rights and a view that includes the object |
-| "the SNMP agent answered inconsistentValue for …" (or wrongValue, wrongLength, noCreation) | the agent does not take this value or this row: a required column of a new row is missing, the index is taken, the value is out of range | fill the other columns of the row, take another index, check the allowed values in the documentation of the device |
-| "Android does not let NetworkHelm reach the local network" | the permission is not granted | in the Android settings of the app allow "Nearby devices" |
-| "The connection was lost after sending the command …" | the link dropped at the moment of the edit | check the router first: the command may have run, and a repeat would run it twice |
-| "The connection to the router is lost, reconnecting…" | the link dropped or the router rebooted; on a phone the system also closes the connections of an app in the background | wait: the session comes back by itself, open forms keep what you typed; after a return to the app on a phone this takes a few seconds |
-| "Loading… 2187 of 34998" at the bottom of a list | over TCP 8291, SSH and REST a table of more than 2 000 rows comes in portions, so that the router does not have to hold it in memory whole; on a local network 30 000 rows take about 10 seconds over REST and 40 over TCP 8291 | wait: the list is ready when the count turns into the number of items |
-| A slow router (MIPS, such as hAP lite or RB951) is loaded for a few minutes after the first connect | the program reads the descriptions of the windows of this version of RouterOS through the console of the router once, behind the menu, and keeps them for the next connects. After each answer it rests four times as long as the answer took, so the walk takes at most a fifth of the console and on a MIPS router lasts a few minutes. Over the API without TCP 8291 it then asks the schemas of all windows of the menu the same way, "Warming windows" under the menu. With "Menu and windows as in WinBox" only the descriptions are read, over TCP 8291, in a few seconds | wait for the first connect to finish, the next ones skip it, or turn on the mode of WinBox. Over TCP 8291 the rates of interfaces and the resource bar come from the windows of the WinBox port, which costs the router far less than its console |
-| "Not loaded" and a "Retry" button under a list | the rows did not arrive; the reason stands beside the button | press "Retry" or F5 |
-| The router stopped answering right after you typed the address | its protection against password guessing took the port check for a login attempt | wait for the block to end and turn the check off in "Settings" |
-| "The browser blocked the request …" | a page in a browser can only send HTTP, and RouterOS sends no CORS headers | open the app through a gateway, or connect with the app |
-| The program does not start | on a computer it writes the cause to the file `NetworkHelm-startup-error.log` in the temporary folder | take the file (`%TEMP%` on Windows, `/tmp` on Linux) and attach it to your report with the version of the system |
-| A window closes after a message about an error | the error is written to `NetworkHelm-error.log` in the same temporary folder, and the message gives its full path | attach that file to your report |
+| "... does not accept connections on port N: the service is off or the port is closed" | the service on the router is off or the port is closed by the firewall | turn the service on (on RouterOS, for example, `/ip service enable api`) or pick another protocol. Ports that did not answer are grey in the list |
+| "... does not answer" | a wrong address, no route, or a firewall silently drops the packets | check the address, ping the router, make sure you are on the same network. If the router is behind another router, use the "Via router" field |
+| "... cannot be found" | the name does not resolve to an address | type the IP address |
+| "The login was refused: ..." | a wrong login or password, or the user has no rights to this service | check them and, on RouterOS, the group of the user |
+| "... and NetworkHelm could not agree on TLS ..." | API-SSL is on in RouterOS, but the service has no certificate | pick "API (8728)", connect and issue a certificate in the "Prepare router" window |
+| "No SNMP answer from ..." | the community is wrong or has no read access (a switch counts such a request as "illegal operation for community name supplied"), the agent is off or UDP 161 is closed | check the community on the agent: it must exist with read access and let your address in. SNMP v2c must be on |
+| "the SNMP agent answered notWritable for ..." (or noAccess, readOnly, authorizationError) | the object is read-only on this agent, or the community or user has no right to write it | take a community or user with write access and a view that includes the object |
+| "the SNMP agent answered inconsistentValue for ..." (or wrongValue, wrongLength, noCreation) | the agent does not take this value or this row: a required column of a new row is empty, the index is taken, the value is out of range | fill in the other columns of the row, take another index, check the allowed values in the documentation of the device |
+| "Android does not let NetworkHelm reach the local network" | the permission is not granted | allow "Nearby devices" in the settings of the app in Android |
+| "The connection was lost after sending the command. ..." | the connection dropped during a change | check the router first: the command may have run, and a repeat would run it twice |
+| "The connection is lost, reconnecting..." | the connection dropped or the router rebooted. On a phone the system also closes the connections of an app in the background | wait: the session comes back by itself, open forms keep what you typed. On a phone this takes a few seconds after you return to the app |
+| "Loading... 2187 of 34998" at the bottom of a list | over TCP 8291, SSH and REST a table of more than 2000 rows comes in portions, so the router does not have to hold it in memory whole. On a local network 30000 rows take about 10 seconds over REST and 40 over TCP 8291 | wait: the list is ready when the counter turns into the number of rows |
+| A weak router (MIPS, for example hAP lite or RB951) is busy for several minutes after the first login | the program reads the window descriptions of this RouterOS version through the console once | wait until the first login is over or turn on "Menu and windows as in WinBox", see [below](#weak-router-after-the-first-login) |
+| "Not loaded" and a "Retry" button under a list | the rows did not come, the reason is written next to the button | press "Retry" or F5 |
+| The router stopped answering right after you typed the address | its password guessing protection took the port check for a login attempt | wait until the block is over and turn the check off in "Settings" |
+| "The browser blocked the request ..." | a page in a browser can do only HTTP, and RouterOS sends no CORS headers | open the app through the gateway or connect with the app |
+| The program does not start | on a computer the reason is written to the `NetworkHelm-startup-error.log` file in the temporary folder | take the file (`%TEMP%` on Windows, `/tmp` on Linux) and attach it to your report together with the version of the system |
+| A window closes after an error message | the error is written to the `NetworkHelm-error.log` file in the same temporary folder, the full path is in the message | attach this file to your report |
 
-Everything else can go to the [issue tracker](https://github.com/vasmarfas/networkhelm/issues). Leave addresses, passwords and keys out of your reports.
+Anything else you can ask in the [issue tracker](https://github.com/vasmarfas/networkhelm/issues). Do not paste addresses, passwords and keys into reports.
+
+### Weak router after the first login
+
+On the first login to a RouterOS version the program reads the window descriptions of this version through the console of the router, in the background behind the menu, and keeps them for the next logins. After each answer it rests four times as long as the answer took, so the walk takes no more than a fifth of the console. On a MIPS router this is several minutes. Over the API without TCP 8291 the schemas of all menu windows are then asked the same way, and the menu shows "Warming windows".
+
+What you can do:
+
+- wait until the first login is over. The next logins do not repeat it.
+- turn on "Menu and windows as in WinBox". Then over TCP 8291 only the descriptions are read, in a few seconds.
+
+Over TCP 8291 the interface speeds and the resource bar come from the windows of the WinBox port, which costs the router much less than the console.
 
 ## Where the data lives
 
-The program keeps saved routers, settings and table layouts in its own data folder. Passwords and keys you asked it to remember are in the protected storage of the system: Windows Data Protection on Windows, the Keychain on macOS and iOS, the Secret Service on Linux, the Android Keystore on Android. Where there is no system storage, the program encrypts them itself, and that protection is weaker. All of it is described in [privacy-policy.md](privacy-policy.md).
+The program keeps saved routers, settings and table layouts in its data folder. For the portable version for Windows it is the `NetworkHelm data` folder next to `NetworkHelm.exe`. The cache of menu descriptions and the info about routers the program has already logged in to over TCP 8291 are kept there too: with them the next login is faster.
 
-On a computer several copies of the program can run at once, as WinBox does, a window for each router. Before each write a copy reads the file again and puts its change onto what the file holds now: a router saved in one copy does not vanish when another saves, and the same holds for settings, themes, snippets, table layouts, tunnels and passwords. Routers and passwords another copy saved show when the connection window opens; settings another copy changed show in this one after a restart.
+Passwords and keys you asked to remember lie in the protected storage of the system:
 
-A version up to 1.4 does not read the list of routers once a router in it has RADIUS account ticked, nor the snippets once a snippet lies in a folder or has Keys ticked. Before going back to 1.4 on the same folder of data, untick those boxes and take the snippets out of their folders.
+| System | Storage |
+| --- | --- |
+| Windows | Windows data protection (DPAPI) |
+| macOS, iOS | Keychain |
+| Linux | Secret Service |
+| Android | Android Keystore |
+
+If there is no system storage, the program encrypts the passwords itself, and such protection is weaker. Everything is described in detail in [privacy-policy.md](privacy-policy.md).
+
+On a computer you can run several copies of the program, like WinBox, a window per router. Before each write a copy reads the file again and puts its change over what is in it now. A router saved in one copy does not disappear because of a save in another. The same goes for settings, themes, snippets, tables, tunnels and passwords. Routers and passwords that another copy saved appear when the connection window opens. Settings changed by another copy show in this one after a restart.
+
+Versions up to and including 1.4 do not read the list of routers if a router in it has "RADIUS account" ticked, and the snippets if a snippet lies in a folder or has "Keys" ticked. Before going back to 1.4 with the same data folder, untick these and take the snippets out of folders.
 
 ### Synchronisation
 
-Synchronisation keeps the saved routers and the rest of your work alike on your computers, phones and the page on GitHub Pages. It is off until you set it up, and until then the program sends nothing for it anywhere. Once set up, it sends only encrypted files, and only to the services you choose: no server of the developer stands between your devices.
+Synchronisation keeps the saved routers and the rest of your work alike on computers, phones and the page on GitHub Pages. Until you set it up, it is off, and the program sends nothing anywhere for it. Once set up, it sends only encrypted files and only to the services you picked. There is no server of the developer between your devices.
 
-What goes: the saved routers, the trusted fingerprints of certificates and host keys, the settings that do not depend on the device (language, theme, dark mode, accent colour and system colours, comments in tables, the question before removing from the router, hidden passwords, the check for new versions), themes, terminal snippets, Docker templates, whose .env keeps the names of the variables and none of their values, and the named workspaces and tunnels of each router; under "What goes" each kind has a box of its own. The passwords and keys of the routers (passwords, SSH keys and their passphrases, SNMP privacy keys) go only with the box "Passwords and keys of the routers", which is off at first; on the other device they go straight into its protected storage. Each device keeps to itself the scale, the recognition of the device while an address is typed, the look of tables and of the menu, the resource bar, drawing without the graphics card, the split of the connection window and the lines the terminal keeps, as well as the layouts of tables, the workspace without a name, the view of the menu of a router, the window of the program and the cached menu descriptions.
+How to turn it on:
 
-Settings → "Synchronisation…" → "Set up…" starts with the service:
+1. Open "Settings", "Synchronisation...", "Set up...".
+2. Pick a service from the list below.
+3. On an empty service set the password of a new vault. If the vault already exists, type its password or a code from another device.
 
-- a folder on a computer, on Android or in Files on iOS that Syncthing or the client of Dropbox, OneDrive, Yandex Disk, Mail.ru Cloud, Nextcloud or iCloud Drive keeps alike; each device picks its folder itself, and the program works only in its subfolder `networkhelm-sync`;
-- Dropbox, in the folder of the app Apps/NetworkHelm, the only one the program sees there: you sign in in the browser, and on a phone the browser comes back to the program by itself; the page signs in only at https://networkhelm.vasmarfas.com/;
-- Google Drive, in the hidden folder of the app, which takes space on the drive but is not shown among its files: on a computer, Android and iOS, not on the page, since Google gives a page no sign-in without a server of its own;
-- Yandex Disk, in the folder of the app Applications/NetworkHelm: everywhere, the page at that address included;
-- iCloud, in the CloudKit container of the app, signed in with an Apple ID: everywhere; a computer and Android sign in through the page at that address, which hands the answer back to the program;
-- WebDAV: Nextcloud, ownCloud, Synology, Yandex Disk (`https://webdav.yandex.ru`) or Mail.ru Cloud (`https://webdav.cloud.mail.ru`), with an app password made for NetworkHelm;
-- S3: MinIO, Yandex Object Storage, Selectel or AWS, with a key for this bucket alone;
-- Git: a private repository on GitHub (a fine-grained token with Contents: Read and write), GitLab (a project token with the scope `api` and the role Developer, Maintainer if the branch is protected) or Gitea (`write:repository`), with a token for that repository alone;
-- your NetworkHelm gateway, the server or the desktop program with access from a browser on: its address, user, password and the code of the authenticator app, for which the device gets a token.
+#### What is synchronised
 
-The address of a service must start with https://. A server whose certificate the system does not trust asks about its fingerprint the way a router does, above any window, but only when it is a server of your own: an IP address, a local name such as nas.local, or a port other than 443, as the gateway takes. A public service with a certificate the system does not trust is refused, since someone stands between you and it. Where the system has no protected storage for the keys, the window says that the program encrypts them itself.
+- Saved routers.
+- Trusted fingerprints of certificates and host keys.
+- Settings that do not depend on the device: language, theme, dark mode, accent colour and system colours, comments in tables, the question before removing from the router, hiding passwords, the check for new versions.
+- Themes and terminal snippets.
+- Docker templates. Their `.env` keeps the variable names without values.
+- Named workspaces and the tunnels of each router.
 
-An empty service gets a new vault. Its password must be at least 12 characters long, must not be on the list of the most common passwords and must take more than 10^10 guesses by an estimate in the manner of zxcvbn; the line under the field says what makes a password weak. With 256 MiB of memory a guess, 10^10 guesses are about a year of work for one graphics card. "Make up a phrase" gives five words of the EFF list, about 64 bits, beyond any such search. "Extra protection" adds a secret key of 128 bits, shown once as 26 letters and digits in groups of four: without it a copy of the vault cannot be guessed at all, and a new device needs it as well as the password, unless it takes the code of a device already in the vault. Forget the password and lose every device, and the data cannot be opened: the service has no key. The key is made from the password with Argon2id, 256 MiB of memory and 3 passes, which takes a few seconds on a computer and longer on an old phone; a password counts the same however a system composes its letters. Every file is encrypted with XChaCha20-Poly1305 and checked when it is read: a file changed on the service, put in the place of another or given back from before is not taken. The service sees that you keep a NetworkHelm vault, how many devices write to it, when they write, and its size to 4 KiB.
+"What goes" has a checkbox for each kind.
 
-A service that holds a vault already lets a second device join it with the password. The other way is a code: on a device already in the vault "Show the code…" asks for the password again and shows a QR code, with the same code as text under it, for 60 seconds; the text cannot be selected, so it stays out of the clipboard. The code opens all your data, so show it to nobody else. On the new device "I have a code from another device" takes the text, and a phone scans the QR code with its camera, asking for the camera only then. Before the device joins, the window names the service and the devices of the vault: join only if they are yours. The code of a folder holds no folder, and the new device picks its own; the code of WebDAV, S3, Git or the gateway carries the login of the device that showed it, so the service sees one login for both, and revoking it stops both. A device with too little memory for Argon2id joins this way too.
+Passwords and keys of routers (passwords, SSH keys and their passphrases, SNMP privacy keys) go only with "Passwords and keys of the routers" ticked, and it starts unticked. On another device they go straight into its protected storage.
 
-A round goes at the start, two seconds after an edit, at once when the window comes back to the front, once a minute while it stays in front and every 15 minutes behind it. The gateway tells of a change at once; with the other services an edit from another device shows within a minute while the program is in front. Edits made without a network wait and go with the next round. Each router, password, snippet and setting merges on its own, field by field: when one device changed the port of a router and another its comment, both changes stay, and of two edits of one field the later wins. A removal is kept for 180 days, and a device that comes back after a longer absence does not bring back what was removed meanwhile. Of two copies of the program on one data folder only one synchronises, and the edits of the other go through it.
+Each device keeps its own scale, device recognition while the address is typed, table and menu style, resource bar, drawing without the graphics card, connection window layout and number of terminal lines, and also table layouts, the unnamed workspace, the router menu view, the program window and the cache of menu descriptions.
 
-The window of synchronisation shows the service, how the last round went and "Synchronise now". Under "Devices" stand this device, which you can rename, and the others with their system, the version of the program and when each was last there; a device updates its line with each state it writes, after a change of its name, system or version, and once a day, and a device whose files left the service leaves the list. "Turn off…" beside another device asks for the current password and a new one and makes a new key of the data: the device turned off reads nothing written after that, its files leave the service, and the other devices ask once for the new password. What it read before stays on it, and its login to the service is revoked in the settings of the service itself. "Change the password…" asks for the current password too. The key of the data stays, so the other devices go on without the new password; "Change the key of the data as well" is for a password someone else may know, since an earlier copy of the vault, in the history of the service or of a sync client, still opens with the earlier password. "I forgot the password" sets a new password without the current one, which whoever uses this device can do; the key of the data changes with it, so every other device stops and asks for the new password, and the change cannot pass unnoticed. With extra protection each new key of the data comes with a new secret key, shown once, and a device that asks for the new password needs it as well. "Move to another service…" moves the whole vault with the same keys; move the other devices as well, or give them the code. "Add a place…" keeps one more whole copy of the vault in another service, picked as in the wizard, and this device keeps every copy up to date: devices that use different places get the data of each other through it, and a new password or key made on a device of one place reaches the vault of the others with its next round. A place that does not answer shows under the state as "Not synchronised with" and the reason, while the others go on. "Remove" beside a place takes the files of this device from it; the vault and the files of the other devices stay there for the devices that keep using it. A cloud can be one place only. "Turn off…" at the top removes the keys and the login of the service from this device and leaves the data on it. With "Also remove the vault from the service" every device stops and the vault cannot be brought back; each device keeps its own data.
+#### Services
 
-When two devices trust different keys for one address and port, synchronisation does not choose: each device keeps its own, and "Disputed fingerprints" shows both. Two routers behind one address, such as 192.168.88.1 at home and at work, give such a dispute too, since a fingerprint is kept per address and port; left unanswered, it leaves each device with its own key. "Take the other" puts the key of the other device here; "Keep this one" sends this key to the others, and the question goes to them. A file the service gave back from before, or one written under an earlier key, shows under the state as "Not taken" with the reason. A vault the service gives back from before the key changed, from a copy or from its history, stops every device: the one that holds the newer key says so, and the others write nothing until the new password opens the vault. "Change the password…" → "I forgot the password" on the device that changed the key last puts a vault with a newer key in its place.
+- A folder on a computer, on Android or in "Files" on iOS that Syncthing or the client of Dropbox, OneDrive, Yandex Disk, Mail.ru Cloud, Nextcloud, iCloud Drive keeps alike. Each device picks the folder itself, the program works only in its `networkhelm-sync` subfolder.
+- Dropbox, the app folder Apps/NetworkHelm. The program sees nothing else there. You sign in in the browser, on a phone the browser returns to the program by itself. The page signs in only at https://networkhelm.vasmarfas.com/.
+- Google Drive, the hidden folder of the app: it takes space on the drive but is not shown among the files. It works on a computer, Android and iOS. It does not work on the page: without its own server Google does not let a page sign in.
+- Yandex Disk, the app folder Applications/NetworkHelm. It works everywhere, including the page at the same address.
+- iCloud, the CloudKit container of the app, sign in with an Apple ID. It works everywhere. A computer and Android sign in through the page at the same address, and it passes the answer back to the program.
+- WebDAV: Nextcloud, ownCloud, Synology, Yandex Disk (`https://webdav.yandex.ru`) or Mail.ru Cloud (`https://webdav.cloud.mail.ru`), with an app password made for NetworkHelm.
+- S3: MinIO, Yandex Object Storage, Selectel or AWS, with a key for this bucket only.
+- Git: a private repository on GitHub (a fine-grained token with Contents: Read and write), GitLab (a project token with the `api` scope and the Developer role, Maintainer if the branch is protected) or Gitea (`write:repository`), with a token for this repository only.
+- Your NetworkHelm gateway: the server or the program on a computer with access from a browser turned on. It needs the address, user, password and an authenticator app code, for which the device gets a token.
 
-Beside the settings, in the toolbar of a router and in the header of the connection window, a cloud with a check mark means synchronised, two circular arrows a round under way, and a red cloud with an exclamation mark a failure; the mark opens the window. While synchronisation is off there is no mark.
+The address of the service must start with https://. A server whose certificate the system does not trust asks about the fingerprint the same way a router does, over any window. But only if it is your own server: an IP address, a local name like nas.local, or a port other than 443, as with the gateway. A public service with an untrusted certificate is rejected: it means someone stands between you and it. If the system has no protected storage for keys, the window says that the program encrypts them itself.
 
-The page on GitHub Pages synchronises like the program, without a folder. A page reaches only a service that lets pages of other addresses read its answers (CORS). The NetworkHelm gateway lets in the page on GitHub Pages, but the page cannot pin the certificate of the gateway: open the address of the gateway in a tab of the browser first and accept the certificate there. A WebDAV server or an S3 bucket lets the page in once its owner allows its address; the window warns of both when you pick them. The keys and the remembered router passwords stay in the local storage of the browser under a WebCrypto key that the page cannot export, and survive a reload. A copy of the browser profile does not open them, but a script on the same address does, and the address of the page is shared by every GitHub Pages site of the same account; while the page is open, the keys are in its memory. A phone takes a photo of the code with its camera and the browser finds the code in it (Chromium on Android, ChromeOS and macOS); elsewhere type the text. The page that a gateway or a router serves has no synchronisation: it works with the data of that host. The desktop program synchronises the data its gateway shows, while the gateway server keeps its routers to itself and takes part only as a service for the other devices.
+#### Vault password
 
-Synchronisation is new in 1.4.0. Named workspaces and tunnels saved before it go to the other devices once the tab of their router has been opened in 1.4.0, and a tab that is open while they change on another device shows the change after it is opened again. A version that does not know a kind of data from a newer one passes it on untouched; a vault that needs a newer version stops with a request to update the program. The gateway gives each device that logs in a token of its own but takes them back only all at once, with a new password of the gateway. Git keeps every write as a commit, so the repository grows by the size of the state each time. Tested: two copies of the program with separate data folders through a WebDAV server, the services against Apache mod_dav, MinIO and Gitea, and an Android phone that joined with a code and exchanged routers both ways; iOS, the camera of a phone and the page in a browser were not tested on real devices for this release.
+An empty service gets a new vault. Its password must be at least 12 characters long and not from the list of the most common passwords. Guessing it, by an estimate in the style of zxcvbn, must take more than 10^10 attempts. At 256 MiB of memory per attempt, 10^10 attempts are about a year of work for one graphics card. The line under the field says what makes the password weak.
+
+"Make up a phrase" gives five words from the EFF list, about 64 bits. Such a search cannot reach them.
+
+"Extra protection" adds a 128-bit secret key that is shown once: 26 letters and digits in groups of four. Without it a copy of the vault cannot be guessed at all. A new device needs it too, unless it takes the code of a device already in the vault.
+
+**If you forget the password and lose all devices, the data cannot be opened: the service does not have the key.**
+
+The key comes from the password through Argon2id, 256 MiB of memory and 3 passes. On a computer this is a few seconds, on an old phone longer. The password counts as the same however the system composes its letters. Each file is encrypted with XChaCha20-Poly1305 and checked on reading: a file changed on the service, put in place of another or brought back from the past is not taken. The service sees that you have a NetworkHelm vault, how many devices write to it, when they write, and its size to within 4 KiB.
+
+#### Second device
+
+If the service already has a vault, a second device joins it with the password. The other way is a code:
+
+1. On a device already in the vault press "Show the code...". It asks for the password once more and for 60 seconds shows a QR code and the same code as text under it. The text cannot be selected, so it does not get to the clipboard.
+2. On the new device pick "I have a code from another device" and type the text. A phone can take the QR code with its camera, it asks for the camera permission only at that moment.
+3. Before joining, the window names the service and the devices of the vault. Join only if they are yours.
+
+**The code opens all your data, do not show it to anyone.**
+
+A folder code does not carry the folder itself, the new device picks its own. A WebDAV, S3, Git or gateway code carries the login of the device that showed it. So the service sees one login for both devices, and revoking it stops both. A device that does not have the memory for Argon2id also joins by a code.
+
+#### How the exchange goes
+
+A synchronisation round runs on start, two seconds after a change, at once when the window comes to the front, once a minute while the window is in front and once every 15 minutes while it is behind. The gateway reports a change at once. With the other services a change from another device shows within a minute while the program is in front. Changes made without a network wait and go with the next round.
+
+Each router, password, snippet and setting is merged separately and field by field. If the port of a router was changed on one device and its comment on another, both changes stay. Of two changes to one field the later one wins.
+
+A deletion is kept for 180 days. A device that comes back after a longer absence does not bring back what was deleted in that time. Of two copies of the program on one data folder one synchronises, the changes of the other go through it.
+
+#### Synchronisation window
+
+The window shows the service, how the last round went, and the "Synchronise now" button.
+
+"Devices" shows this device, which you can rename, and the others with their system, program version and the time each was last in touch. A device updates its row with each written state, after a change of its name, system or version, and once a day. A device whose files left the service disappears from the list.
+
+- "Turn off..." of another device asks for the current and the new password and creates a new data key. The device turned off reads nothing written after that, its files leave the service, and the other devices ask for the new password once. What it read before stays with the device turned off. Its login to the service is revoked in the settings of the service itself.
+- "Change the password..." also asks for the current password. The data key stays the same, and the other devices go on without the new password. "Change the key of the data as well" is for a password someone else may have learned: an old copy of the vault in the history of the service or the sync client opens with the old password.
+- "I forgot the password" sets a new password without the current one, and anyone who uses the device can do that. The data key changes together with the password, the other devices stop and ask for the new password, so a swap does not go unnoticed.
+- With extra protection each new data key comes with a new secret key that is shown once. A device that asks for the new password needs it too.
+- "Move to another service..." moves the whole vault with the same keys. Move the other devices too or give them a code.
+- "Add a place..." keeps one more full copy of the vault in another service, picked as in the wizard. This device keeps all copies alike: devices of different places get each other's data through it. A new password or key made on a device of one place reaches the vaults of the other places with its next round. A place that did not answer shows under the state as a "Not synchronised with" line with the reason, the other places go on. A cloud can be only one place.
+- "Remove" next to a place deletes the files of this device from it. The vault and the files of the other devices stay there for those who use it.
+- "Turn off..." at the top erases the keys and the login to the service from this device and leaves the data on it. With "Also remove the vault from the service" ticked all devices stop, and the vault cannot be brought back. The data stays on each device.
+
+#### Disputed fingerprints and old files
+
+If two devices trust different keys for one address and port, synchronisation does not choose: each device keeps its key, and "Disputed fingerprints" shows both. Two routers behind one address, for example 192.168.88.1 at home and at work, also make such a dispute, because the fingerprint is kept per address and port. Without an answer each device keeps its own key. "Take the other" puts the key of the other device here. "Keep this one" sends this key to the others, and the question passes to them.
+
+A file the service brought back from the past or that is written with an old key is shown under the state as "Not taken" with the reason.
+
+A vault the service brought back from before a key change (from a backup or its own history) stops all devices. The device with the newer key says so, the others write nothing until the new password opens the vault. "Change the password...", then "I forgot the password" on the device that changed the key last puts a vault with the new key in place of the old one.
+
+#### Synchronisation icon
+
+Next to the settings, in the toolbar of a router and in the header of the connection window there is an icon:
+
+- a cloud with a check mark: synchronised.
+- two circular arrows: a round is running.
+- a red cloud with an exclamation mark: a failure.
+
+The icon opens the synchronisation window. While synchronisation is off, there is no icon.
+
+#### Page in a browser
+
+The page on GitHub Pages synchronises the same way as the program, only without a folder. The page reaches only a service that lets pages from other addresses read its answers (CORS).
+
+- The NetworkHelm gateway lets the GitHub Pages page in, but the page cannot pin the certificate of the gateway. First open the address of the gateway in a browser tab and accept the certificate there.
+- A WebDAV server or an S3 bucket lets the page in when the owner has allowed its address. The window warns about both when you pick the service.
+
+Keys and remembered router passwords lie in the local storage of the browser under a WebCrypto key the page cannot export, and survive a reload. A copy of the browser profile does not open them, but a script from the same address will. The address of the page is shared by all GitHub Pages sites of one account. While the page is open, the keys are in its memory.
+
+A phone takes the code with its camera, and the browser finds the code in the picture (Chromium on Android, ChromeOS and macOS). In other browsers type the text.
+
+A page served by a gateway or a router has no synchronisation: it works with the data of that host. The data shown by the gateway of the program on a computer is synchronised by the program itself. A server gateway keeps its routers to itself and takes part only as a service for the other devices.
+
+#### Compatibility and what was tested
+
+Synchronisation came in 1.4.0. Named workspaces and tunnels saved before it go to other devices after the tab of their router is opened in 1.4.0 or later. An open tab shows their change from another device after it is opened again.
+
+A version that does not know a kind of data from a newer one passes it on untouched. A vault that needs a newer version stops and asks to update the program.
+
+The gateway gives each device that logs in its own token, but revokes them only all at once, with a new gateway password. Git keeps each write as a commit, so the repository grows by the size of the state every time.
+
+Tested in 1.4.0: two copies of the program with different data folders through a WebDAV server, services on Apache mod_dav, MinIO and Gitea, an Android phone joined by a code and exchanged routers both ways. iOS, the phone camera and the page in a browser were not tested on real devices then.

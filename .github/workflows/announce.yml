@@ -50,7 +50,7 @@ jobs:
               cat notes.md
               printf '\n'
             fi
-            printf '[Скачать / Download](https://github.com/%s/releases/tag/%s) · [Демо / Demo](https://vasmarfas.github.io/networkhelm/)\n' "$GITHUB_REPOSITORY" "$TAG"
+            printf '[Скачать / Download](https://networkhelm.vasmarfas.com/download) · [Выпуск / Release](https://github.com/%s/releases/tag/%s) · [Демо / Demo](https://networkhelm.vasmarfas.com)\n' "$GITHUB_REPOSITORY" "$TAG"
           } > message.md
           jq -n --rawfile markdown message.md '{chat_id: "@vasmarfas_chat", message_thread_id: 17, rich_message: {markdown: $markdown}}' \
             | curl -fsS --retry 3 --retry-delay 15 "https://api.telegram.org/bot$TG_BOT_TOKEN/sendRichMessage" -H 'Content-Type: application/json' -d @- > /dev/null

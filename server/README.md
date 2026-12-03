@@ -1,76 +1,100 @@
 # NetworkHelm in a browser: the gateway
 
-A browser cannot open TCP or SSH connections, so NetworkHelm in a browser reaches routers through a gateway: a small server that keeps the saved routers and their passwords and connects to the routers on behalf of the page. The gateway serves the web app itself, over HTTPS on port 8443, and the page talks to it over a WebSocket of the same address.
+A browser can only speak HTTP, while routers need TCP, SSH and UDP. So NetworkHelm in a browser reaches real routers through a gateway. The gateway is a small server: it serves the NetworkHelm page over HTTPS on port 8443, connects to the routers on behalf of the browser, and keeps the saved routers and their passwords.
 
 **Русский:** [README.ru.md](README.ru.md)
 
-There are five ways to run it: as an archive with its own Java for Windows and Linux, as a jar, in Docker, in a container on a router, and inside the desktop app. An OpenWrt router can also serve the web app itself, without a gateway, and a static host such as GitHub Pages serves a page that has none either, see [app/webApp/README.md](../app/webApp/README.md).
+The easiest way is to turn the gateway on in the desktop app. You can also run it on its own in Docker, as an archive with its own Java for Windows and Linux, as a jar, or in a container on a RouterOS router. The page without a gateway (on an OpenWrt router or on a static host such as GitHub Pages) is described in [app/webApp/README.md](../app/webApp/README.md).
 
-## What it reaches
+## What works through the gateway
 
-The gateway connects from its own computer, so the browser gets what the desktop app has there: RouterOS over API, API-SSL, REST, SSH and port 8291 of WinBox, a router by its MAC address (MAC-Telnet), OpenWrt, OPNsense, pfSense, VyOS, Keenetic, and hosts over SSH, SNMP and UPnP; the list of neighbors that MNDP announces, the request that makes the routers announce themselves, and the sweep of addresses for the ports of the protocols. MAC-Telnet and MNDP are broadcasts of the network layer 2, so the computer of the gateway has to stand in the same segment as the routers. In its first frame the gateway tells the page what it offers, and the page shows only that.
+The gateway connects to the routers from its own computer, so the browser gets what the app gets on that computer: RouterOS over API, API-SSL, REST, SSH and port 8291 (the WinBox protocol), routers by MAC address (MAC-Telnet), OpenWrt, OPNsense, pfSense, VyOS, Keenetic, Linux hosts over SSH, and devices over SNMP and UPnP. RADIUS accounts over 8291 and MAC-Telnet work too, as do the MNDP neighbor list, the request that makes routers announce themselves, and the address scanner in the connection window.
 
-## Login
+MAC-Telnet and MNDP use layer 2 broadcasts. The gateway's computer has to be in the same network segment as the routers.
 
-The account is `admin`. Its password is the one in `NETWORKHELM_GATEWAY_PASSWORD` at the first start; without it the gateway makes one up and prints it once. Start it from a terminal for that: a double click on the jar in Windows has no console, and the password is lost. The gateway keeps the password nowhere, so a lost one cannot be read back, but an admin of the computer sets another from the console (below).
+Network tools that need TCP and UDP sockets or system commands do not run on the gateway: in the browser they are marked "only in the app". When the page connects, the gateway tells it what it can do, and the page shows only that.
 
-The code of an authenticator app (Google Authenticator, Aegis, 2FAS and the like) is asked when the gateway starts with `--code`, and always when it is open to any address (`--public`). Until a login takes a code, the gateway prints its `otpauth://` link at every start, and the login page shows the QR code of it after the right password, so the app is set up from the page itself.
+## In the desktop app
 
-Five failed logins from one address in ten minutes close the login from that address for ten minutes. Every try goes to `logins.log`; while the login of an address is closed, its tries make one line there. A session lasts twelve hours.
+This way the browser works with the app's own router list and passwords. Browser access is in the app for Windows, macOS and Linux.
 
-Without `--public` the gateway answers only the local networks: 10/8, 172.16/12, 192.168/16, 100.64/10 (CGNAT, Tailscale), IPv6 ULA and link-local, loopback.
+1. Open "Settings" and click "Access from a browser...".
+2. Type a password into "Password" and "Repeat" and click "Set the password". The browser logs in as `admin`.
+3. If needed, change "Port" (8443 by default) and turn on "Any address, not only the local networks" or "Ask for a code from an authenticator app". With the code on, the window shows a QR code to scan with the authenticator app.
+4. Turn on "Open the access".
+5. In a browser on a phone, a tablet or another computer, open one of the URLs under "Addresses". For a phone, the window shows a QR code of the first one.
 
-Behind a reverse proxy the gateway sees the address of the proxy in place of the client's. The proxy stands on the same computer or in the local network, so the filter of local networks lets in everyone the proxy does, and the five failed logins are counted for all of them together: the tries of one visitor close the login for the rest. Start such a gateway with `--code` or `--public`, so that a login takes the code of an authenticator app as well.
+The browser warns about the certificate once. Compare the SHA-256 in the browser's certificate details with the "Certificate" field in the window. While the access is open, the settings say "Open on port 8443". The next start of the app opens it again.
 
-## The password from the console
+The browser takes the saved routers, passwords and trusted fingerprints from the app. Its own settings, workspaces and table layouts stay apart, in the `gateway` folder inside the app's data folder, together with the account, the certificate and `logins.log`.
 
-Whoever reaches the console of the computer is its admin, so the account is changed there, by options of the same program, which do it and end without starting the gateway:
-
-| Option | What it does |
+| System | Folder |
 | --- | --- |
-| `--set-password` | a new password, typed twice without an echo, or the one in `NETWORKHELM_GATEWAY_PASSWORD` where there is no terminal; at least 8 characters. The saved passwords of the routers pass to it when the current password is typed, or is in `NETWORKHELM_GATEWAY_CURRENT_PASSWORD`; Enter at that question, as for a lost one, puts them aside |
-| `--reset-password` | a password made up and shown once, for a lost one; the saved passwords of the routers are put aside as `secrets.json.old`, because they are sealed with the old password and cannot be opened without it |
-| `--new-code` | a new secret of the authenticator app, as when its phone is lost; the `otpauth://` link is printed, and the login page shows its QR code after the password |
+| Windows | `%APPDATA%\NetworkHelm\gateway` |
+| Windows portable build | `NetworkHelm data\gateway` next to `NetworkHelm.exe` |
+| macOS | `~/Library/Application Support/NetworkHelm/gateway` |
+| Linux | `~/.config/networkhelm/gateway` |
 
-On a computer that has none of the account yet, `--set-password` makes it, so the password can be set before the first start. A gateway that runs takes the change at its next request: the old password stops at once and the sessions of it end, though a page that is open keeps its socket until it is closed.
+## In Docker
+
+Every release publishes a ready image for amd64 and arm64: `ghcr.io/vasmarfas/networkhelm-gateway`. The `latest` tag points to the latest stable version, a numbered tag (for example, `1.5.0`) to that version.
 
 ```bash
-java -jar networkhelm-gateway.jar --reset-password
-networkhelm-gateway.bat --set-password
-sudo env NETWORKHELM_GATEWAY_HOME=/var/lib/networkhelm-gateway /opt/networkhelm-gateway/networkhelm-gateway.sh --reset-password
-docker run --rm -it -v networkhelm-gateway:/data networkhelm-gateway --reset-password
+docker run -d --name networkhelm-gateway -p 8443:8443 -v networkhelm-gateway:/data -e NETWORKHELM_GATEWAY_PASSWORD=<password> ghcr.io/vasmarfas/networkhelm-gateway:latest
+docker logs networkhelm-gateway
 ```
 
-The first line is for the jar, the second for the archive on Windows, the third for the service of systemd, the fourth for the container; the folder is the one the gateway uses, `NETWORKHELM_GATEWAY_HOME` where it is not the default.
+Open `https://<computer address>:8443` and log in as `admin` with the password from `NETWORKHELM_GATEWAY_PASSWORD`. Without that variable the gateway makes up a password and prints it to the container log once. The log also shows the SHA-256 of the certificate and, if a code is asked, the `otpauth://` link.
 
-## Certificate
+The same with Compose, with the data in `./data` next to the file:
 
-The first start makes a self-signed certificate for ten years, for `localhost` and the name and addresses of the machine. The browser warns about it once; the gateway prints its SHA-256 at every start, and the browser shows the same value in the details of the certificate. Compare them before you trust it.
+```yaml
+services:
+  networkhelm-gateway:
+    image: ghcr.io/vasmarfas/networkhelm-gateway:latest
+    ports:
+      - "8443:8443"
+    volumes:
+      - ./data:/data
+    environment:
+      NETWORKHELM_GATEWAY_PASSWORD: "${NETWORKHELM_GATEWAY_PASSWORD}"
+      NETWORKHELM_GATEWAY_HOST: "0.0.0.0"
+      NETWORKHELM_GATEWAY_PORT: "8443"
+      NETWORKHELM_GATEWAY_PUBLIC: "false"
+      NETWORKHELM_GATEWAY_CODE: "false"
+    restart: unless-stopped
+```
 
-## Options
+Command-line options go after the image name: `docker run ... ghcr.io/vasmarfas/networkhelm-gateway:latest --code`. The environment variables are listed under [Options](#options).
 
-| Option | Meaning |
-| --- | --- |
-| `--host`, `--port` | the address and port to listen on, `0.0.0.0` and `8443` by default; `--host 127.0.0.1` behind a reverse proxy |
-| `--public` | answer any address, not only the local networks; the code is then always asked |
-| `--code` | ask for the code of an authenticator app |
-| `NETWORKHELM_GATEWAY_HOST`, `NETWORKHELM_GATEWAY_PORT` | listener address and port through the environment. Command-line arguments take priority |
-| `NETWORKHELM_GATEWAY_PUBLIC`, `NETWORKHELM_GATEWAY_CODE` | the access flags through the environment: `true` or `false`, both `false` by default. Public access always requires a code |
-| `NETWORKHELM_GATEWAY_HOME` | the folder of the gateway, `~/.networkhelm-gateway` by default |
-| `NETWORKHELM_GATEWAY_PASSWORD` | the password of the first start |
-| `NETWORKHELM_GATEWAY_WEB` | a folder with a build of `:app:webApp` to serve instead of the one inside the jar |
+**Data folder permissions.** On start the container gives `/data` and its files to `10001:10001`, closes the folder to everyone else and runs Java as that user. This works with a new `./data` folder and with data from an older image, and needs no mode `777`. If Compose sets `user:`, or rootless Docker restricts bind mounts, give the folder to that UID first. Otherwise the gateway stops with a message that it cannot write to the folder.
 
-The folder of the gateway holds `gateway.json` (the account), `gateway.jks` (the key of the certificate), `known-routers` (the fingerprints of the routers), `schema/` (what the routers told of their menus), `documents/` and `secrets.json` (what the gateway keeps for the browser; the secrets are sealed with a key that only the password of `admin` gives) and `logins.log`.
+**Network.** MNDP and MAC-Telnet need layer 2 of the routers' network, which a container behind its bridge does not see. On Linux run the container with `--network host` instead of `-p 8443:8443`, otherwise the page does not offer MNDP and MAC-Telnet. With Docker on Linux the gateway sees the client's real address. Docker Desktop on Windows and macOS hands over every connection from its virtual machine's address, which is local. So there the local network filter (see [Who the gateway lets in](#who-the-gateway-lets-in)) lets in anyone who reaches the published port.
+
+The image is built on `eclipse-temurin:21-jre` and runs as the user `networkhelm` (UID 10001). The 1.5.0 image is about 170 MB to download. In a container limited to 256 MB of memory the gateway used 130 MB.
+
+To build the image yourself, from the repository root:
+
+```bash
+./gradlew :server:buildFatJar
+docker build -t networkhelm-gateway server
+```
+
+For another processor, for example for a router:
+
+```bash
+docker buildx build --platform linux/arm64 --output type=docker,dest=networkhelm-gateway-arm64.tar server
+```
+
+The base image exists for `linux/amd64`, `linux/arm64` and `linux/arm/v7`. Instead of building the jar you can download `NetworkHelm-gateway-<version>.jar` from the releases page and put it at `server/build/libs/networkhelm-gateway.jar`.
 
 ## As an archive with its own Java
 
-```bash
-./gradlew :server:gatewayArchive
-```
+The archive holds the jar, a trimmed Java runtime and launch scripts, so there is nothing else to install. The [releases](https://github.com/vasmarfas/networkhelm/releases) page has `NetworkHelm-gateway-<version>-windows-x64.zip`, `-windows-arm64.zip`, `-linux-x64.tar.gz` and `-linux-arm64.tar.gz`, about 90 MB each. There is no ready archive for macOS, build it on a Mac (below).
 
-makes `server/build/gateway/NetworkHelm-gateway-<version>-<system>.zip` on Windows and `.tar.gz` on Linux and macOS: the jar, a Java runtime that jlink cuts to the modules the jar needs, and the launchers. Nothing else is to be installed; the archive is about 65 MB. The runtime is the one of the JDK that builds it, so each system builds its own archive.
+On Windows, unpack the archive and run `networkhelm-gateway.bat`. The window shows the first-start password once. Closing the window stops the gateway.
 
-On Windows unpack it and run `networkhelm-gateway.bat`: the window shows the address and the password of the first start once, and closing it stops the gateway. On Linux run `./networkhelm-gateway.sh`, or as a service of systemd:
+On Linux, run `./networkhelm-gateway.sh` in a terminal, or install the gateway as a systemd service:
 
 ```bash
 sudo mkdir -p /opt/networkhelm-gateway
@@ -80,57 +104,35 @@ sudo systemctl enable --now networkhelm-gateway
 sudo journalctl -u networkhelm-gateway
 ```
 
-The journal holds the password of the first start; the account, the certificate and the saved routers live in `/var/lib/networkhelm-gateway`.
+The first-start password is in the service journal. The account, the certificate and the saved routers live in `/var/lib/networkhelm-gateway`. Add `--public` and `--code` to the `ExecStart` line of the unit file, and environment variables as `Environment=` lines.
+
+Both scripts pass Java options from `JAVA_OPTS`, for example `JAVA_OPTS=-Xmx256m`.
+
+To build the archive yourself:
+
+```bash
+./gradlew :server:gatewayArchive
+```
+
+The archive appears in `server/build/gateway/`: `NetworkHelm-gateway-<version>-<system>.zip` on Windows, `.tar.gz` on Linux and macOS. The Java runtime comes from the JDK that runs the build, so each system's archive is built on that system.
 
 ## As a jar
+
+You need Java 17 or newer. The jar with the page inside is on the releases page (`NetworkHelm-gateway-<version>.jar`, about 55 MB), or build it from source:
 
 ```bash
 ./gradlew :server:buildFatJar
 java -jar server/build/libs/networkhelm-gateway.jar
 ```
 
-The jar, about 31 MB, needs Java 17 or newer and carries the web app inside.
-
-## In Docker
-
-Every release comes with a ready image for amd64 and arm64 (the `latest` tag follows stable versions only):
-
-```bash
-docker run -d --name networkhelm-gateway -p 8443:8443 -v networkhelm-gateway:/data -e NETWORKHELM_GATEWAY_PASSWORD=<password> ghcr.io/vasmarfas/networkhelm-gateway:latest
-docker logs networkhelm-gateway
-```
-
-With a bind mount, use `-v ./data:/data` or `volumes: ["./data:/data"]` in Compose. The entrypoint assigns the data directory and its files to `10001:10001`, restricts directory access to its owner and starts Java as that user. It handles a new directory and data from an older image. It does not need mode `777`. With an explicit container `user:` or rootless bind-mount restrictions, give that UID ownership of the directory first. The listener and access flags can be set with the environment variables in the table above.
-
-Since 1.4.0 the gateway stores encrypted synchronisation files for other devices. In the app on a device, open synchronisation settings, choose the gateway and enter its HTTPS address and account. The gateway's own page has no synchronisation button: its browsers share the data in `/data/documents`. Those documents and the encrypted files of device synchronisation are separate stores.
-
-To build it yourself:
-
-```bash
-./gradlew :server:buildFatJar
-docker build -t networkhelm-gateway server
-docker run -d --name networkhelm-gateway -p 8443:8443 -v networkhelm-gateway:/data -e NETWORKHELM_GATEWAY_PASSWORD=<password> networkhelm-gateway
-docker logs networkhelm-gateway
-```
-
-Options go after the name of the image: `docker run ... networkhelm-gateway --code`. The log shows the SHA-256 of the certificate and, with the code, the `otpauth://` link. MNDP and MAC-Telnet need the layer 2 of the network the routers are in, which a container does not see behind its bridge: on Linux run it with `--network host` instead of `-p`, otherwise the page does not offer them.
-
-The image is built on `eclipse-temurin:21-jre` and runs as an unprivileged user; the folder of the gateway is the volume `/data`. It is about 140 MB to download and 280 MB unpacked; the gateway took 130 MB of memory in a container limited to 256 MB. With Docker on Linux the gateway sees the real address of a client from another machine. Docker Desktop on Windows and macOS hands every connection over from the address of its virtual machine, which is a local one, so there the filter of local networks lets in whoever reaches the published port.
-
-For other processors, for example for a router:
-
-```bash
-docker buildx build --platform linux/arm64 --output type=docker,dest=networkhelm-gateway-arm64.tar server
-```
-
-`linux/arm64`, `linux/arm/v7` and `linux/amd64` are the platforms the base image exists for.
+Run the jar from a terminal. The first-start password is printed once, and a double click on the jar in Windows has no console, so the password is lost. Or set it beforehand in `NETWORKHELM_GATEWAY_PASSWORD`.
 
 ## In a container on a RouterOS router
 
-It takes RouterOS 7 with the `container` package, an arm, arm64 or x86 router with an attached disk for the 280 MB of the unpacked image, and about 150 MB of free memory. arm32v5 routers (hEX Refresh), MIPS and PowerPC do not run it. Before 7.21.2 a container cannot write to its mounts as an ordinary user: there add `user=0` to the container.
+You need RouterOS 7 with the `container` package, an arm, arm64 or x86 router with an attached disk, and about 150 MB of free memory. The unpacked image takes about 320 MB of disk. arm32v5 routers (hEX Refresh), MIPS and PowerPC cannot run the gateway. Before RouterOS 7.21.2 a container cannot write to its mounts as an ordinary user, so there add `user=0` to the container.
 
-1. Allow containers: `/system/device-mode/update container=yes`, then confirm with the reset button or a cold reboot, as the router asks.
-2. A network for containers:
+1. Allow containers: `/system/device-mode/update container=yes`. Then confirm with the reset button or a cold reboot, as the router asks.
+2. Create a network for containers:
 
    ```
    /interface/veth/add name=veth-networkhelm address=172.17.0.2/24 gateway=172.17.0.1
@@ -140,45 +142,106 @@ It takes RouterOS 7 with the `container` package, an arm, arm64 or x86 router wi
    /ip/firewall/nat/add chain=srcnat action=masquerade src-address=172.17.0.0/24
    ```
 
-3. The password of the first start and the folder of the gateway on the disk:
+3. Set the first-start password and the gateway folder on the disk:
 
    ```
    /container/envs/add list=networkhelm key=NETWORKHELM_GATEWAY_PASSWORD value="<password>"
    /container/mounts/add list=networkhelm src=disk1/networkhelm/data dst=/data
    ```
 
-4. Build the image for the processor of the router as in the Docker section, upload the tar to the disk of the router and add the container:
+4. Build the image for the router's processor as in [In Docker](#in-docker), upload the tar to the router's disk and add the container:
 
    ```
    /container/add file=disk1/networkhelm-gateway-arm64.tar interface=veth-networkhelm root-dir=disk1/networkhelm/root envlists=networkhelm mountlists=networkhelm logging=yes start-on-boot=yes
    ```
 
-   For the code of an authenticator app add `cmd="--code"`.
-5. When `/container/print` shows it stopped (the image is unpacked), start it: `/container/start [find interface=veth-networkhelm]`.
-6. Forward the port from the address of the router in the local network, here `192.168.88.1`:
+   To have the gateway ask for an authenticator code, add `cmd="--code"`.
+5. Wait until `/container/print` shows the container stopped (the image is unpacked), then start it: `/container/start [find interface=veth-networkhelm]`.
+6. Forward the port from the router's LAN address, here `192.168.88.1`:
 
    ```
    /ip/firewall/nat/add chain=dstnat action=dst-nat protocol=tcp dst-address=192.168.88.1 dst-port=8443 to-addresses=172.17.0.2 to-ports=8443
    ```
 
-The log of the router (`/log/print where topics~"container"`) shows what the gateway prints. Then open `https://192.168.88.1:8443`. The gateway reaches the router it runs on at `172.17.0.1`.
+Open `https://192.168.88.1:8443`. What the gateway prints is in the router log: `/log/print where topics~"container"`. The gateway reaches the router it runs on at `172.17.0.1`.
 
-## Inside the desktop app
+## Login
 
-Settings → Access from a browser. The desktop app runs the same gateway inside itself, with the web app in its package: set the password, choose the port, whether to answer any address and whether to ask for a code, and open the access. The window lists the addresses of the computer with a QR code of the first one for a phone, and the SHA-256 of the certificate; while the access is open, the title bar of the window shows its port, and the next start of the app opens it again.
+There is one account, `admin`. Its password is set at the first start by `NETWORKHELM_GATEWAY_PASSWORD`. Without it the gateway makes one up and prints it once. The gateway does not keep the password itself, so a lost password cannot be recovered. Set a new one from the computer's console, see [Password from the console](#password-from-the-console).
 
-The browser works with the saved routers, the passwords and the known fingerprints of the desktop app. Its own settings, workspaces and table layouts stay apart, in `gateway/` of the folder of the app, along with the account, the certificate and `logins.log`.
+The gateway asks for an authenticator app code (Google Authenticator, Aegis, 2FAS and the like) when started with `--code`, and always when started with `--public`. To add the gateway to the authenticator app, log in once with the password alone: the login page shows a QR code. Until a login has accepted a code, the gateway prints the `otpauth://` link at every start.
+
+Five failed logins from one address within ten minutes close the login from that address for ten minutes. Every attempt goes to `logins.log`. While an address is locked out, its attempts add a single line there. A browser session lasts twelve hours.
+
+## Who the gateway lets in
+
+Without `--public` the gateway answers only local networks: 10/8, 172.16/12, 192.168/16, 100.64/10 (CGNAT and Tailscale), IPv6 ULA and link-local, and loopback. With `--public` it answers any address and always asks for the authenticator code.
+
+Behind a reverse proxy the gateway sees the proxy's address instead of the client's. The proxy usually sits on the same computer or in the local network, so the local network filter lets in everyone the proxy lets in. The five failed logins are then counted for everyone together: one visitor's mistakes lock out the rest. Run such a gateway with `--code` or `--public`, so that a login also needs the code. If the proxy runs on the same computer, start the gateway with `--host 127.0.0.1`, so nothing can reach it past the proxy.
+
+The proxy talks to the gateway over HTTPS (the certificate is self-signed) and has to pass WebSocket on `/session`. It has to pass the `Host` header as the browser sent it: the gateway compares it with `Origin` and refuses the socket if they differ.
+
+## Certificate
+
+The first start makes a self-signed certificate, valid for ten years, for `localhost` and the computer's name and addresses. The browser warns about it once. The gateway prints the certificate's SHA-256 at every start, and the browser shows the same value in the certificate details. Compare them before you trust it.
+
+## Password from the console
+
+The account is changed in the console of the computer the gateway runs on, with options of the same program. The program makes the change and exits without starting the gateway. A running gateway notices the change within a few seconds and closes all sessions and open pages.
+
+| Option | What it does |
+| --- | --- |
+| `--set-password` | Sets a new password of at least 8 characters. The password comes from `NETWORKHELM_GATEWAY_PASSWORD`, or, if the variable is not set, is typed twice without echo. If the gateway holds saved router passwords, the program asks for the current password and moves them to the new one. Without a terminal the current password comes from `NETWORKHELM_GATEWAY_CURRENT_PASSWORD`. If the current password is lost, press Enter: the saved router passwords go to `secrets.json.old`. If there is no account yet, the option creates it, so the password can be set before the first start |
+| `--reset-password` | For a lost password. Makes up a new password and shows it once. The saved router passwords go to `secrets.json.old`: they are encrypted with the old password and cannot be opened without it |
+| `--new-code` | A new authenticator secret, for example after losing a phone. Prints the `otpauth://` link, and the login page shows its QR code after the password |
+
+```bash
+java -jar networkhelm-gateway.jar --reset-password
+networkhelm-gateway.bat --set-password
+sudo env NETWORKHELM_GATEWAY_HOME=/var/lib/networkhelm-gateway /opt/networkhelm-gateway/networkhelm-gateway.sh --reset-password
+docker run --rm -it -v networkhelm-gateway:/data ghcr.io/vasmarfas/networkhelm-gateway:latest --reset-password
+```
+
+The first line is for the jar, the second for the Windows archive, the third for the systemd service, the fourth for Docker. If the gateway uses a non-default folder, set it in `NETWORKHELM_GATEWAY_HOME`. In the desktop app the password is changed in the "Access from a browser" window with "Change".
+
+## Options
+
+| Option | Meaning |
+| --- | --- |
+| `--host`, `--port` | Address and port to listen on, `0.0.0.0` and `8443` by default. Behind a reverse proxy, `--host 127.0.0.1` |
+| `--public` | Answer any address, not only local networks. The authenticator code is then always asked |
+| `--code` | Ask for an authenticator app code |
+| `NETWORKHELM_GATEWAY_HOST`, `NETWORKHELM_GATEWAY_PORT` | Address and port through the environment. Command-line options take priority |
+| `NETWORKHELM_GATEWAY_PUBLIC`, `NETWORKHELM_GATEWAY_CODE` | `--public` and `--code` through the environment: `true` or `false`, `false` by default |
+| `NETWORKHELM_GATEWAY_HOME` | The gateway folder, `~/.networkhelm-gateway` by default, `/data` in Docker |
+| `NETWORKHELM_GATEWAY_PASSWORD` | The first-start password, and the new password for `--set-password` |
+| `NETWORKHELM_GATEWAY_CURRENT_PASSWORD` | The current password for `--set-password` without a terminal |
+| `NETWORKHELM_GATEWAY_WEB` | A folder with a build of `:app:webApp` to serve instead of the one inside the jar |
+| `JAVA_OPTS` | Java options for the archive scripts |
+
+## The gateway folder
+
+| File | Contents |
+| --- | --- |
+| `gateway.json` | the account |
+| `gateway.jks` | the key and the certificate |
+| `known-routers` | router fingerprints |
+| `schema/` | what the routers told about their menus |
+| `documents/` | settings, workspaces and table layouts of the gateway's browsers |
+| `secrets.json` | router passwords, encrypted with a key only the `admin` password gives |
+| `sync/`, `sync-tokens.json` | device synchronisation files and their tokens |
+| `logins.log` | login attempts |
+
+## Syncing devices through the gateway
+
+Since 1.4.0 the gateway stores encrypted synchronisation files for the app on phones and computers. The data is encrypted on the device with a key derived from the synchronisation password, and the gateway sees neither the data nor the key.
+
+On the device open "Settings", "Synchronisation...", "Set up..." and choose the "NetworkHelm gateway" service. Enter the gateway address (`https://<address>:8443`), "Password of the gateway" and, if the gateway asks for a code, "Code of the authenticator app". The device gets a token of its own. If the gateway asks for a code but the authenticator app is not set up for it yet, log in to the gateway page in a browser first and set up the code there. A new gateway password revokes the tokens of all devices, so they have to log in again.
+
+The gateway page itself does not synchronise and has no synchronisation button. All the gateway's browsers already work with the same data in its folder. That data and the device synchronisation files are stored separately. The desktop app with browser access open accepts device synchronisation as well.
 
 ## Directly on an OpenWrt router
 
-An OpenWrt router with LuCI (uhttpd with its ubus module, and rpcd) can serve NetworkHelm itself, without a gateway. The page then reaches that router alone, through `/ubus` of the same address, with the login of the router.
+An OpenWrt router with LuCI can serve the NetworkHelm page itself, without a gateway. Such a page reaches only that router, through `/ubus`. The package puts the page and the ACL file `/usr/share/rpcd/acl.d/networkhelm.json` on the router. That file gives root over `/ubus` what root has over SSH: every ubus object with its subscriptions, UCI and files. Without it the login gets only what the LuCI ACL allows.
 
-```bash
-./gradlew :app:webApp:openWrtPackage
-scp -O app/webApp/build/openwrt/networkhelm-openwrt-<version>.tar.gz root@192.168.1.1:/tmp/
-ssh root@192.168.1.1 'rm -rf /www/networkhelm && tar -xzf /tmp/networkhelm-openwrt-<version>.tar.gz -C / && rm /tmp/networkhelm-openwrt-<version>.tar.gz && /etc/init.d/rpcd reload'
-```
-
-Then open `http://192.168.1.1/networkhelm/` or `https://192.168.1.1/networkhelm/`. The package takes 19 MB of the flash, 6 MB to copy: see `df -h /overlay` first; a router with 16 MB of flash in all has no room for it. It also lays `/usr/share/rpcd/acl.d/networkhelm.json`, which gives root over `/ubus` what root has over SSH: every ubus object with its subscriptions, UCI and files; without it the login gets only the ACL of LuCI. A firmware upgrade keeps both when `/www/networkhelm` and the ACL file are listed in `/etc/sysupgrade.conf`.
-
-Such a page has no terminal and no files, which need SSH that a browser cannot open, and no windows of LuCI applications, which need a JavaScript engine of their own. The saved routers and the settings stay in the browser; a password lasts until the page is closed.
+Installation, flash space and the limits of such a page: [app/webApp/README.md](../app/webApp/README.md#on-an-openwrt-router).

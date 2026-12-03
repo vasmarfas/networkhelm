@@ -1,14 +1,52 @@
 # NetworkHelm in a browser: the page without a gateway
 
-The web app comes in two forms. Served by [the gateway](../../server/README.md), it reaches routers through a server that opens TCP, SSH and UDP connections for it. Served by a static host such as GitHub Pages, there is no server behind it: every request goes from the browser itself. This is the second form, built by `./gradlew :app:webApp:pagesBundle` into `app/webApp/build/pages`.
+The NetworkHelm page runs in a browser in three forms:
+
+- Through a gateway. The gateway connects to the routers on behalf of the browser, and almost everything the app has is there. It is described in [server/README.md](../../server/README.md).
+- On an OpenWrt router. The router serves the page itself, and the page reaches only that router.
+- On a static host: https://networkhelm.vasmarfas.com/ on GitHub Pages, or a copy of your own. There is no server behind the page, every request goes from the browser itself. This is where the demo routers live.
+
+This file is about the last two. Without a gateway a browser sends only HTTP, so some protocols are out of reach, see [What a page without a gateway cannot do](#what-a-page-without-a-gateway-cannot-do).
 
 **Русский:** [README.ru.md](README.ru.md)
 
-The page knows which form it is by `<meta name="networkhelm-mode" content="standalone">` in its `index.html`, which only the Pages bundle has. It saves the routers and the settings in the `localStorage` of the browser; a password is kept until the tab is closed. The bundle carries a web app manifest and a service worker, so a browser can install it as an app and open it without a network (the files come from the network while it is there and are kept).
+## On an OpenWrt router
 
-## Demo routers
+An OpenWrt router with LuCI (uhttpd with its ubus module, and rpcd) can serve NetworkHelm itself. The page reaches only that router, through `/ubus` of the same address, with the router's own login. The connection list already holds this router with the user root.
 
-On the first visit the list of the connection window holds six routers, one for each platform, and a Linux host:
+Build the package and install it on the router:
+
+```bash
+./gradlew :app:webApp:openWrtPackage
+scp -O app/webApp/build/openwrt/networkhelm-openwrt-<version>.tar.gz root@192.168.1.1:/tmp/
+ssh root@192.168.1.1 'rm -rf /www/networkhelm && tar -xzf /tmp/networkhelm-openwrt-<version>.tar.gz -C / && rm /tmp/networkhelm-openwrt-<version>.tar.gz && /etc/init.d/rpcd reload'
+```
+
+Then open `http://192.168.1.1/networkhelm/` or `https://192.168.1.1/networkhelm/`.
+
+The package takes 19 MB of flash, 6 MB to copy. Check the free space first: `df -h /overlay`. A router with 16 MB of flash in total has no room for it. The package carries only the WebAssembly build, without the JavaScript fallback, so the browser needs WebAssembly GC support.
+
+The package also installs the ACL file `/usr/share/rpcd/acl.d/networkhelm.json`. It gives root over `/ubus` what root has over SSH: every ubus object with its subscriptions, UCI and files. Without it the login gets only what the LuCI ACL allows, and some windows answer "Permission denied". A firmware upgrade keeps the page and the ACL if `/www/networkhelm` and the ACL file are listed in `/etc/sysupgrade.conf`.
+
+What such a page does not have:
+
+- A terminal and files. They need SSH, which a browser cannot open.
+- LuCI application windows. They need a JavaScript engine of their own, which only the app and the gateway have.
+- Synchronisation.
+
+The saved routers and settings stay in the browser. A password is kept until the page is closed.
+
+## On a static host
+
+`./gradlew :app:webApp:pagesBundle` builds the bundle for a static host into `app/webApp/build/pages`. The release publishes it at https://networkhelm.vasmarfas.com/ (GitHub Pages).
+
+The page keeps the saved routers and settings in the browser's `localStorage`. Saved passwords are there too, encrypted with a WebCrypto key that never leaves IndexedDB. The bundle has a web app manifest and a service worker, so a browser can install the page as an app and open it without a network. The page's files come from the network while it is there and are kept for when it is not.
+
+The page knows its form by the `<meta name="networkhelm-mode" content="standalone">` tag in `index.html`. Only the static host bundle has it.
+
+### Demo routers
+
+On the first visit the connection window lists six routers, one per platform, and a Linux host:
 
 | Host | Platform | Protocol |
 | --- | --- | --- |
@@ -20,40 +58,46 @@ On the first visit the list of the connection window holds six routers, one for 
 | `keenetic.demo` | Keenetic 5.1 | RCI |
 | `linux.demo` | Debian 12 with Proxmox VE 8.2 | SSH |
 
-They exist in the memory of the page, any password opens them, and a new connection starts from the data given in `core/.../demo/`: what one connection changed, the next does not find. Lists take add, set, remove and move; Safe Mode of the RouterOS demo takes the changes back; ping, traceroute and the traffic of an interface answer with rows. The addresses are those of documentation (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) and the MAC addresses 00:00:5E:00:53:xx, the range RFC 7042 sets aside for it. The rows of each platform carry the columns of its packs, so the windows look as they do on a real device; menus the demo has no data for are not shown.
+They live in the page's memory and open with any password. Every connection starts from the data in `core/.../demo/`, so the next connection does not see what the previous one changed. Lists take add, edit, remove and move. Safe Mode on the RouterOS demo rolls changes back. Ping, traceroute and interface traffic answer with rows.
 
-The RouterOS demo has rows or settings for every entry of the menu of RouterOS 7.24 on a hAP ax^3 with all optional packages (container, dude, iot, cmr, openflow, netinstall), except the legacy Wireless and CAPsMAN menus, and for every tab of their windows. The buttons that run a command on the router (Reset Counters, Release, Make Static) are shown and do nothing here.
+The addresses come from the documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24), the MAC addresses from 00:00:5E:00:53:xx, the range RFC 7042 sets aside for examples. The rows of each platform carry the columns of its packs, so the windows look as they do on a real device. Menus the demo has no data for are hidden.
 
-The Linux host opens over SSH although a page cannot speak it: the demo lives in the page itself. It has every window of a Linux host: the dashboard, interfaces, addresses, routes, sockets, services, processes, storage, packages, ufw and nftables, the logs, the VPN servers and clients with the panel of connections, whose sessions count their bytes up, the proxies, Docker and Podman with containers, images, volumes, networks, stacks and pods, and Proxmox VE with its guests, snapshots, backups and tasks. The wizards answer with the files a real host would give; what needs a live SSH channel (the terminal of a container, the console of a guest, file transfers) is not there.
+The RouterOS demo has rows or settings for every menu entry of RouterOS 7.24 on a hAP ax^3 with all optional packages (container, dude, iot, cmr, openflow, netinstall), and for every tab of their windows. The exception is the legacy Wireless and CAPsMAN menus. Buttons that run a command on the router (Reset Counters, Release, Make Static) are shown and do nothing.
 
-## Real devices
+The Linux host opens over SSH even though the page cannot speak SSH: the demo lives in the page itself. It has every Linux host window: the dashboard, interfaces, addresses, routes, sockets, services, processes, storage, packages, ufw and nftables, logs, VPN servers and clients with the connections panel (sessions count their bytes), proxies, Docker and Podman with containers, images, volumes, networks, stacks and pods, and Proxmox VE with guests, snapshots, backups and tasks. The wizards answer with the files a real host would give. What needs a live SSH channel (a container terminal, a guest console, file transfers) is not in the demo.
 
-The page sends the HTTP of the drivers through `fetch`, so the REST of RouterOS, `/ubus` of OpenWrt and the APIs of OPNsense, pfSense, VyOS and Keenetic go the way they go from the desktop app. What the browser lets through is another matter, and it does not tell which of the limits it applied:
+### Real devices
 
-- **CORS.** A page reads the answer of another origin only if the answer says so. The REST of RouterOS answers without `Access-Control-Allow-Origin`, and the preflight request of the browser (the `Authorization` and `Content-Type: application/json` headers make one) gets `503`. Measured on RouterOS 7.26 on the lab router. `/ubus` of OpenWrt 25.12 answers without the header as well; users report that `option ubus_cors '1'` in the `main` section of `/etc/config/uhttpd` turns it on, which was not tried on the lab. OPNsense, pfSense, VyOS and Keenetic were not measured, there is no such device in the lab. The `allow-origin` setting of the VyOS API is for its GraphQL endpoint, not for the REST calls, as a bug report of VyOS 1.4.0 says. A reverse proxy that answers `OPTIONS` with `204` and puts `Access-Control-Allow-Origin`, `-Headers` and `-Methods` on the answers makes any of these APIs readable.
-- **Mixed content.** Pages is served over HTTPS, so a page cannot fetch `http://` addresses; `http://localhost` and `http://127.0.0.1` are the exception.
-- **Certificates.** The browser checks the certificate of the device and offers no way to pin it. A self-signed one fails until the same browser has opened the address once and accepted it.
-- **Local network.** Recent Chrome asks the user before a public page reaches an address of a private network.
+The page sends the drivers' requests through `fetch`. The RouterOS REST API, OpenWrt `/ubus` and the OPNsense, pfSense, VyOS and Keenetic APIs go out the same way as from the app. Whether the answer reaches the page is up to the browser, and it does not say which limit stopped it:
 
-A device the browser does not let through fails with one message that names these causes. The error cannot be told apart further: for `fetch` all of them are the same `TypeError`.
+- **CORS.** A page reads an answer from another origin only if the answer allows it. The RouterOS REST API answers without `Access-Control-Allow-Origin`, and answers the browser's preflight request (the `Authorization` and `Content-Type: application/json` headers trigger one) with `503`. I checked this on RouterOS 7.26 in the lab. OpenWrt 25.12 `/ubus` answers without the header as well. Users report that `option ubus_cors '1'` in the `main` section of `/etc/config/uhttpd` turns it on, I have not tried it in the lab. I have not checked OPNsense, pfSense, VyOS and Keenetic: there are no such devices in the lab. The `allow-origin` setting of the VyOS API applies to GraphQL and not to the REST calls, as a VyOS 1.4.0 bug report says. Any of these APIs becomes readable behind a reverse proxy that answers `OPTIONS` with `204` and adds `Access-Control-Allow-Origin`, `-Headers` and `-Methods` to the answers.
+- **Mixed content.** The page is served over HTTPS, so it cannot fetch `http://` addresses. The exception is `http://localhost` and `http://127.0.0.1`.
+- **Certificates.** The browser checks the device certificate, and there is no way to pin its fingerprint. A self-signed certificate fails until you open the device address in the same browser and accept the warning.
+- **Local network.** Recent Chrome asks for permission before a public page reaches a private network address.
 
-## What a page cannot do at all
+If the browser does not let the page reach a device, the page shows one message that lists all these causes. They cannot be told apart further: for `fetch` all of them are the same `TypeError`.
 
-These are not HTTP, and a browser sends nothing else, however the page is served:
+### Synchronisation
+
+The page synchronises the same way as the app: "Settings", "Synchronisation...". Signing in to Dropbox, Yandex Disk and iCloud opens a separate window, so the browser has to allow pop-ups. This sign-in works only at https://networkhelm.vasmarfas.com/, a copy of the page at another address cannot sign in to the clouds. Google Drive is not available on the page. A WebDAV or S3 server has to let the page in (CORS).
+
+### Publishing
+
+`.github/workflows/build_web.yml` builds the bundle. The release publishes it on GitHub Pages, except for prereleases, and attaches `NetworkHelm-web-<version>.zip` to the release. The archive holds the same bundle. Unpacked on any static host over HTTPS, it gives the same page. The service worker runs only over HTTPS or on `localhost`. The repository's Pages settings must deploy from GitHub Actions.
+
+The paths in the bundle are relative, so the page also works at an address like `https://<user>.github.io/<repository>/`.
+
+## What a page without a gateway cannot do
+
+A browser sends only HTTP, however the page is served. These protocols are out of its reach:
 
 | Protocol | Needed for |
 | --- | --- |
-| RouterOS API, API-SSL (8728, 8729) | the binary API of RouterOS |
-| TCP 8291 | the protocol of WinBox |
-| SSH, SFTP (22) | terminal, files, OpenWrt over SSH, Safe Mode of RouterOS before 7.18 |
-| MAC-Telnet, MNDP (UDP) | routers by their MAC address, the list of neighbors |
-| SNMP (UDP 161) | devices read over SNMP |
+| RouterOS API, API-SSL (8728, 8729) | the RouterOS binary API |
+| TCP 8291 | the WinBox protocol |
+| SSH, SFTP (22) | terminal, files, OpenWrt over SSH, RouterOS Safe Mode before 7.18 |
+| MAC-Telnet, MNDP (UDP) | routers by MAC address, the neighbor list |
+| SNMP (UDP 161) | devices over SNMP |
 | SSDP (UDP 1900) | finding UPnP devices |
 
-The connection window greys these protocols out on the page. Direct Sockets, the browser API that opens TCP and UDP, exists only for installed Isolated Web Apps of Chrome, not for a page. All of them work through the gateway, which opens them from its own computer; the page of a gateway offers what the gateway says it can.
-
-## Publishing
-
-`.github/workflows/build_web.yml` builds the bundle. The release workflow publishes it on GitHub Pages, except for prereleases, and attaches `NetworkHelm-web-<version>.zip` to the release. That archive is the same bundle: unpacked on any static host over HTTPS (the service worker needs it, `localhost` excepted), it makes the same page. The repository needs Pages set to deploy from GitHub Actions.
-
-The paths of the bundle are relative, so the page works under `https://<user>.github.io/<repository>/`.
+The connection window greys these protocols out. Direct Sockets, the browser API for TCP and UDP, exists only for installed Isolated Web Apps in Chrome, not for an ordinary page. Through a gateway all of these work: the gateway opens the connections from its own computer.

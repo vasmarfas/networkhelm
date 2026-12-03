@@ -1,122 +1,151 @@
 # NetworkHelm
 
-A program for managing routers. It is modelled on WinBox: a menu tree on the left, tabbed windows on the right, tables that update while you look at them. It runs on Windows, macOS, Linux, Android and in a browser, and it talks to more than MikroTik: OpenWrt, OPNsense, pfSense and VyOS as well. The project is independent; MikroTik and the other router makers have nothing to do with it.
+An app for setting up routers from a computer, a phone, a tablet or a browser. With MikroTik it works like WinBox: the menu on the left, windows with tabs, tables that update by themselves. Besides MikroTik it handles OpenWrt, OPNsense, pfSense, VyOS, Keenetic and Linux servers over SSH.
 
-I tested it mostly on virtual routers (the table below says which ones), so a real device may still surprise it. If something does not open or is awkward to use, please open an [issue](https://github.com/vasmarfas/networkhelm/issues).
+Free for personal and other noncommercial use. No account, no ads, no analytics. The project is independent: MikroTik and the other router makers have nothing to do with it.
 
-**Русский:** [README.ru.md](README.ru.md) · **Telegram chat:** [@vasmarfas_chat](https://t.me/vasmarfas_chat)
+**Русский:** [README.ru.md](README.ru.md) · **Telegram chat:** [@vasmarfas_chat](https://t.me/vasmarfas_chat) · **Bugs and wishes:** [Issues](https://github.com/vasmarfas/networkhelm/issues)
 
 ![The window of an interface](.github/screenshots/interfaces-dialog.png)
 
-## Which routers it works with
+## Download
 
-| Router | What you can do | Tested on |
+The easiest way is [networkhelm.vasmarfas.com/download](https://networkhelm.vasmarfas.com/download): the page offers the file or the store for your system.
+
+| System | Where |
+| --- | --- |
+| Android | [Google Play](https://play.google.com/store/apps/details?id=com.vasmarfas.networkhelm), or the APK from the [releases](https://github.com/vasmarfas/networkhelm/releases) |
+| iPhone, iPad, Mac | [App Store](https://apps.apple.com/app/id6832219383) |
+| Windows | [Microsoft Store](https://apps.microsoft.com/detail/9N9L8MS1M008), or the installer `windows-setup.exe`, the portable `windows-portable.zip` or the MSI from the [releases](https://github.com/vasmarfas/networkhelm/releases) |
+| macOS | DMG: `macos-arm64` for Apple silicon, `macos-x64` for Intel |
+| Linux | DEB, RPM or AppImage |
+| Browser | [networkhelm.vasmarfas.com](https://networkhelm.vasmarfas.com) opens without installing, with made-up routers. To reach your own routers from a browser you need the gateway, see [below](#in-a-browser) |
+
+The stores check every version for a few days, so a new version shows up on the releases page first. The notes of a release start with a table of the files: a row is the processor, a column is the system.
+
+**The portable Windows build** needs no install. Unpack `windows-portable.zip` anywhere, a USB stick will do, and start `NetworkHelm.exe` in the `NetworkHelm` folder. Settings, routers and passwords stay next to it in the `NetworkHelm data` folder, nothing goes to the user profile or the registry. Passwords are encrypted for the Windows account and open only for the same user on the same computer. To update, unpack the new archive and move the `NetworkHelm data` folder into it. Unpacked, the app takes about 390 MB.
+
+**The `legacy` files** are for 64-bit Windows 7 SP1 and 8. They draw the windows with the processor, without the graphics card. A user has already run them on Windows 7.
+
+**The `arm64` files** are for Windows and Linux on ARM processors. I have not run them on such hardware yet. If you try, please tell me how it went.
+
+### What you need to run it
+
+- Windows 10 or newer, 64-bit. Windows 7 SP1 and 8 only with the `legacy` files. 32-bit Windows, XP and Vista are out: Skiko, the library that draws the windows, does not build for them.
+- macOS 12 or newer.
+- Linux on x86_64 or arm64 with glibc 2.28 or newer: Debian 10, Ubuntu 20.04, RHEL 8. The AppImage needs FUSE (`fuse3` or `fuse`), without it start the AppImage with `--appimage-extract-and-run`.
+- Android 8.0 or newer, iOS 15 or newer.
+- Browser: Chrome and Edge 119, Firefox 120, Safari 18.2 or newer. Browsers from about 2021 on (Chrome 85, Firefox 79, Safari 14.1) get a fallback build, which is slower.
+
+## First connection
+
+1. Start the app. The connection window opens.
+2. Type the address of the router: its IP address or name. A port is needed only if it is not the standard one. The app checks which ports answer, finds out the kind of device and picks the protocol.
+3. Enter the user name and password of the router. Remember the password keeps it in the protected storage of the system.
+4. Press Connect.
+
+If the connection is not encrypted (the API on port 8728, HTTP, SNMP v2c), the app warns about it, and the window of the router carries a Not encrypted label. On MikroTik a click on it opens Prepare router, which turns on the encrypted API-SSL. What to turn on on the router itself, and what to do if it does not connect, is in the [guide](GUIDE.md).
+
+![The connection window](.github/screenshots/connect-dark.png) ![The list on a phone](.github/screenshots/phone-window.png)
+
+## What it does
+
+**Windows like on the router.** A menu with search (Alt+F), windows with tabs, Apply and OK buttons. Fields, tabs and columns come from the router, so the sections of a new RouterOS version show up without an update of the app. Settings has a mode Menu and windows as in WinBox: the router itself builds the menu, the windows and their buttons, as it does for WinBox.
+
+**Fast.** A MikroTik router logged in to before opens in under a second: 0.37 s on a virtual CHR, 0.5-0.7 s on an RB951Ui-2HnD, 0.03 s instead of 6-7 s on RouterOS 6.49. Firewall opens in 0.14 s on the RB951Ui. On a computer the app takes about 400 MB of memory at the connection window.
+
+**Changes without risk.** Before Apply you see the command the change will run. A value the router will not take is marked before anything is sent. Safe Mode is on wherever the router supports it: if the connection drops, the router rolls the change back by itself. Where it does not, the app says so. A journal of the changes of the session, undo and redo.
+
+**Tables.** They update live. Filter, sort, choose columns. Selected rows copy as `add` commands, text, CSV or JSON.
+
+**Terminal and files.** An SSH terminal with snippets in folders, the files of the router over SFTP with an editor, SSH tunnels, connecting through another router, keys from ssh-agent.
+
+**Many routers.** Saved connections in a tree of folders, with a panel of them beside the window of a router. The tabs of other routers keep working in the background. One search across all connected routers: by address, network, MAC or text. Comparing configurations. Import of CSV and of the WinBox address book (`Addresses.cdb`, the export of WinBox 3), export under a master password. MikroTik routers on the local network show up by themselves on the Neighbors tab, and a subnet can be scanned.
+
+**A configuration without the router.** A RouterOS `/export`, an OpenWrt backup, a UCI file or a Keenetic running-config opens in the same windows, and two of them can be compared.
+
+**MikroTik tools.** Ping, Traceroute, Torch, Profile, Packet Sniffer and traffic graphs. Over port 8291 the router's own windows open.
+
+**Network tools.** They run on the device itself and need no router: ping with a graph and a path MTU search, traceroute, port and network scanners, DNS, Whois, IP details, a speed test, Wake-on-LAN, a subnet calculator and splitter, a port reference, the vendor of a MAC, IP to HEX for DHCP options, a password generator.
+
+**Sync between your devices.** Routers, settings, themes, snippets and tunnels travel through a Syncthing folder, a cloud (Dropbox, Google Drive, Yandex Disk, iCloud, WebDAV, S3), a Git repository or your own NetworkHelm gateway. Off by default. Only encrypted files leave the device, and the passwords of routers only with a separate box ticked.
+
+**Themes.** Modern, Material with a colour of your own or of the system, and the look of WinBox 3. Each one light and dark, and an editor for a theme of your own.
+
+**Updates.** The app tells you when the router sees a new RouterOS and when a new NetworkHelm is out. If GitHub does not answer, nothing is shown. What goes out for this is in the [privacy policy](privacy-policy.md).
+
+![Themes](.github/screenshots/themes.png)
+
+![Search across routers](.github/screenshots/router-search.png)
+
+## Which devices it works with
+
+| Device | What you can do | Tested on |
 | --- | --- | --- |
-| MikroTik RouterOS 7 | view and change | virtual routers (CHR): a recent one, 7.25 and 7.17.2 |
+| MikroTik RouterOS 7 | view and change | RB951Ui-2HnD on 7.25, virtual CHR 7.25, 7.17.2 and a fresh beta |
 | MikroTik RouterOS 6 | view and change | CHR 6.49.23 and 6.42.12 |
 | OpenWrt | view and change | 25.12 and 24.10 in virtual machines, a Wi-Fi router on 25.12 |
 | OPNsense | view and change | 24.7 and 26.7 in virtual machines |
 | pfSense | view and change | CE 2.7.2 in a virtual machine |
-| VyOS 1.4 and later | view and change | rolling 2026.10.23 in a virtual machine |
-| Teltonika RutOS | like OpenWrt, plus an LTE window | not tested |
-| Keenetic, Netcraze (one KeeneticOS) | view and change, the menu of the web interface in the words of the router and by its components: connections to the provider, WireGuard, OpenVPN and IP tunnels, the IPv4 and IPv6 firewall, schedules, LEDs and buttons, firmware updates, SMS and USSD; all settings from its CLI, windows and command line over SSH, comparison of the running-config | Keenetic Launcher (KN-1221) with KeeneticOS 5.1.6 and 5.1.8 |
-| Linux over SSH | view and change: dashboard, interfaces and VLANs, addresses, routes kept in NetworkManager, netplan, systemd-networkd or ifupdown, the firewall (ufw, firewalld, nftables, iptables), storage and SMART, listening ports, packages, services, root through sudo; VPN servers and clients (WireGuard, AmneziaWG, OpenVPN, strongSwan and Libreswan IPsec, L2TP, ocserv and OpenConnect, PPTP, SSTP, Tailscale, ZeroTier) with a panel of the connections; proxies (Squid, tinyproxy, Dante, 3proxy, shadowsocks-libev, sing-box, Xray, the proxy of the system); Docker and Podman: containers, images, volumes, networks and Compose stacks in one window, installed from the overview; a node of Proxmox VE: guests, snapshots, backups and tasks | Debian 12, Ubuntu 24.04, Fedora 44, Rocky Linux 9, Alpine 3.24, Arch Linux, openSUSE Leap 16 in LXC containers; reading on the OpenWrt virtual machines |
-| SNMP | walk the agent to find what it has (a "MIB" group of windows with names from the standard MIBs), view it, change any writable value, create and remove rows of tables with RowStatus | reading on the Wi-Fi router, walking and writing on net-snmp in a virtual machine |
-| UPnP, TR-064 | view only | UPnP on the Wi-Fi router, TR-064 not tested |
+| VyOS 1.4 and newer | view and change | rolling 2026.10.23 in a virtual machine |
+| Teltonika RutOS | as OpenWrt, plus an LTE window | not tested |
+| Keenetic, Netcraze | view and change: the menu of the web interface, internet connections, VPN, firewall, firmware update, SMS and USSD, the command line over SSH | Keenetic Launcher (KN-1221) with KeeneticOS 5.1.6 and 5.1.8 |
+| Linux over SSH | view and change: system monitor, network and routes, firewall, disks, services and packages, VPN, proxies, Docker and Podman, Proxmox VE | Debian 12, Ubuntu 24.04, Fedora 44, Rocky Linux 9, Alpine 3.24, Arch Linux, openSUSE Leap 16 |
+| SNMP | find what an agent has, view and change values, create and delete table rows | a Wi-Fi router, net-snmp in a virtual machine |
+| UPnP, TR-064 | view only | UPnP on a Wi-Fi router, TR-064 not tested |
 
-"Not tested" means I never had the real device, and the driver only runs against answers I built from the vendor's description. If you have one, tell me how it went: [SUPPORT.md](SUPPORT.md).
+Not tested means the code passed tests on answers written from the maker's documentation, and I had no real device. If you have one, please tell me how it went: [SUPPORT.md](SUPPORT.md). Each device, and what to turn on on it for a connection, is described in the [guide](GUIDE.md).
 
-For MikroTik the program connects over the WinBox port 8291 (it is tried first whenever the port answers), the API (encrypted or not), REST and SSH, and to a router that has no IP address yet over its MAC address. Which of these to turn on at the router itself is in the [guide](GUIDE.md).
-
-## What it does
-
-- Shows the menus and windows of a router the way WinBox users know them: a menu tree with search (Alt+F), windows with tabs, dialogs with Apply and OK. Tabs, the order and labels of fields and the columns of tables come from the router itself, so the sections of a new RouterOS version appear without updating the program.
-- Updates tables live. Rows can be filtered, sorted and shown in the columns you choose, and the selected ones copied as ready `add` commands, as text, CSV or JSON.
-- Shows the command an edit will run before you press Apply, marks a value the router would refuse, and keeps a journal of the edits of the session.
-- Turns on Safe Mode wherever the router can take an edit back when the connection drops. Where it cannot, the program says so.
-- Has a terminal over SSH with ready-made commands, and the files of a router over SFTP with a viewer and an editor (highlighting, search and replace, saving back to the router). SSH tunnels, connections through another router and keys from ssh-agent work too.
-- Shows the log of a router coloured by severity, and searches all connected routers at once by address, network, MAC address or text.
-- Opens a saved configuration without a router (`/export` of RouterOS, an OpenWrt backup or a UCI file) in the same windows and compares it with another one.
-- Keeps an address book with groups, imports a CSV file or the address book of WinBox (Addresses.cdb, an export of WinBox 3), and exports it under a master password. MikroTik routers on the local network show up by themselves (the Neighbors tab), and a subnet can be scanned.
-- Synchronises the saved routers, trusted fingerprints, settings, themes, snippets, Docker templates, workspaces and tunnels between your devices through a folder that Syncthing or the client of a cloud keeps alike, Dropbox, Google Drive, Yandex Disk, iCloud, WebDAV, S3, a Git repository or your NetworkHelm gateway, one of them or several at once; edits of different fields of one record on two devices both stay. It is off until you set it up; then only encrypted files (Argon2id and XChaCha20-Poly1305 of libsodium) go to the services you chose, and the passwords of the routers go only with a separate box ticked.
-- For RouterOS there are Ping, Traceroute, Torch, Profile, Packet Sniffer and traffic graphs. Over port 8291 they open as the router's own windows and refresh by themselves.
-- Has network tools that work on the device itself, whatever router is connected: ping with a chart and a path MTU search, traceroute with host names, port and LAN scanners, DNS lookup, Whois over RDAP and port 43, IP info, speed test, Wake-on-LAN, a subnet calculator that takes ranges, a subnet splitter, a transfer time calculator, a port reference, a MAC vendor lookup and an IP ↔ HEX converter for DHCP options. The page in a browser keeps those that need no sockets.
-- Tells you in the toolbar when the router reports a newer RouterOS and when GitHub has a newer release of the program (the desktop and Android apps look once, at start). Without an answer nothing is shown. The "Check For Updates" window changes the channel at once and shows the list of changes of the offered version: over port 8291 the text comes from the router, otherwise the desktop and Android apps ask MikroTik's server while the window is open (the [privacy policy](privacy-policy.md) says what goes out).
-
-![The firewall of VyOS](.github/screenshots/vyos-firewall.png)
-
-![A search across routers](.github/screenshots/router-search.png)
-
-## Download
-
-The app is also in [Google Play](https://play.google.com/store/apps/details?id=com.vasmarfas.networkhelm), the [App Store](https://apps.apple.com/app/id6832219383) and the [Microsoft Store](https://apps.microsoft.com/detail/9N9L8MS1M008). Store reviews take days, so a new version reaches the releases page first.
-
-Everything is on the [releases](https://github.com/vasmarfas/networkhelm/releases) page. The description of each release opens with a table, processors in the rows and systems in the columns. There are a lot of files, so here is what to take:
-
-- Windows: the installer (`windows-setup.exe`), the portable archive (`windows-portable.zip`) or an MSI.
-- macOS: a DMG for Apple silicon (`macos-arm64`) or for Intel (`macos-x64`).
-- Linux: a DEB or RPM package, or an AppImage.
-- Android: the APK.
-- iOS: the [App Store](https://apps.apple.com/app/id6832219383), or the Xcode project in `app/iosApp`.
-- Browser: https://networkhelm.vasmarfas.com opens without any install and has made-up routers on it. It is there to show how the program looks; your own routers are opened in a browser through a gateway, see below.
-
-The portable archive needs no install. Unpack it anywhere, a USB stick included, and start `NetworkHelm.exe` in the `NetworkHelm` folder (about 390 MB unpacked). Settings, routers and passwords stay in the `NetworkHelm data` folder beside it, and the program writes nothing to the user profile or the registry: only Java keeps its temporary files in `%TEMP%`. Saved passwords are encrypted for the Windows account (DPAPI) and open only for the same user on the same computer. To update, unpack the new archive and move the `NetworkHelm data` folder into it. The AppImage mounts itself through FUSE and needs `fusermount` from the `fuse3` or `fuse` package; without FUSE, start it with `--appimage-extract-and-run`.
-
-Files marked `legacy` are built for 64-bit Windows 7 SP1 and 8 (on Java 17) and draw their windows on the processor, without the graphics card; a user has run them on 64-bit Windows 7. Files marked `arm64` are for Windows and Linux on ARM processors; I have not been able to run them on such hardware yet. If you try one, tell me how it went.
-
-### What you need to run it
-
-Windows 10 or newer, 64-bit (on older Windows the installer stops with a message about the version of Windows), macOS 12 or newer, Linux on x86_64 or arm64 with glibc 2.28 or newer (Debian 10, Ubuntu 20.04, RHEL 8), Android 8.0 or newer, iOS 15 or newer. Windows XP and Vista are not supported, and neither is 32-bit Windows: Skiko, the library that draws the windows, has no build for it.
-
-In a browser the app runs as WebAssembly where the browser has WebAssembly GC: Chrome and Edge 119, Firefox 120, Safari 18.2 (on an iPhone or iPad that is iOS 18.2). Older browsers get a JavaScript build instead. It is slower and needs a browser of about 2021 or newer (Chrome 85, Firefox 79, Safari 14.1).
-
-## First connection
-
-1. Start the program. The connection window opens.
-2. Type the address of the router: a name or an IP address, with a port only if it is not the standard one. Almost at once the program checks which ports answer, recognizes the device and picks a protocol. Ports that gave no answer are grey in the list of protocols.
-3. Enter the login and password of the router. The "Remember the password" box keeps the password in the protected storage of the system.
-4. Press "Connect".
-
-If the connection goes over a protocol without encryption (the API on port 8728, HTTP, SNMP v2c), a warning appears under the fields and the main window carries a "Not encrypted" mark. On a MikroTik you can click that mark: it opens the "Prepare router" window, which turns on the encrypted API-SSL. Something went wrong? The [guide](GUIDE.md) has a section called "When something does not work".
-
-![The connection window](.github/screenshots/connect-dark.png) ![A list on a phone](.github/screenshots/phone-window.png)
+The app connects to MikroTik over the WinBox port 8291, over the API with or without encryption, over REST and SSH. A router without an IP address can be reached by its MAC address.
 
 ## In a browser
 
-A browser cannot open connections to routers on its own, so a small program called the gateway stands between the two. The simplest way to get one is the desktop app: "Settings", "Access from a browser…", set a password and press "Open the access". After that NetworkHelm opens in the browser of a phone, a tablet or another computer on the network, at the address the same window shows. The browser works with the list of routers and the passwords of that computer.
+A browser cannot connect to routers by itself, so a small program has to stand between them, the gateway. The easiest way is to turn it on in the app on a computer:
 
-The gateway can also run on its own: as an archive with its own Java for Windows and Linux, as a jar (Java 17 or newer is needed) or as a Docker container. An OpenWrt router can serve the page itself, without a gateway, but a page served that way has no terminal and no files. Details are in the [guide](GUIDE.md); the gateway with all its options is described in [server/README.md](server/README.md), the page without a gateway in [app/webApp/README.md](app/webApp/README.md).
+1. Open Settings, Access from a browser.
+2. Set a password and press Open the access.
+3. In the browser of a phone, a tablet or another computer open the address this window shows.
+
+The browser then works with the routers and passwords of that computer.
+
+The gateway also runs on its own: as an archive with its own Java for Windows and Linux, as a jar (Java 17 or newer) or as a Docker container. An OpenWrt router can serve the page by itself, without a gateway, but then without the terminal and files. Details: the gateway in [server/README.md](server/README.md), the page without a gateway in [app/webApp/README.md](app/webApp/README.md).
 
 ## How it works
 
-The program talks to routers through the interfaces they publish themselves, and asks the router wherever it can. Fields and their choices come from `/console/inspect` on RouterOS 7, from the OpenAPI of pfSense, from the forms of LuCI on OpenWrt. The layout of RouterOS 7 windows (tabs, the order and labels of fields, the columns of lists) is read from the interface descriptions the router serves to its own clients; where it serves none, the interface packs from the `packs` folder are used.
+The app talks to a router through the interfaces the router publishes itself, and asks it everything it can tell about its settings. Fields and allowed values come from `/console/inspect` in RouterOS 7, OpenAPI in pfSense, LuCI forms in OpenWrt. The layout of RouterOS windows (tabs, the order and labels of fields, columns) comes from the interface descriptions the router gives its clients. Where the router does not give them, the app takes the packs in the `packs` folder.
 
-What the console and the API do not print and WinBox shows (the Resources tab, the dashboard of a controller, the columns of read-only tables) comes from the object model of port 8291, where the router has WinBox turned on. Windows that have no menu in the console are opened through the same port, and edited there too unless they are read-only.
+What the console and the API do not show and WinBox does (the Resources tab, read-only columns, windows without an item in the console menu) comes over port 8291, if WinBox is enabled on the router.
 
-The client for port 8291 is written from public descriptions of the protocol. No code, file or recorded traffic of WinBox is used.
+The client for port 8291 is written from public descriptions of the protocol. It contains no WinBox code, files or recorded traffic.
 
 ## Building from source
 
-Gradle provisions the JDK through the toolchain resolver: JDK 21 for the build and the JetBrains Runtime for the desktop app. The Android app needs the Android SDK, the iOS app a Mac with Xcode.
+Gradle downloads JDK 21 for the build and the JetBrains Runtime for the desktop app by itself. Android needs the Android SDK, iOS needs a Mac with Xcode.
 
-| Target | Command |
+| What | Command |
 | --- | --- |
-| Desktop | `./gradlew :app:desktopApp:run`, with Compose Hot Reload `./gradlew :app:desktopApp:hotRun --auto` |
+| Computer | `./gradlew :app:desktopApp:run`, with Compose Hot Reload `./gradlew :app:desktopApp:hotRun --auto` |
 | Android | `./gradlew :app:androidApp:assembleDebug` |
-| Browser (Wasm) | `./gradlew :server:run`, then `https://localhost:8443`: the gateway serves the web app and reaches the routers for it |
-| Browser without a gateway | `./gradlew :app:webApp:pagesBundle`: the page for a static host such as GitHub Pages, with demo routers, a demo Linux host and the devices the browser lets it reach |
-| iOS | `tools/ios/build-ssh.sh` once, then open `app/iosApp` in Xcode |
+| Browser through the gateway | `./gradlew :server:run`, then `https://localhost:8443` |
+| Browser without a gateway | `./gradlew :app:webApp:pagesBundle`: a page for static hosting such as GitHub Pages, with the demo routers |
+| iOS | once `tools/ios/build-ssh.sh`, then open `app/iosApp` in Xcode |
 
-One Kotlin Multiplatform and Compose Multiplatform codebase builds for all of these systems.
+One code base in Kotlin Multiplatform and Compose Multiplatform builds for all of these systems.
 
 ## Privacy, terms, support
 
-The app sends nothing to the developer: there is no account, and no analytics or crash reports either. What it stores and where is described in [privacy-policy.md](privacy-policy.md), the terms of use are in [terms.md](terms.md), and how to support the project is in [SUPPORT.md](SUPPORT.md).
+The app sends nothing to the developer: no account, no analytics, no crash reports. What it keeps and where is in [privacy-policy.md](privacy-policy.md), the terms of use in [terms.md](terms.md), how to support the project in [SUPPORT.md](SUPPORT.md).
 
 ## License
 
-The source is available for viewing (source-available) under [PolyForm Noncommercial License 1.0.0](LICENSE) with the additions in [NOTICE.md](NOTICE.md). Personal and other noncommercial use is free, commercial use needs a separate agreement. A fork may not be renamed or distributed as a separate product. Pull requests are welcome, and forking to prepare one is the normal way to contribute; the contribution terms and the clean-room rule every contribution follows are in [NOTICE.md](NOTICE.md). Third-party components are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+The source code is available to read (source-available) under the [PolyForm Noncommercial License 1.0.0](LICENSE) with the additions in [NOTICE.md](NOTICE.md).
+
+- Personal and other noncommercial use is free. Commercial use needs a separate agreement.
+- A fork may not be renamed and distributed as a product of its own.
+- Pull requests are welcome, and a fork for them is the usual way. The terms of a contribution and the clean room rule every contribution must follow are in [NOTICE.md](NOTICE.md).
+
+Third-party components are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Trademarks
 
-MikroTik, RouterOS, WinBox and RouterBOARD are trademarks of SIA Mikrotīkls. OpenWrt is a registered trademark of Software Freedom Conservancy. OPNsense, pfSense, VyOS, Keenetic, Netcraze, Teltonika and FRITZ!Box belong to their owners. NetworkHelm is an independent project, not affiliated with, endorsed by or sponsored by any of them.
+MikroTik, RouterOS, WinBox and RouterBOARD are trademarks of SIA Mikrotīkls. OpenWrt is a registered trademark of Software Freedom Conservancy. OPNsense, pfSense, VyOS, Keenetic, Netcraze, Teltonika and FRITZ!Box belong to their owners. NetworkHelm is an independent project: none of them is affiliated with it, endorsed it or sponsors it.
