@@ -47,6 +47,8 @@ internal class Live(
     val commands: List<String> = emptyList(),
     val run: (suspend (String, Map<String, String>) -> Unit)? = null,
     val events: (() -> Flow<Unit>)? = null,
+    // a list that changes only by an edit, as the packages put in, is read seldom, and again at once after an edit made here
+    val slow: Boolean = false,
 )
 
 internal class LiveLists(private val ubus: Ubus, private val uci: Uci, private val facts: OpenWrtFacts) {
@@ -101,16 +103,17 @@ internal class LiveLists(private val ubus: Ubus, private val uci: Uci, private v
             commands = listOf("start", "stop", "restart", "reload", "enable", "disable"),
             run = ::initScripts,
         ),
-        "status/packages" to Live(listOf("name", "version"), ::packages, writable = listOf("name"), add = ::install, remove = ::uninstall),
+        "status/packages" to Live(listOf("name", "version"), ::packages, writable = listOf("name"), add = ::install, remove = ::uninstall, slow = true),
         "status/files" to Live(
             listOf("name", "type", "size", "last-modified"),
             ::files,
             remove = ::removeFiles,
             commands = listOf("backup", "upgrade", "sftp"),
             run = ::fileCommand,
+            slow = true,
         ),
-        "status/scheduler" to Live(TASK, ::tasks, writable = TASK, add = ::addTask, set = ::setTask, remove = ::removeTasks),
-        "status/ssh-keys" to Live(listOf("user", "key-type", "bits", "key-owner", "key"), ::sshKeys, writable = listOf("user", "key"), add = ::addSshKey, remove = ::removeSshKeys),
+        "status/scheduler" to Live(TASK, ::tasks, writable = TASK, add = ::addTask, set = ::setTask, remove = ::removeTasks, slow = true),
+        "status/ssh-keys" to Live(listOf("user", "key-type", "bits", "key-owner", "key"), ::sshKeys, writable = listOf("user", "key"), add = ::addSshKey, remove = ::removeSshKeys, slow = true),
         "status/resource" to Live(
             listOf(
                 "uptime", "version", "revision", "board-name", "architecture-name", "cpu", "kernel", "load", "load-average", "free-memory", "total-memory",
@@ -145,6 +148,8 @@ internal class LiveLists(private val ubus: Ubus, private val uci: Uci, private v
     suspend fun read(path: MenuPath): List<Item> = numbered(live(path).read())
 
     fun watched(path: MenuPath) = live(path).events != null
+
+    fun slow(path: MenuPath) = live(path).slow
 
     fun changes(path: MenuPath): Flow<Unit> = (live(path).events?.invoke() ?: emptyFlow()).catch { }
 

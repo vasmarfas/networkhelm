@@ -26,6 +26,8 @@ import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.TrustPolicy
 import com.vasmarfas.networkhelm.transport.openTlsTrusted
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -207,7 +209,13 @@ class OpnsenseSession(
             return@flow
         }
         val grid = grid(path)
-        emitAll(polled(if (grid.writable) configInterval else pollInterval, edits) { calls { rows(grid) }.filter { filter?.matches(it) != false } })
+        // the form of one element of a model polls that element alone, not the whole table
+        val one = (filter as? Filter.Equals)?.takeIf { it.property == ".id" && grid.writable }?.value
+        emitAll(
+            polled(if (grid.writable) configInterval else pollInterval, edits) {
+                if (one != null) listOfNotNull(existing(path, one)) else calls { rows(grid) }.filter { filter?.matches(it) != false }
+            },
+        )
     }
 
     override suspend fun get(path: MenuPath, id: String?, properties: List<String>?): Item? = calls {
@@ -218,6 +226,14 @@ class OpnsenseSession(
         } else {
             rows(grid).firstOrNull { id == null || it.id == id }
         }
+    }
+
+    // an element removed elsewhere leaves the form empty, as the table did
+    private suspend fun existing(path: MenuPath, id: String): Item? = try {
+        get(path, id)
+    } catch (e: DeviceException) {
+        if (e.category != ErrorCategory.MissingItem) throw e
+        null
     }
 
     override suspend fun count(path: MenuPath, filter: Filter?): Int = calls { rows(grid(path)).count { filter?.matches(it) != false } }
@@ -346,8 +362,11 @@ class OpnsenseSession(
     private suspend fun time() = api.call("GET", "diagnostics/system/systemTime", null) as? JsonObject
 
     private suspend fun bar(): Map<String, String> {
-        val memory = memory()
-        val time = time()
+        val (memory, time) = coroutineScope {
+            val memory = async { memory() }
+            val time = async { time() }
+            memory.await() to time.await()
+        }
         val total = memory?.get("total")?.let { flat(it) }?.toLongOrNull()
         val used = memory?.get("used")?.let { flat(it) }?.toLongOrNull()
         return buildMap {
@@ -360,15 +379,21 @@ class OpnsenseSession(
         }
     }
 
-    private suspend fun resources(): Map<String, String> {
-        val memory = memory()
-        val time = time()
-        val disks = (api.call("GET", "diagnostics/system/systemDisk", null) as? JsonObject)?.get("devices") as? JsonArray
+    // the four reads go at once
+    private suspend fun resources(): Map<String, String> = coroutineScope {
+        val memory = async { memory() }
+        val time = async { time() }
+        val disks = async { (api.call("GET", "diagnostics/system/systemDisk", null) as? JsonObject)?.get("devices") as? JsonArray }
+        val cpu = async { flat(api.call("GET", "diagnostics/cpu_usage/getCPUType", null)) }
+        resourcesOf(memory.await(), time.await(), disks.await(), cpu.await())
+    }
+
+    private fun resourcesOf(memory: JsonObject?, time: JsonObject?, disks: JsonArray?, cpu: String): Map<String, String> {
         return buildMap {
             put("hostname", device.identity)
             put("version", device.version)
             put("architecture", device.architecture)
-            put("cpu", flat(api.call("GET", "diagnostics/cpu_usage/getCPUType", null)))
+            put("cpu", cpu)
             time?.forEach { (name, value) -> put(name, flat(value)) }
             memory?.get("total")?.let { put("memory_total", flat(it)) }
             memory?.get("used")?.let { put("memory_used", flat(it)) }

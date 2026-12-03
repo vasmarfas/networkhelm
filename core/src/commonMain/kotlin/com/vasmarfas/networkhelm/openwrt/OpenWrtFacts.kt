@@ -5,6 +5,8 @@ import com.vasmarfas.networkhelm.model.DeviceInfo
 import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.ssh.SshSession
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -24,6 +26,7 @@ class OpenWrtFacts(
     val apps: Set<String>,
     val writable: Boolean,
     val tools: Set<String> = emptySet(),
+    val versions: Map<String, String> = emptyMap(),
 ) {
     val device: DeviceInfo
         get() {
@@ -40,24 +43,30 @@ class OpenWrtFacts(
         }
 }
 
-suspend fun readFacts(ubus: Ubus, ssh: SshSession?): OpenWrtFacts {
-    val objects = ubus.objects()
+// listed: the objects of ubus, where the login has listed them already. The reads go at once, each is a request of its own
+suspend fun readFacts(ubus: Ubus, ssh: SshSession?, listed: Set<String>? = null): OpenWrtFacts = coroutineScope {
+    val objects = listed ?: ubus.objects()
     val empty = JsonObject(emptyMap())
-    val boardJson = readFile(ubus, objects, ssh, BOARD)
-    val packages = installedPackages(ubus, objects) { readFile(ubus, objects, ssh, it) }.keys
-    val apps = listFiles(ubus, objects, ssh, MENUS).filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }.toSet()
-    val writable = ssh != null || ubus.call("session", "access", JsonObject(mapOf("scope" to JsonPrimitive("uci"), "object" to JsonPrimitive("network"), "function" to JsonPrimitive("write"))))["access"]
-        ?.jsonPrimitive?.booleanOrNull == true
-    val tools = ssh?.exec("for t in $TOOLS; do command -v \$t >/dev/null 2>&1 && echo \$t; done")?.output.orEmpty().lines().filter { it.isNotBlank() }.toSet()
-    return OpenWrtFacts(
-        board = ubus.call("system", "board"),
-        features = if ("luci" in objects) ubus.call("luci", "getFeatures") else empty,
-        boardJson = boardJson?.takeIf { it.isNotBlank() }?.let { Json.parseToJsonElement(it).jsonObject } ?: empty,
+    val boardJson = async { readFile(ubus, objects, ssh, BOARD) }
+    val packages = async { installedPackages(ubus, objects) { readFile(ubus, objects, ssh, it) } }
+    val apps = async { listFiles(ubus, objects, ssh, MENUS).filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }.toSet() }
+    val writable = async {
+        ssh != null || ubus.call("session", "access", JsonObject(mapOf("scope" to JsonPrimitive("uci"), "object" to JsonPrimitive("network"), "function" to JsonPrimitive("write"))))["access"]
+            ?.jsonPrimitive?.booleanOrNull == true
+    }
+    val tools = async { ssh?.exec("for t in $TOOLS; do command -v \$t >/dev/null 2>&1 && echo \$t; done")?.output.orEmpty().lines().filter { it.isNotBlank() }.toSet() }
+    val board = async { ubus.call("system", "board") }
+    val features = async { if ("luci" in objects) ubus.call("luci", "getFeatures") else empty }
+    OpenWrtFacts(
+        board = board.await(),
+        features = features.await(),
+        boardJson = boardJson.await()?.takeIf { it.isNotBlank() }?.let { Json.parseToJsonElement(it).jsonObject } ?: empty,
         objects = objects,
-        packages = packages,
-        apps = apps,
-        writable = writable,
-        tools = tools,
+        packages = packages.await().keys,
+        apps = apps.await(),
+        writable = writable.await(),
+        tools = tools.await(),
+        versions = packages.await(),
     )
 }
 

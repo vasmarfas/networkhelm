@@ -31,6 +31,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -73,6 +74,8 @@ class OpenWrtSessionLabTest {
         assertEquals("lan", session.get(interfaces, "lan")?.get(".name"))
         assertEquals(listOf("lan"), session.watch(interfaces, Filter.Equals(".id", "lan")).rows().first { it.isNotEmpty() }.map { it.id })
         assertEquals(ErrorCategory.MissingItem, assertFailsWith<DeviceException> { session.describe(MenuPath.parse("network/interface/lan/x")) }.category)
+        assertTrue(session.has(interfaces) && session.has(MenuPath.parse("status/packages")))
+        assertFalse(session.has(MenuPath.parse("rd-test-none/section")) || session.has(MenuPath.parse("network/interface/lan/x")))
     }
 
     @Test

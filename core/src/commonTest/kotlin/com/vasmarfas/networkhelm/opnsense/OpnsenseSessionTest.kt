@@ -4,6 +4,7 @@ import com.vasmarfas.networkhelm.journal.EditKind
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.DeviceInfo
 import com.vasmarfas.networkhelm.model.ErrorCategory
+import com.vasmarfas.networkhelm.model.Filter
 import com.vasmarfas.networkhelm.model.ListEvent
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.NodeKind
@@ -104,6 +105,14 @@ class OpnsenseSessionTest {
         assertFalse("uuid" in snapshot.items.single().values || "enabled" in snapshot.items.single().values)
         val alias = session.get(MenuPath.parse("firewall/alias"), "u1")
         assertEquals("host", alias?.get("type"))
+        // the form of one element polls that element alone
+        val api = Api(mapOf("GET firewall/alias/get_item/u1" to """{"alias":{"name":"rd-test","type":{"host":{"value":"Host(s)","selected":1}}}}"""))
+        val form = OpnsenseSession(api, device)
+        val one = form.watch(MenuPath.parse("firewall/alias"), Filter.Equals(".id", "u1")).first() as ListEvent.Snapshot
+        assertEquals(listOf("u1" to "host"), one.items.map { it.id to it["type"] })
+        assertEquals(listOf("firewall/alias/get_item/u1"), api.calls.map { it.second })
+        val gone = form.watch(MenuPath.parse("firewall/alias"), Filter.Equals(".id", "u2")).first() as ListEvent.Snapshot
+        assertTrue(gone.items.isEmpty())
         assertEquals("", alias?.get("interface"))
         assertEquals("192.0.2.1\n192.0.2.2", alias?.get("content"))
         val arp = session.watch(MenuPath.parse("diagnostics/arp")).first() as ListEvent.Snapshot

@@ -25,6 +25,9 @@ private const val LIMIT_MOST = 100_000
 
 private val toolKinds = setOf("query", "action", "doit")
 
+// a hidden window that saves with a command of its own, as Change Password of Users, is a command window too
+private fun UiNode.tool() = kind in toolKinds || kind == "item" && flag("hide") && number("setcmd") != null
+
 // windows that change data or settings of the router with no way back: the handler and the title say which
 private val risky = setOf(
     "79,1:Format Drive", "79,1:Repair File System", "79,1:Copy", "92,1:Copy To", "92,1:Restore Config From", "24,31:Update", "20,61:LTE Firmware Upgrade", "20,61:Provision",
@@ -37,7 +40,7 @@ fun uiQueries(entries: List<UiNode>, facts: RouterFacts?): List<Pack> {
     val handled = handlers(entries.flatMap { entry -> entry.children.filter { it.kind == "map" } })
     val taken = HashSet<String>()
     return entries.filter { entry -> entry.shown(facts) && (!entry.flag("nonpublic") || entry.attrs["owner"] != null) }.flatMap { entry ->
-        entry.children.filter { it.kind in toolKinds }.mapNotNull { tool -> queryPack(entry, tool, handled, facts, taken) }
+        entry.children.filter { it.tool() }.mapNotNull { tool -> queryPack(entry, tool, handled, facts, taken) }
     }
 }
 
@@ -59,8 +62,8 @@ private fun queryPack(entry: UiNode, tool: UiNode, handled: Map<List<Long>, UiNo
     if (!tool.shown(facts)) return null
     val action = tool.kind == "action"
     // a command window, as Reboot or Repull of a container: its fields are the request of one command, sent once with no run to follow
-    val once = tool.kind == "doit"
-    val start = if (once) tool.number("cmd") ?: return null else tool.number("startcmd") ?: START
+    val once = tool.kind == "doit" || tool.kind == "item"
+    val start = if (once) tool.number("cmd") ?: tool.number("setcmd") ?: return null else tool.number("startcmd") ?: START
     val names = Names()
 
     val form = uiForm(UiNode("request", emptyMap(), (if (once) tool.children else tool.attrs["request"]?.let(::uiNodes).orEmpty()).map(::plain)))
@@ -82,7 +85,7 @@ private fun queryPack(entry: UiNode, tool: UiNode, handled: Map<List<Long>, UiNo
     }
     // the row a command window works on goes in the field id the description keeps out of sight, which the menu of the row fills
     if (once) {
-        tool.children.firstOrNull { it.flag("nonpublic") && it.name == "id" }?.let { node ->
+        tool.children.firstOrNull { it.flag("nonpublic") && (it.name == "id" || it.text("id") == ROW_ID) }?.let { node ->
             names.of("id")?.let { name -> nativeField(UiField("id", node.kind.orEmpty(), false, null, node), name, handled, editable = true)?.let { request[name] = it } }
         }
     }
@@ -177,7 +180,7 @@ private fun queryPack(entry: UiNode, tool: UiNode, handled: Map<List<Long>, UiNo
     val owner = (entry.attrs["owner"] as? JgObject)?.fields
     val entryTitle = entry.text("dname") ?: entry.label ?: return null
     // an entry of tools alone is the first of them in the menu, as Change of Password, the others open from its window
-    val standalone = owner == null && entry.children.none { it.usable() } && entry.children.firstOrNull { it.kind in toolKinds && it.shown(facts) } === tool
+    val standalone = owner == null && entry.children.none { it.usable() } && entry.children.firstOrNull { it.tool() && it.shown(facts) } === tool
     val ownerMenu = if (owner == null) listOfNotNull(group, entryTitle) else listOfNotNull((owner["group"] as? JgString)?.text, (owner["title"] as? JgString)?.text)
     val shown = if (standalone) entryTitle else title
     return Pack(
@@ -296,8 +299,11 @@ fun withQueries(packs: List<Pack>, bundled: Collection<Pack>): List<Pack> {
             val at = base.paths.entries.firstOrNull { it.value.owns(spec.handler) }?.key ?: base.window.tabs.firstOrNull()?.path ?: continue
             val shown = base.paths[at] ?: continue
             val link = PackLink(query.window.title, key)
-            val grown = base.changed(base.paths + (at to shown.copy(links = shown.links.filter { it.title != link.title } + link)))
-            if (owner != null) kept[owner] = grown else linked[menu] = grown
+            // a query a menu of the row or a button opens already, as Change Password of Users, gets no link of its own
+            if ((shown.menu + shown.links).none { it.path == key }) {
+                val grown = base.changed(base.paths + (at to shown.copy(links = shown.links.filter { it.title != link.title } + link)))
+                if (owner != null) kept[owner] = grown else linked[menu] = grown
+            }
             made += query
         }
     }

@@ -31,8 +31,9 @@ class OpenWrtLogin(
 suspend fun connectOpenWrt(ssh: SshSession, forms: ((Ubus) -> LuciForms)? = null): OpenWrtSession = try {
     stage(Stage.Device)
     val ubus = SshUbus(ssh)
-    val uci = if ("uci" in ubus.objects()) RpcdUci(ubus) { uciSession(ubus) } else ShellUci(ssh)
-    OpenWrtSession(ubus, uci, readFacts(ubus, ssh), ssh, encrypted = true, forms?.invoke(SshUbus(ssh)))
+    val objects = ubus.objects()
+    val uci = if ("uci" in objects) RpcdUci(ubus) { uciSession(ubus) } else ShellUci(ssh)
+    OpenWrtSession(ubus, uci, readFacts(ubus, ssh, objects), ssh, encrypted = true, forms?.invoke(Listed(SshUbus(ssh), objects)))
 } catch (e: Exception) {
     throw e.toDeviceException()
 }
@@ -41,7 +42,8 @@ suspend fun connectOpenWrt(login: OpenWrtLogin, trust: TrustPolicy, ssh: SshSess
     stage(Stage.LoggingIn)
     val tls = login.protocol.encrypted
     val ubus = HttpUbus(login.host, login.user, login.password) { if (tls) openTlsTrusted(login.host, login.port, trust) else openTcp(login.host, login.port) }
-    OpenWrtSession(ubus, RpcdUci(ubus), readFacts(ubus, null), ssh, encrypted = tls, forms?.invoke(ubus))
+    val facts = readFacts(ubus, null)
+    OpenWrtSession(ubus, RpcdUci(ubus), facts, ssh, encrypted = tls, forms?.invoke(Listed(ubus, facts.objects)))
 } catch (e: Exception) {
     throw e.toDeviceException()
 }

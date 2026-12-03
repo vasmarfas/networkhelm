@@ -383,6 +383,30 @@ class UiPacksTest {
     }
 
     @Test
+    fun thePasswordOfAUserIsChangedInTheWindowThatSavesWithItsOwnCommand() = runTest {
+        val users = "[{name:'Users',group:'System',c:[{name:'User',title:'Users',type:'map',path:[13,1],nameval:'Name',c:[" +
+            "{name:'id',type:'number',id:'ufe0001',nonpublic:1,ro:1},{name:'Name',type:'string',id:'s1',width:70}," +
+            "{name:'Password...',type:'contextmenu',autostart:1,group:'System',link:[{dst:'User'}],on:'exist',open:'Users',tab:'Change Password'}," +
+            "{name:'Copy',type:'contextmenu',link:[{dst:'User'}],on:'new',open:'Users',tab:'Change Password'}," +
+            "{name:'exist',type:'cond',hidedynamicly:1,c:[{on:'id',pred:{type:'not',pred:{type:'number',value:[0]}}}]}," +
+            "{name:'new',type:'cond',hidedynamicly:1,c:[{on:'id',pred:{type:'number',value:[0]}}]}]}," +
+            "{title:'Change Password',type:'item',path:[13,1],hide:1,setcmd:3,c:[{name:'User',type:'enm',id:'ufe0001',nonpublic:1,values:{type:'dynamic',path:[13,1]}}," +
+            "{name:'New Password',type:'password',id:'s3'},{name:'Confirm Password',type:'password',id:'s16'}]}]}]"
+        val packs = uiWindowPacks(entries(users), RouterFacts(board = "x86"))
+        val change = packs.single { it.window.title == "Change Password" }
+        val query = assertNotNull(change.paths.values.single().native?.query)
+        assertEquals(3L, query.start)
+        assertEquals(listOf("new-password", "confirm-password", "id"), query.request.map { it.name })
+        assertTrue(query.request.filter { it.name != "id" }.all { it.secret })
+        val list = packs.first { it.menu == listOf("System", "Users") }.paths.values.single()
+        assertEquals(listOf("Password..." to change.window.tabs.single().path), list.menu.map { it.title to it.path })
+        assertEquals(listOf("id" to ".id"), list.menu.single().fill.map { it.to to it.from })
+        // the menu of the row opens it, so the panel has no button for it
+        val links = withQueries(packs, emptyList()).first { it.menu == listOf("System", "Users") }.paths.values.single().links
+        assertTrue(links.none { it.title == "Password..." || it.title == "Change Password" }, links.map { it.title }.toString())
+    }
+
+    @Test
     fun aButtonOpensTheHiddenWindowOfItsEntry() = runTest {
         val interfaces = "[{name:'Interfaces',c:[{name:'Interface List',title:'Interface List',type:'map',path:[20,91],c:[{name:'List',type:'string',id:'s1',width:100}," +
             "{name:'Lists',type:'contextmenu',autostart:1,link:[],open:'Interfaces',tab:'Interface Lists'}]}," +

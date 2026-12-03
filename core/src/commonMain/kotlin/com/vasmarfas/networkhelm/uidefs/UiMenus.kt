@@ -19,10 +19,22 @@ internal class UiMenu(val label: String, val group: String?, val entry: String, 
 internal fun contextMenus(window: UiNode): List<UiMenu> = window.children.filter { it.kind == "contextmenu" }.mapNotNull { node ->
     val entry = node.text("open") ?: return@mapNotNull null
     val label = node.name?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-    if (node.flag("mergeobjs") || node.text("on") != null) return@mapNotNull null
+    if (node.flag("mergeobjs") || node.text("on")?.let { !everyRow(window, it) } == true) return@mapNotNull null
     val client = client(node)
     val fill = fills(node, window.text("nameval")?.trim()?.takeIf { it.isNotEmpty() && it != "Name" }, client != null) ?: return@mapNotNull null
     UiMenu(label, node.text("group")?.takeIf { it.isNotEmpty() }, entry, node.text("tab")?.takeIf { it.isNotEmpty() }, fill, node.flag("autostart"), node.flag("globalbutton"), client)
+}
+
+// a condition every row meets, as exist of Users: the id of the row is not 0
+private fun everyRow(window: UiNode, name: String): Boolean {
+    val cond = window.children.firstOrNull { it.kind == "cond" && it.name == name } ?: return false
+    val ids = window.children.filter { it.text("id") == ROW_ID }.mapNotNull { it.name }.toSet()
+    return cond.children.isNotEmpty() && cond.children.all { rule ->
+        val pred = (rule.attrs["pred"] as? JgObject)?.fields
+        val inner = (pred?.get("pred") as? JgObject)?.fields
+        rule.text("on") in ids && (pred?.get("type") as? JgString)?.text == "not" && (inner?.get("type") as? JgString)?.text == "number" &&
+            ((inner["value"] as? JgList)?.items?.singleOrNull() as? JgNumber)?.value == 0.0
+    }
 }
 
 private fun linkOf(item: JgValue) = (item as? JgObject)?.let { UiNode(null, it.fields, emptyList()) }
@@ -53,7 +65,10 @@ private fun fills(node: UiNode, identity: String?, typed: Boolean): List<PackFil
 
 internal fun menuLinks(menus: List<UiMenu>, entries: List<UiNode>, packs: List<Pack>, hidden: Map<List<String>, String> = emptyMap()): List<PackLink> = menus.mapNotNull { menu ->
     val path = if (menu.client != null) "" else target(menu, packs) ?: menu.tab?.let { hidden[listOf(squeezed(menu.entry), squeezed(it))] } ?: return@mapNotNull null
-    PackLink(menu.label, path, menu.client, fill = menu.fill, autostart = menu.autostart, global = menu.global, item = menu.client == null && menu.fill.isNotEmpty() && window(menu, entries)?.kind == "map")
+    val opened = window(menu, entries)
+    // the field of the window that holds the id of a row, as User of Change Password, takes the id of the row
+    val fill = menu.fill.map { fill -> if (opened?.children?.any { it.name == fill.to && it.text("id") == ROW_ID } == true) PackFill("id", ".id") else fill }
+    PackLink(menu.label, path, menu.client, fill = fill, autostart = menu.autostart, global = menu.global, item = menu.client == null && fill.isNotEmpty() && opened?.kind == "map")
 }.distinctBy { it.title to it.path to it.window }
 
 // the tab the item names, among the packs the router describes and those the client brings

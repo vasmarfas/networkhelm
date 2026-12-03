@@ -154,7 +154,8 @@ private class Made(val name: String, val pack: Pack, val opens: Map<String, List
         if (opens.isEmpty() && menu.values.all { it.isEmpty() } && own.isEmpty()) return pack
         val paths = pack.paths.mapValues { (path, shown) ->
             val items = menu[path].orEmpty()
-            val links = opens[path].orEmpty().filter { link -> items.none { it.global && it.title == link.label } }
+            // a button that is an item of the menu of the row, filled from the row, as Password... of Users, stays out of the panel
+            val links = opens[path].orEmpty().filter { link -> items.none { (it.global || it.fill.isNotEmpty()) && it.title == link.label } }
                 .mapNotNull { link -> (link.tab?.let { tabOf(packs, link.entry, it) ?: hidden[listOf(squeezed(link.entry), squeezed(it))] } ?: windows[link.entry])?.takeIf { it != path }?.let { PackLink(link.label, it, beside = link.beside, below = link.below, depends = link.depends, row = link.row, at = link.at) } }
             val opened = (shown.menu + shown.links + items + links).mapTo(HashSet()) { it.path }
             val native = shown.native

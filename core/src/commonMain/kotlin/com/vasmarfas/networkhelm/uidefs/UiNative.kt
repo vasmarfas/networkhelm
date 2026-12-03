@@ -62,6 +62,9 @@ internal fun nameOf(title: String): String? =
 // the id of a field is a letter for the type and a number in hexadecimal; the letter is upper case for an array
 private fun idKey(id: String): Int? = id.drop(1).toIntOrNull(16)
 
+// the field that holds the id of the row, as User of Change Password
+internal const val ROW_ID = "ufe0001"
+
 // inside a list of messages a part may be a tuple of parts or an address that is the whole message, and neither has an id
 internal fun nativeField(field: UiField, name: String, windows: Map<List<Long>, UiNode>, inside: Boolean = false, editable: Boolean = false, writing: Set<String> = NATIVE_WRITABLE_KINDS): PackNativeField? {
     // a flag up while the record holds a field, as Managed of the ports of a bridge

@@ -13,6 +13,11 @@ interface Ubus {
     fun subscribe(obj: String): Flow<JsonObject>
 }
 
+// the objects the login listed, for the forms of LuCI, which would list them again
+internal class Listed(private val ubus: Ubus, private val objects: Set<String>) : Ubus by ubus {
+    override suspend fun objects() = objects
+}
+
 class UbusException(val status: Int, message: String = statusText(status)) : Exception(message)
 
 object UbusStatus {
