@@ -225,6 +225,6 @@ fun BrowserAccessMark(access: BrowserAccess, modifier: Modifier, onClick: () -> 
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         UnstyledIcon(Lucide.Globe, null, Modifier.size(14.dp), tint = Theme.palette.accent)
-        Text(stringResource(Res.string.access_mark, access.port), style = Theme.type.small, maxLines = 1)
+        Text(stringResource(Res.string.access_mark, access.port), style = Theme.type.small, color = Theme.palette.text, maxLines = 1)
     }
 }

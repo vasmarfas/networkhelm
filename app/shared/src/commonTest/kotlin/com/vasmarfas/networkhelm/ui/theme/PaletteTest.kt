@@ -2,6 +2,7 @@ package com.vasmarfas.networkhelm.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import com.vasmarfas.networkhelm.ui.kit.tabTextColor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -98,5 +99,30 @@ class PaletteTest {
         assertFalse(Modern.isDark(false, system = true))
         assertEquals(LegacyPalette, Legacy.palette(false))
         assertEquals(LegacyDarkPalette, Legacy.palette(true))
+    }
+
+    @Test
+    fun theTextOfTabsInTheTitleReadsInEveryLook() {
+        for (theme in BundledThemes) for (dark in listOf(false, true)) {
+            val palette = theme.palette(dark)
+            val label = "${theme.name} dark=$dark"
+            val barActive = tabTextColor(palette, active = true, classic = theme.classic, material = theme.material, boxed = false, inTitle = false, background = palette.raised)
+            val barInactiveGround = if (theme.classic) palette.tab ?: palette.raised else palette.raised
+            val barInactive = tabTextColor(palette, active = false, classic = theme.classic, material = theme.material, boxed = false, inTitle = false, background = barInactiveGround)
+            assertTrue(contrast(barActive, palette.raised) >= 4.5f, "$label bar active ${barActive.hex()} on ${palette.raised.hex()}")
+            assertTrue(contrast(barInactive, barInactiveGround) >= 4.5f, "$label bar inactive ${barInactive.hex()} on ${barInactiveGround.hex()}")
+            if (!theme.classic) {
+                val windowActive = tabTextColor(palette, active = true, classic = false, material = theme.material, boxed = true, inTitle = true, background = palette.raised)
+                val windowInactive = tabTextColor(palette, active = false, classic = false, material = theme.material, boxed = true, inTitle = true, background = palette.surface)
+                assertEquals(palette.text, windowActive, "$label window active")
+                assertEquals(palette.muted, windowInactive, "$label window inactive")
+                assertTrue(contrast(windowActive, palette.raised) >= 4.5f, "$label window active")
+                assertTrue(contrast(windowInactive, palette.surface) >= 4.5f, "$label window inactive")
+            }
+        }
+        val darkAccent = MaterialDarkPalette.copy(accent = Color(0xFF1A1E24))
+        val fallback = tabTextColor(darkAccent, active = true, classic = false, material = true, boxed = false, inTitle = false, background = darkAccent.raised)
+        assertEquals(darkAccent.text, fallback)
+        assertTrue(contrast(fallback, darkAccent.raised) >= 4.5f)
     }
 }

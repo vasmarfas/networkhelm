@@ -1020,4 +1020,122 @@ class ListWindowTest {
         waitForIdle()
         assertTrue(onNodeWithText("ftp").fetchSemanticsNode().boundsInRoot.top < onNodeWithText("www").fetchSemanticsNode().boundsInRoot.top)
     }
+
+    @Test
+    fun resolveMoveMapsFilteredGroupedAndDynamicDropsToRealRowTargets() {
+        val mixed = listOf(
+            Item("*0", mapOf("chain" to "forward", "dynamic" to "true")),
+            Item("*1", mapOf("chain" to "srcnat", "comment" to "s1")),
+            Item("*2", mapOf("chain" to "dstnat", "comment" to "d1")),
+            Item("*3", mapOf("chain" to "srcnat", "comment" to "s2")),
+            Item("*4", mapOf("chain" to "dstnat", "comment" to "d2")),
+            Item("*5", mapOf("chain" to "srcnat", "comment" to "s3")),
+        )
+        assertEquals(listOf("*4") to "*1", resolveMove(mixed, mixed, listOf("*4"), "*0"))
+        assertNull(resolveMove(mixed, mixed, listOf("*1"), "*0"))
+        assertNull(resolveMove(mixed, mixed, listOf("*0"), "*1"))
+
+        val dstnat = mixed.filter { it["chain"] == "dstnat" }
+        assertEquals(listOf("*4") to "*2", resolveMove(mixed, dstnat, listOf("*4"), "*2"))
+        assertEquals(listOf("*2") to "*5", resolveMove(mixed, dstnat, listOf("*2"), null))
+
+        assertEquals(listOf("*4") to "*2", resolveMove(mixed, mixed, listOf("*4"), "*2", grouping = "chain"))
+        assertEquals(listOf("*2") to "*5", resolveMove(mixed, mixed, listOf("*2"), "*0", grouping = "chain"))
+        assertEquals(listOf("*3") to "*1", resolveMove(mixed, mixed, listOf("*3"), "*2", grouping = "chain"))
+        assertEquals(listOf("*1") to null, resolveMove(mixed, mixed, listOf("*1"), null, grouping = "chain"))
+        assertNull(resolveMove(mixed, mixed, listOf("*1", "*2"), "*3", grouping = "chain"))
+    }
+
+    @Test
+    fun firewallRulesMoveByDraggingInEveryTabEvenFilteredOrGrouped() = runDesktopComposeUiTest(1100, 700) {
+        Locale.setDefault(Locale.ENGLISH)
+        val filterRows = listOf(
+            Item("*0", mapOf("chain" to "forward", "action" to "passthrough", "comment" to "fasttrack-dummy", "dynamic" to "true")),
+            Item("*1", mapOf("chain" to "input", "action" to "accept", "comment" to "f-one")),
+            Item("*2", mapOf("chain" to "forward", "action" to "drop", "comment" to "f-two")),
+        )
+        val natRows = listOf(
+            Item("*10", mapOf("chain" to "srcnat", "action" to "masquerade", "comment" to "nat-src-1")),
+            Item("*11", mapOf("chain" to "dstnat", "action" to "dst-nat", "comment" to "nat-dst-1")),
+            Item("*12", mapOf("chain" to "srcnat", "action" to "src-nat", "comment" to "nat-src-2")),
+            Item("*13", mapOf("chain" to "dstnat", "action" to "dst-nat", "comment" to "nat-dst-2")),
+        )
+        val mangleRows = listOf(
+            Item("*20", mapOf("chain" to "prerouting", "action" to "mark-connection", "comment" to "m-one")),
+            Item("*21", mapOf("chain" to "postrouting", "action" to "mark-packet", "comment" to "m-two")),
+        )
+        val rawRows = listOf(
+            Item("*30", mapOf("chain" to "prerouting", "action" to "notrack", "comment" to "r-one")),
+            Item("*31", mapOf("chain" to "output", "action" to "drop", "comment" to "r-two")),
+        )
+        val router = FakeRouter(
+            mapOf(
+                "ip/firewall/filter" to filterRows,
+                "ip/firewall/nat" to natRows,
+                "ip/firewall/mangle" to mangleRows,
+                "ip/firewall/raw" to rawRows,
+            ),
+        )
+        val storage = MemoryStorage()
+        val tab = RouterTab(router, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}) } }
+        tab.open(MenuEntry("Firewall", "ip/firewall/filter"))
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("f-two")).fetchSemanticsNodes().isNotEmpty() }
+
+        fun dragAbove(fromText: String, targetText: String) {
+            val from = onNodeWithText(fromText).fetchSemanticsNode().boundsInRoot.center
+            val target = onNodeWithText(targetText).fetchSemanticsNode().boundsInRoot
+            val dest = Offset(target.center.x, target.top + 2f)
+            onNodeWithTag("table").performMouseInput {
+                val root = onNodeWithTag("table").fetchSemanticsNode().positionInRoot
+                moveTo(from - root)
+                press()
+                moveTo((from + dest) / 2f - root)
+                moveTo(dest - root)
+                release()
+            }
+        }
+
+        dragAbove("f-two", "fasttrack-dummy")
+        waitUntil(timeoutMillis = 5_000) { router.moved.size == 1 }
+        assertEquals(listOf("*2") to "*1", router.moved.last())
+
+        onNodeWithText("NAT").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("nat-dst-2")).fetchSemanticsNodes().isNotEmpty() }
+        dragAbove("nat-dst-2", "nat-src-1")
+        waitUntil(timeoutMillis = 5_000) { router.moved.size == 2 }
+        assertEquals(listOf("*13") to "*10", router.moved.last())
+
+        onNodeWithTag("quick").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("dstnat")).fetchSemanticsNodes().isNotEmpty() }
+        onAllNodes(hasText("dstnat")).onLast().performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("nat-src-1")).fetchSemanticsNodes().isEmpty() }
+        dragAbove("nat-dst-2", "nat-dst-1")
+        waitUntil(timeoutMillis = 5_000) { router.moved.size == 3 }
+        assertEquals(listOf("*13") to "*11", router.moved.last())
+
+        onNodeWithTag("quick").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("all")).fetchSemanticsNodes().isNotEmpty() }
+        onAllNodes(hasText("all")).onLast().performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("nat-src-1")).fetchSemanticsNodes().isNotEmpty() }
+
+        onNodeWithTag("categories").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("nat-dst-1")).fetchSemanticsNodes().isNotEmpty() }
+        waitForIdle()
+        dragAbove("nat-src-2", "nat-src-1")
+        waitUntil(timeoutMillis = 5_000) { router.moved.size == 4 }
+        assertEquals(listOf("*12") to "*10", router.moved.last())
+
+        onNodeWithText("Mangle").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("m-two")).fetchSemanticsNodes().isNotEmpty() }
+        dragAbove("m-two", "m-one")
+        waitUntil(timeoutMillis = 5_000) { router.moved.size == 5 }
+        assertEquals(listOf("*21") to "*20", router.moved.last())
+
+        onNodeWithText("Raw").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("r-two")).fetchSemanticsNodes().isNotEmpty() }
+        dragAbove("r-two", "r-one")
+        waitUntil(timeoutMillis = 5_000) { router.moved.size == 6 }
+        assertEquals(listOf("*31") to "*30", router.moved.last())
+    }
 }

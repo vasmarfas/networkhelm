@@ -35,6 +35,9 @@ enum class BarItem { Router, Cpu, Memory, Disk, Traffic, Uptime, Clock }
 // the tabs of the other routers: dropped and read again on return, kept reading, or kept while the app holds less memory than its limit
 enum class BackgroundTabs { Unload, Keep, Memory }
 
+// what the routers of a folder in the list of saved ones are sorted by, with empty values last
+enum class SavedOrder { Address, Comment, User }
+
 @Serializable
 data class Settings(
     val language: String? = null,
@@ -55,6 +58,7 @@ data class Settings(
     // null until the user shows or hides it: then the panel stands in a window wide enough for it and the toolbar of a router
     val connectionPanel: Boolean? = null,
     val connectionPanelWidth: Float? = null,
+    val savedOrder: SavedOrder = SavedOrder.Address,
     val resourceBar: Boolean = true,
     val barAbove: Boolean = false,
     val barOrder: List<BarItem> = BarItem.entries,

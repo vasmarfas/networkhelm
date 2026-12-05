@@ -1037,4 +1037,67 @@ class UiPacksTest {
         val about = natMirror(natText.replace("{name:'managed',", "{type:'about'},{name:'managed',")).fields.single { it.name == ABOUT }
         assertEquals(0xFE001C to "S", about.key to about.letter)
     }
+
+    @Test
+    fun theMirrorKeepsTheOptionalFlagOfNumbersAndIntervals() = runTest {
+        val peers = Router(
+            mapOf(
+                "" to (members("interface") to emptyList()),
+                "interface" to (members("wireguard") to emptyList()),
+                "interface/wireguard" to (members("peers") to emptyList()),
+                "interface/wireguard/peers" to (members("", "print set add get remove") to listOf("name", "client-mtu", "client-keepalive", "current-endpoint-port")),
+            ),
+        )
+        val text = "[{name:'WireGuard',c:[{name:'Wireguard Peer',title:'Peers',type:'map',path:[20,110],c:[" +
+            "{name:'Name',type:'string',id:'sfe0010',width:100}," +
+            "{name:'Client MTU',type:'number',id:'u409',opt:1,width:55}," +
+            "{name:'Client Keepalive',type:'interval',id:'u404',opt:1,width:55}," +
+            "{name:'Current Endpoint Port',type:'number',id:'u3f8',ro:1,width:55}]}]}]"
+        val mirror = assertNotNull(uiPacks(entries(text), peers, mapOf("/wireguard" to "interface/wireguard"), natively = true).single().paths.getValue("interface/wireguard/peers").mirror)
+        assertTrue(mirror.fields.single { it.name == "client-mtu" }.optional)
+        assertTrue(mirror.fields.single { it.name == "client-keepalive" }.optional)
+        assertFalse(mirror.fields.single { it.name == "current-endpoint-port" }.optional)
+    }
+
+    @Test
+    fun aSettingsWindowLinksToItsHiddenTabsAndOtherEntriesTabsInBothModes() = runTest {
+        val cloudSchema = Router(
+            mapOf(
+                "" to (members("ip") to emptyList()),
+                "ip" to (members("cloud") to emptyList()),
+                "ip/cloud" to (members("back-to-home-users back-to-home-file", "print set get force-update") to listOf("ddns-enabled", "dns-name")),
+                "ip/cloud/back-to-home-users" to (members("", "print set add get remove") to listOf("name", "allow-lan", "disabled")),
+                "ip/cloud/back-to-home-file" to (members("", "print set add get remove") to listOf("path", "downloads", "disabled")),
+            ),
+        )
+        val cloudText = "[{name:'Cloud',group:'IP',c:[" +
+            "{title:'Cloud',type:'item',path:[123,1],c:[" +
+            "{name:'Cloud',type:'tab'},{name:'DDNS Enabled',type:'bool',id:'b64'},{name:'DNS Name',type:'string',id:'s70',ro:1}," +
+            "{name:'BTH VPN WireGuard',type:'tab',on:'hasvpn'},{name:'VPN WireGuard Client Config',type:'multilinestring',id:'s89',on:'hasvpn',opt:1,ro:1}," +
+            "{name:'Force Update',type:'doit',cmd:1}," +
+            "{name:'Back To Home Users',type:'contextmenu',autostart:1,group:'IP',link:[],on:'hasvpn',open:'Cloud',tab:'Back To Home Users'}," +
+            "{name:'Back To Home Files',type:'contextmenu',autostart:1,group:'IP',link:[],on:'hasvpn',open:'Cloud',tab:'Back To Home Files'}," +
+            "{name:'hasvpn',type:'cond',hide:1,c:[{pred:{type:'syscap',value:68}}]}]}," +
+            "{name:'Back To Home User',title:'Back To Home Users',type:'map',path:[156,1],hide:1,c:[{name:'Name',type:'string',id:'sfe0010',width:100},{name:'Allow LAN',type:'bool',id:'b3',width:50}]}," +
+            "{name:'File Share',title:'Back To Home Files',type:'map',path:[156,2],hide:1,c:[{name:'Path',type:'string',id:'s1',width:100},{name:'Downloads',type:'number',id:'u8',ro:1,width:50}]}]}]"
+        val withBth = RouterFacts(board = "hAP ax3", capabilities = listOf(0, 0, 1L shl 4))
+        val withoutBth = RouterFacts(board = "CHR", capabilities = listOf(0, 0, 0))
+        val known = mapOf("ip/cloud" to "ip/cloud")
+
+        val consoleWith = uiPacks(entries(cloudText), cloudSchema, known, natively = false, facts = withBth).single()
+        assertEquals(
+            listOf("Back To Home Users" to "ip/cloud/back-to-home-users", "Back To Home Files" to "ip/cloud/back-to-home-file"),
+            consoleWith.paths.getValue("ip/cloud").links.map { it.title to it.path },
+        )
+        val consoleWithout = uiPacks(entries(cloudText), cloudSchema, known, natively = true, facts = withoutBth).single()
+        assertEquals(emptyList(), consoleWithout.paths.getValue("ip/cloud").links)
+        val winboxWith = uiWindowPacks(entries(cloudText), withBth).single()
+        val cloudPath = winboxWith.window.tabs.single().path
+        assertEquals(
+            listOf("Back To Home Users" to "native/156/1/cloud/back-to-home-users", "Back To Home Files" to "native/156/2/cloud/back-to-home-files"),
+            winboxWith.paths.getValue(cloudPath).links.map { it.title to it.path },
+        )
+        val winboxWithout = uiWindowPacks(entries(cloudText), withoutBth).single()
+        assertEquals(emptyList(), winboxWithout.paths.getValue(winboxWithout.window.tabs.single().path).links)
+    }
 }

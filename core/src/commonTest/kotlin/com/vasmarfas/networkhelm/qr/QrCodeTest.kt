@@ -3,6 +3,8 @@ package com.vasmarfas.networkhelm.qr
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class QrCodeTest {
@@ -57,5 +59,34 @@ class QrCodeTest {
         val second = (0..7).map { code[8, 40 - it] } + (8..14).map { code[41 - 15 + it, 8] }
         assertEquals(first, second)
         assertEquals(QrCode.formatBits(code.mask), first.withIndex().sumOf { (i, dark) -> if (dark) 1 shl i else 0 })
+    }
+
+    @Test
+    fun anAsciiQrOfSpacesAndHashesParsesInEitherPolarityAndAtDoubleWidth() {
+        val original = QrCode.encode("[Interface]\nPrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\nAddress = 10.77.0.2/32\n")
+        fun assertSame(parsed: QrCode?) {
+            val code = assertNotNull(parsed)
+            assertEquals(original.size, code.size)
+            assertEquals(original.version, code.version)
+            for (r in 0 until original.size) for (c in 0 until original.size) assertEquals(original[r, c], code[r, c], "$r,$c")
+        }
+        assertSame(QrCode.parse(original.toAscii(dark = ' ', light = '#', border = 2)))
+        assertSame(QrCode.parse(original.toAscii(dark = ' ', light = '#', border = 2).replace("\n", "\r\n")))
+        val inverted = original.toAscii(dark = '#', light = ' ', border = 2).lines().joinToString("\n") { it.trimEnd(' ') }
+        assertSame(QrCode.parse(inverted))
+        val wide = original.toAscii(dark = ' ', light = '#', border = 1).lines().joinToString("\n") { line -> line.map { "$it$it" }.joinToString("") }
+        assertSame(QrCode.parse(wide))
+    }
+
+    @Test
+    fun plainTextAndInvalidGridsAreNotReadAsQrCodes() {
+        assertNull(QrCode.parse(""))
+        assertNull(QrCode.parse("##### #####"))
+        assertNull(QrCode.parse("[Interface]\nAddress = 10.0.0.2/32\n"))
+        assertNull(QrCode.parse(List(25) { "#".repeat(25) }.joinToString("\n")))
+        assertNull(QrCode.parse(List(25) { " ".repeat(25) }.joinToString("\n")))
+        assertNull(QrCode.parse(List(21) { row -> (0 until 21).joinToString("") { col -> if ((row + col) % 2 == 0) "#" else " " } }.joinToString("\n")))
+        val broken = QrCode.encode("hello").toAscii().replaceFirst("\n", "\n\n")
+        assertNull(QrCode.parse(broken))
     }
 }

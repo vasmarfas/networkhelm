@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm
 
+import com.vasmarfas.networkhelm.journal.EditKind
 import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.Capabilities
 import com.vasmarfas.networkhelm.model.DeviceException
@@ -54,6 +55,7 @@ class FakeRouter(
     private val gone: Set<String> = emptySet(),
     packages: Set<String> = setOf("routeros"),
     private val words: Map<String, String> = emptyMap(),
+    private val hostCommands: (MenuPath, EditKind, List<String>, Map<String, String?>) -> String? = { _, _, _, _ -> null },
 ) : DeviceSession {
     val ran = mutableListOf<Pair<String, Map<String, String>>>()
     val counted = MutableSharedFlow<Map<String, Map<String, String>>>(replay = 1)
@@ -73,6 +75,9 @@ class FakeRouter(
     override suspend fun packs(store: TextStore?) = made
 
     override suspend fun words(store: TextStore?) = words
+
+    override fun hostCommand(path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String, String?>): String? =
+        hostCommands(path, kind, ids, values)
 
     override suspend fun describe(path: MenuPath): MenuSchema {
         if (path.toString() in lacking) throw DeviceException(ErrorCategory.MissingItem, "no such command prefix")

@@ -37,11 +37,13 @@ import com.composeunstyled.Text
 import com.vasmarfas.networkhelm.FakeClipboard
 import com.vasmarfas.networkhelm.FakeRouter
 import com.vasmarfas.networkhelm.app.MemoryStorage
+import com.vasmarfas.networkhelm.journal.EditKind
 import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.MenuSchema
 import com.vasmarfas.networkhelm.model.NodeKind
+import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.packs.MenuEntry
 import com.vasmarfas.networkhelm.packs.bundledPacks
@@ -307,5 +309,86 @@ class CopyTest {
         waitForIdle()
         assertSame(clip, fields)
         assertNotSame(clip, copies)
+    }
+
+    private fun checkPlatformCopy(
+        platform: Platform,
+        pathText: String,
+        row: Item,
+        arguments: List<Argument>,
+        cellText: String,
+        expectedPrefix: String?,
+        hostCommands: (MenuPath, EditKind, List<String>, Map<String, String?>) -> String? = { _, _, _, _ -> null },
+    ) = runDesktopComposeUiTest(1100, 700) {
+        Locale.setDefault(Locale.ENGLISH)
+        val menuPath = MenuPath.parse(pathText)
+        val menuSchema = MenuSchema(menuPath, NodeKind.List, emptyList(), listOf("add", "print", "remove", "set"), arguments)
+        val clip = FakeClipboard()
+        val router = FakeRouter(mapOf(pathText to listOf(row)), schemas = mapOf(pathText to menuSchema), platform = platform, hostCommands = hostCommands)
+        val storage = MemoryStorage()
+        val tab = RouterTab(router, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        setContent { CompositionLocalProvider(LocalClipboard provides clip) { NetworkHelmTheme(dark = true) { HintHost { MainScreen(tab, onDisconnect = {}) } } } }
+        tab.open(MenuEntry("Test", pathText))
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText(cellText)).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText(cellText).performMouseInput { rightClick() }
+        if (expectedPrefix != null) {
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Copy as command")).fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(onAllNodes(hasText("Copy as script")).fetchSemanticsNodes().isEmpty(), "$platform must not offer Copy as script")
+            onNodeWithText("Copy as command").performClick()
+            waitUntil(timeoutMillis = 5_000) { clip.entry != null }
+            val text = runBlocking { clip.readText() }.orEmpty()
+            assertTrue(text.startsWith(expectedPrefix), "$platform copied: $text")
+            assertTrue(!text.startsWith("/"), "$platform emitted RouterOS syntax: $text")
+        } else {
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Copy")).fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(onAllNodes(hasText("Copy as command")).fetchSemanticsNodes().isEmpty(), "$platform without apply command must hide Copy as command")
+            assertTrue(onAllNodes(hasText("Copy as script")).fetchSemanticsNodes().isEmpty(), "$platform without apply command must hide Copy as script")
+            onNodeWithText("Copy").performClick()
+            waitUntil(timeoutMillis = 5_000) { clip.entry != null }
+            val text = runBlocking { clip.readText() }.orEmpty()
+            assertTrue(!text.startsWith("/"), "$platform Copy emitted RouterOS syntax: $text")
+        }
+        onNodeWithText(cellText).performMouseInput { doubleClick() }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Cancel") or hasText("Close")).fetchSemanticsNodes().isNotEmpty() }
+        if (expectedPrefix != null) {
+            assertTrue(onAllNodes(hasText("Copy command")).fetchSemanticsNodes().isNotEmpty(), "$platform dialog should show Copy command")
+        } else {
+            assertTrue(onAllNodes(hasText("Copy command")).fetchSemanticsNodes().isEmpty(), "$platform dialog must hide Copy command")
+        }
+    }
+
+    @Test
+    fun everyNonRouterOsPlatformCopiesOnlyItsOwnCommandOrHidesTheMenuItem() {
+        val nameArg = listOf(Argument("name", ValueType.Text()))
+        val pacman: (MenuPath, EditKind, List<String>, Map<String, String?>) -> String? = { p, kind, _, values ->
+            if (p.toString() == "system/package" && kind == EditKind.Add) values["name"]?.let { "pacman --noconfirm -S '$it'" } else null
+        }
+        checkPlatformCopy(Platform.Ssh, "system/package", Item("wireguard-tools", mapOf("name" to "wireguard-tools")), nameArg, "wireguard-tools", "pacman --noconfirm -S 'wireguard-tools'", pacman)
+        checkPlatformCopy(Platform.Ssh, "container", Item("web", mapOf("name" to "web")), nameArg, "web", null)
+        checkPlatformCopy(Platform.OpenWrt, "firewall/rule", Item("cfg0a", mapOf("name" to "Allow-SSH")), nameArg, "Allow-SSH", "uci add firewall rule")
+        checkPlatformCopy(Platform.OpenWrt, "status/lease", Item("l1", mapOf("name" to "host1")), nameArg, "host1", null)
+        checkPlatformCopy(
+            Platform.Vyos, "nat/source/rule", Item("100", mapOf(".name" to "100", "description" to "wan")),
+            listOf(Argument(".name", ValueType.Text()), Argument("description", ValueType.Text())), "wan", "set nat source rule 100",
+        )
+        checkPlatformCopy(
+            Platform.Opnsense, "firewall/alias", Item("u1", mapOf("name" to "lan_hosts", "type" to "host")),
+            listOf(Argument("name", ValueType.Text()), Argument("type", ValueType.Text())), "lan_hosts", "POST /api/firewall/alias/add_item ",
+        )
+        checkPlatformCopy(Platform.Opnsense, "interfaces/overview", Item("i1", mapOf("device" to "wan0")), listOf(Argument("device", ValueType.Text())), "wan0", null)
+        checkPlatformCopy(
+            Platform.Pfsense, "firewall/alias", Item("1", mapOf("name" to "lan_hosts", "type" to "host")),
+            listOf(Argument("name", ValueType.Text()), Argument("type", ValueType.Text())), "lan_hosts", "POST /api/v2/firewall/alias ",
+        )
+        checkPlatformCopy(Platform.Pfsense, "interfaces/overview", Item("i1", mapOf("name" to "wan0")), nameArg, "wan0", null)
+        checkPlatformCopy(
+            Platform.Keenetic, "ip/route", Item("r1", mapOf("network" to "192.0.2.0", "comment" to "lab")),
+            listOf(Argument("network", ValueType.Text()), Argument("comment", ValueType.Text())), "192.0.2.0", """{"ip":{"route":""",
+        )
+        checkPlatformCopy(Platform.Snmp, "ip/address", Item("1", mapOf("address" to "192.0.2.1/24")), listOf(Argument("address", ValueType.Text())), "192.0.2.1/24", null)
+        checkPlatformCopy(
+            Platform.Upnp, "ip/firewall/nat", Item("1", mapOf("chain" to "dstnat", "action" to "dst-nat", "dst-port" to "8080")),
+            listOf(Argument("chain", ValueType.Text()), Argument("action", ValueType.Text()), Argument("dst-port", ValueType.Text())), "8080", null,
+        )
     }
 }

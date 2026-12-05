@@ -1,6 +1,7 @@
 package com.vasmarfas.networkhelm.ui.main
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
@@ -76,7 +78,7 @@ import com.composables.icons.lucide.Zap
 import com.composeunstyled.Text
 import com.vasmarfas.networkhelm.journal.EditKind
 import com.vasmarfas.networkhelm.journal.addCommands
-import com.vasmarfas.networkhelm.journal.command
+import com.vasmarfas.networkhelm.journal.applyCommand
 import com.vasmarfas.networkhelm.model.ABOUT
 import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.app.HiddenValue
@@ -109,6 +111,7 @@ import com.vasmarfas.networkhelm.packs.conditionHolds
 import com.vasmarfas.networkhelm.packs.hides
 import com.vasmarfas.networkhelm.packs.withDefaults
 import com.vasmarfas.networkhelm.packs.withRadios
+import com.vasmarfas.networkhelm.qr.QrCode
 import com.vasmarfas.networkhelm.routeros.RouterOsVersion
 import com.vasmarfas.networkhelm.routeros.highlight
 import com.vasmarfas.networkhelm.routeros.schema.label
@@ -140,6 +143,7 @@ import com.vasmarfas.networkhelm.ui.kit.IconButton
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.LocalSubmit
 import com.vasmarfas.networkhelm.ui.kit.LocalTouchScreen
+import com.vasmarfas.networkhelm.ui.kit.QrImage
 import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.TextField
@@ -150,6 +154,7 @@ import com.vasmarfas.networkhelm.ui.kit.sunken
 import com.vasmarfas.networkhelm.ui.theme.Theme
 import com.vasmarfas.networkhelm.ui.theme.on
 import com.vasmarfas.networkhelm.ui.theme.tintOf
+import com.vasmarfas.networkhelm.ui.workspace.HorizontalScrollbar
 import com.vasmarfas.networkhelm.ui.workspace.VerticalScrollbar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
@@ -430,26 +435,26 @@ fun ItemForm(
 
     val platform = session.device.platform
     fun line(path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String, String?>) =
-        session.hostCommand(path, kind, ids, values) ?: command(platform, path, kind, ids, values)
+        applyCommand(platform, path, kind, ids, values, hostCommand = session::hostCommand)
     fun commands(): String = buildList {
         val changes = form.changes()
         val target = spec.id
         when {
             changes.isEmpty() -> Unit
-            current.kind == NodeKind.Settings -> add(line(spec.path, EditKind.Set, emptyList(), changes))
-            target != null -> add(line(spec.path, EditKind.Set, listOf(target), changes))
-            else -> add(line(spec.path, EditKind.Add, emptyList(), defaults() + changes.filterValues { it != null }))
+            current.kind == NodeKind.Settings -> line(spec.path, EditKind.Set, emptyList(), changes)?.let(::add)
+            target != null -> line(spec.path, EditKind.Set, listOf(target), changes)?.let(::add)
+            else -> line(spec.path, EditKind.Add, emptyList(), defaults() + changes.filterValues { it != null })?.let(::add)
         }
         for (source in related.values) {
             val other = source.form.changes()
             val id = source.id ?: continue
-            if (other.isNotEmpty()) add(line(source.path, EditKind.Set, listOf(id), other))
+            if (other.isNotEmpty()) line(source.path, EditKind.Set, listOf(id), other)?.let(::add)
         }
     }.joinToString("\n")
 
-    fun copyCommand() {
+    fun itemCommand(): String {
         val values = current.arguments.printedFirst(order.orEmpty()) { it.name }.mapNotNull { argument -> form.value(argument.name)?.let { argument.name to it } }.toMap()
-        copier.copy(addCommands(platform, spec.path, current, listOf(Item(spec.id.orEmpty(), values))))
+        return addCommands(platform, spec.path, current, listOf(Item(spec.id.orEmpty(), values)), session::hostCommand)
     }
 
     suspend fun apply(): Boolean {
@@ -746,14 +751,14 @@ fun ItemForm(
                             Button(stringResource(if (saves) Res.string.list_cancel else Res.string.form_close), onClose, wide)
                             if (saves) {
                                 Button(stringResource(Res.string.form_apply), { scope.launch { apply() } }, wide, enabled = !busy && (changed() || creating) && !unconfirmed() && !misfit())
-                                if (!native) Button(stringResource(Res.string.form_command), { showing = true }, wide, enabled = !busy && changed())
+                                if (!native && platform != Platform.Snmp && platform != Platform.Upnp) Button(stringResource(Res.string.form_command), { showing = true }, wide, enabled = !busy && commands().isNotEmpty())
                             }
                         }
                         if (canCopy) {
                             command(stringResource(Res.string.form_copy), Lucide.Copy) {
                                 onCopy(current.arguments.printedFirst(order.orEmpty()) { it.name }.mapNotNull { argument -> form.value(argument.name)?.let { argument.name to it } }.toMap())
                             }
-                            if (!native) command(stringResource(Res.string.copy_item_command), Lucide.ClipboardCopy) { copyCommand() }
+                            if (!native) itemCommand().takeIf { it.isNotEmpty() }?.let { text -> command(stringResource(Res.string.copy_item_command), Lucide.ClipboardCopy) { copier.copy(text) } }
                         }
                         if (canRemove && !locked) {
                             command(stringResource(Res.string.list_remove), Lucide.X) { if (confirm) removing = true else remove() }
@@ -787,9 +792,10 @@ fun ItemForm(
                 @Composable
                 fun dialogButtons(each: Modifier) {
                     val command = stringResource(Res.string.form_command)
-                    if (saves && !native) {
-                        if (compact) ToolbarButton(command, Lucide.SquareTerminal, { showing = true }, enabled = !busy && changed(), iconOnly = true)
-                        else Button(command, { showing = true }, enabled = !busy && changed())
+                    if (saves && !native && platform != Platform.Snmp && platform != Platform.Upnp) {
+                        val ready = !busy && commands().isNotEmpty()
+                        if (compact) ToolbarButton(command, Lucide.SquareTerminal, { showing = true }, enabled = ready, iconOnly = true)
+                        else Button(command, { showing = true }, enabled = ready)
                     }
                     Button(stringResource(if (saves) Res.string.list_cancel else Res.string.form_close), onClose, each)
                     if (saves) {
@@ -1296,12 +1302,34 @@ internal fun ReadOnlyRow(name: String, labels: Map<String, String>, value: Strin
         }
         if (shown.orEmpty().contains('\n')) {
             val palette = Theme.palette
-            Selectable {
-                Text(
-                    shown.orEmpty().trimEnd(),
-                    Modifier.fillMaxWidth().background(palette.raised, RoundedCornerShape(Theme.metrics.radius)).padding(horizontal = 6.dp, vertical = 4.dp),
-                    style = Theme.type.mono,
-                )
+            val text = shown.orEmpty().trimEnd()
+            val qr = remember(text) { QrCode.parse(text) }
+            if (qr != null) {
+                QrImage(qr, Modifier.size(220.dp).border(1.dp, palette.line, RoundedCornerShape(Theme.metrics.radius)).testTag("qr-$name"))
+            } else {
+                val scroll = rememberScrollState()
+                val overflows = scroll.maxValue in 1 until Int.MAX_VALUE
+                val over = remember { MutableInteractionSource() }
+                val hovered by over.collectIsHoveredAsState()
+                val copier = rememberCopier()
+                Box(Modifier.fillMaxWidth().background(palette.raised, RoundedCornerShape(Theme.metrics.radius)).hoverable(over)) {
+                    Selectable {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(scroll)
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .padding(bottom = if (overflows) 10.dp else 0.dp)
+                                .testTag("multiline-$name"),
+                        ) {
+                            Text(text, style = Theme.type.mono)
+                        }
+                    }
+                    if (hovered && text.isNotEmpty()) {
+                        IconButton(Lucide.Copy, stringResource(Res.string.copy_value), { copier.copy(text) }, Modifier.align(Alignment.TopEnd).padding(2.dp))
+                    }
+                    if (overflows) HorizontalScrollbar(scroll, Modifier.align(Alignment.BottomCenter).padding(horizontal = 4.dp, vertical = 2.dp))
+                }
             }
         } else {
             val elements = shown?.let { elementsOf(name, it, type) }

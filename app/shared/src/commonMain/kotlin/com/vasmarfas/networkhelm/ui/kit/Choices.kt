@@ -86,7 +86,9 @@ import com.composeunstyled.Text
 import com.composeunstyled.UnstyledButton
 import com.composeunstyled.UnstyledDropdownMenu
 import com.composeunstyled.UnstyledIcon
+import com.vasmarfas.networkhelm.ui.theme.Palette
 import com.vasmarfas.networkhelm.ui.theme.Theme
+import com.vasmarfas.networkhelm.ui.theme.contrast
 import com.vasmarfas.networkhelm.ui.theme.lit
 import com.vasmarfas.networkhelm.ui.theme.on
 import kotlin.math.roundToInt
@@ -478,7 +480,12 @@ fun TabStrip(
                         .padding(horizontal = if (classic) 6.dp else 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val color = if (active && material && !boxed) palette.accent else if (active || classic || boxed) palette.text else palette.muted
+                    val tabGround = when {
+                        boxed -> if (active) chosenBox else otherBox
+                        classic && !active -> palette.tab ?: palette.raised
+                        else -> palette.raised
+                    }
+                    val color = tabTextColor(palette, active, classic, material, boxed, titleText != null, tabGround)
                     DisableSelection { Text(title, style = if (active && !classic) Theme.type.strong else Theme.type.body, color = color) }
                 }
             }
@@ -522,5 +529,27 @@ private fun StripArrow(icon: ImageVector, description: String, enabled: Boolean,
     UnstyledButton(onClick = onClick, enabled = enabled, indication = LocalIndication.current, modifier = Modifier.width(touchTarget ?: 24.dp).fillMaxHeight().hand()) {
         val colour = tint?.let { if (enabled) it else it.copy(alpha = 0.4f) } ?: if (enabled) Theme.palette.text else Theme.palette.faint
         UnstyledIcon(icon, description, Modifier.size(14.dp), tint = colour)
+    }
+}
+
+internal fun tabTextColor(
+    palette: Palette,
+    active: Boolean,
+    classic: Boolean,
+    material: Boolean,
+    boxed: Boolean,
+    inTitle: Boolean,
+    background: Color,
+): Color {
+    val preferred = when {
+        active && material && !boxed -> palette.accent
+        active || classic -> palette.text
+        boxed && !inTitle -> palette.text
+        else -> palette.muted
+    }
+    return when {
+        contrast(preferred, background) >= 4.5f -> preferred
+        contrast(palette.text, background) >= 4.5f -> palette.text
+        else -> palette.on(background)
     }
 }

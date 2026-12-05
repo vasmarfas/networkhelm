@@ -71,13 +71,13 @@ class SyncGatewayTest {
         setBody(body)
     }.status
 
-    // the page on GitHub Pages synchronises from an address of its own: the gateway answers its preflight and names it with each answer,
+    // the page of the app synchronises from an address of its own: the gateway answers its preflight and names it with each answer,
     // the ETag shown; a page of another address is named nothing
     @Test
-    fun thePageOnGitHubPagesIsLetInAndAPageOfAnotherAddressIsNot() = testApplication {
+    fun thePageOfTheAppIsLetInAndAPageOfAnotherAddressIsNot() = testApplication {
         val client = start(open())
         val token = client.token().bodyAsText()
-        val page = "https://vasmarfas.github.io"
+        val page = "https://networkhelm.vasmarfas.com"
         val asked = client.options("/sync/files/$VAULT") {
             header(HttpHeaders.Origin, page)
             header(HttpHeaders.AccessControlRequestMethod, "PUT")
@@ -98,6 +98,8 @@ class SyncGatewayTest {
         val refused = client.get("/sync/files") { header(HttpHeaders.Origin, page) }
         assertEquals(HttpStatusCode.Unauthorized, refused.status)
         assertEquals(page, refused.headers[HttpHeaders.AccessControlAllowOrigin])
+        assertNull(client.get("/sync/files") { header(HttpHeaders.Origin, "https://networkhelm.vasmarfas.com/") }.headers[HttpHeaders.AccessControlAllowOrigin])
+        assertNull(client.get("/sync/files") { header(HttpHeaders.Origin, "https://vasmarfas.github.io") }.headers[HttpHeaders.AccessControlAllowOrigin])
 
         val other = "https://example.org"
         assertNull(client.options("/sync/login") { header(HttpHeaders.Origin, other) }.headers[HttpHeaders.AccessControlAllowOrigin])
@@ -105,6 +107,82 @@ class SyncGatewayTest {
             signed(token)
             header(HttpHeaders.Origin, other)
         }.headers[HttpHeaders.AccessControlAllowOrigin])
+    }
+
+    // the whole round of the page: the preflight and the login, then a file written, read and deleted and a wait for a change, each
+    // answer naming the address of the page
+    @Test
+    fun everyCallOfThePageIsNamedItsAddress() = testApplication {
+        val client = start(open())
+        val page = "https://networkhelm.vasmarfas.com"
+        for (path in listOf("/sync/login", "/sync/files", "/sync/files/$VAULT", "/sync/changes")) {
+            val asked = client.options(path) {
+                header(HttpHeaders.Origin, page)
+                header(HttpHeaders.AccessControlRequestMethod, "PUT")
+                header(HttpHeaders.AccessControlRequestHeaders, "authorization, content-type, if-none-match")
+                header("Access-Control-Request-Private-Network", "true")
+            }
+            assertEquals(HttpStatusCode.NoContent, asked.status, path)
+            assertEquals(page, asked.headers[HttpHeaders.AccessControlAllowOrigin], path)
+            assertEquals("true", asked.headers["Access-Control-Allow-Private-Network"], path)
+        }
+        val login = client.post("/sync/login") {
+            header(HttpHeaders.Origin, page)
+            setBody("{\"user\":\"admin\",\"password\":\"rd-test-password\",\"code\":\"\"}")
+        }
+        assertEquals(HttpStatusCode.OK, login.status)
+        assertEquals(page, login.headers[HttpHeaders.AccessControlAllowOrigin])
+        val token = login.bodyAsText()
+        val refused = client.post("/sync/login") {
+            header(HttpHeaders.Origin, page)
+            setBody("{\"user\":\"admin\",\"password\":\"wrong\",\"code\":\"\"}")
+        }
+        assertEquals(HttpStatusCode.Unauthorized, refused.status)
+        assertEquals(page, refused.headers[HttpHeaders.AccessControlAllowOrigin])
+
+        val vault = "/sync/files/$VAULT"
+        val written = client.put(vault) {
+            signed(token)
+            header(HttpHeaders.Origin, page)
+            header(HttpHeaders.IfNoneMatch, "*")
+            setBody("one")
+        }
+        assertEquals(HttpStatusCode.NoContent, written.status)
+        assertEquals(page, written.headers[HttpHeaders.AccessControlAllowOrigin])
+        val exists = client.put(vault) {
+            signed(token)
+            header(HttpHeaders.Origin, page)
+            header(HttpHeaders.IfNoneMatch, "*")
+            setBody("two")
+        }
+        assertEquals(HttpStatusCode.PreconditionFailed, exists.status)
+        assertEquals(page, exists.headers[HttpHeaders.AccessControlAllowOrigin])
+        val read = client.get(vault) {
+            signed(token)
+            header(HttpHeaders.Origin, page)
+        }
+        assertEquals("one", read.bodyAsText())
+        assertEquals(page, read.headers[HttpHeaders.AccessControlAllowOrigin])
+        assertEquals(HttpHeaders.ETag, read.headers[HttpHeaders.AccessControlExposeHeaders])
+        assertNotNull(read.headers[HttpHeaders.ETag])
+        val changes = client.get("/sync/changes?after=0") {
+            signed(token)
+            header(HttpHeaders.Origin, page)
+        }
+        assertEquals(HttpStatusCode.OK, changes.status)
+        assertEquals(page, changes.headers[HttpHeaders.AccessControlAllowOrigin])
+        val deleted = client.delete(vault) {
+            signed(token)
+            header(HttpHeaders.Origin, page)
+        }
+        assertEquals(HttpStatusCode.NoContent, deleted.status)
+        assertEquals(page, deleted.headers[HttpHeaders.AccessControlAllowOrigin])
+        val missing = client.get(vault) {
+            signed(token)
+            header(HttpHeaders.Origin, page)
+        }
+        assertEquals(HttpStatusCode.NotFound, missing.status)
+        assertEquals(page, missing.headers[HttpHeaders.AccessControlAllowOrigin])
     }
 
     @Test

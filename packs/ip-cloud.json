@@ -10,11 +10,25 @@
     },
     "paths": {
         "ip/cloud": {
-            "readonly": ["public-address", "public-address-ipv6", "dns-name", "status", "warning"],
+            "readonly": ["public-address", "public-address-ipv6", "dns-name", "status", "warning", "vpn-wireguard-client-config", "vpn-wireguard-client-config-qrcode"],
             "actions": [
                 { "title": "Force Update", "command": "force-update" }
             ],
+            "links": [
+                { "title": "Back To Home Users", "path": "ip/cloud/back-to-home-users" },
+                { "title": "Back To Home Files", "path": "ip/cloud/back-to-home-file" }
+            ],
             "form": "cloud"
+        },
+        "ip/cloud/back-to-home-users": {
+            "columns": ["name", "allow-lan", "expires", "client-address", "client-allowed-address"],
+            "readonly": ["client-address", "file-access-token", "client-config", "client-qr"],
+            "form": "bth-user"
+        },
+        "ip/cloud/back-to-home-file": {
+            "columns": ["path", "expires", "allow-uploads", "downloads"],
+            "readonly": ["file-share-key", "file-share-url", "direct-url", "downloads"],
+            "form": "bth-file"
         }
     },
     "forms": {
@@ -28,7 +42,25 @@
                         "public-address", "public-address-ipv6", "dns-name", "-",
                         "status", "warning"
                     ]
+                },
+                {
+                    "title": "BTH VPN WireGuard",
+                    "fields": ["vpn-wireguard-client-config", "vpn-wireguard-client-config-qrcode"]
                 }
+            ]
+        },
+        "bth-user": {
+            "title": "Back To Home User <{name}>",
+            "tabs": [
+                { "title": "User", "fields": ["name", "-", "allow-lan", "expires", "client-dns", "client-allowed-address", "client-address", "-", "private-key", "public-key"] },
+                { "title": "File Access", "fields": ["file-access", "file-access-path", "file-access-token"] },
+                { "title": "Config", "fields": ["client-config", "client-qr"] }
+            ]
+        },
+        "bth-file": {
+            "title": "File Share <{path}>",
+            "tabs": [
+                { "title": "General", "fields": ["path", "-", "expires", "allow-uploads", "file-share-key", "file-share-url", "direct-url", "downloads"] }
             ]
         }
     }

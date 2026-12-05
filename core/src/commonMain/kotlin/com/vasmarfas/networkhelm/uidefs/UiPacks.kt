@@ -143,7 +143,17 @@ suspend fun uiPacks(
 }
 
 // a button that opens the window of an entry by the name of that entry, which is known when the packs of all entries are made
-private class Pending(val label: String, val entry: String, val beside: String?, val below: String?, val depends: List<Map<String, String>>, val row: Int = 0, val at: Int = 0, val tab: String? = null)
+private class Pending(
+    val label: String,
+    val entry: String,
+    val beside: String?,
+    val below: String?,
+    val depends: List<Map<String, String>>,
+    val row: Int = 0,
+    val at: Int = 0,
+    val tab: String? = null,
+    val fallback: String? = null,
+)
 
 // hidden: the windows of the entry that only buttons open, as Interface Lists of Interfaces, by their titles
 private class Made(val name: String, val pack: Pack, val opens: Map<String, List<Pending>>, val menus: Map<String, List<UiMenu>> = emptyMap(), val hidden: Map<String, String> = emptyMap()) {
@@ -156,7 +166,11 @@ private class Made(val name: String, val pack: Pack, val opens: Map<String, List
             val items = menu[path].orEmpty()
             // a button that is an item of the menu of the row, filled from the row, as Password... of Users, stays out of the panel
             val links = opens[path].orEmpty().filter { link -> items.none { (it.global || it.fill.isNotEmpty()) && it.title == link.label } }
-                .mapNotNull { link -> (link.tab?.let { tabOf(packs, link.entry, it) ?: hidden[listOf(squeezed(link.entry), squeezed(it))] } ?: windows[link.entry])?.takeIf { it != path }?.let { PackLink(link.label, it, beside = link.beside, below = link.below, depends = link.depends, row = link.row, at = link.at) } }
+                .mapNotNull { link ->
+                    (link.tab?.let { tabOf(packs, link.entry, it) ?: hidden[listOf(squeezed(link.entry), squeezed(it))] } ?: link.fallback ?: windows[link.entry])
+                        ?.takeIf { target -> target != path && shown.links.none { it.path == target } }
+                        ?.let { PackLink(link.label, it, beside = link.beside, below = link.below, depends = link.depends, row = link.row, at = link.at) }
+                }.distinctBy { it.path }
             val opened = (shown.menu + shown.links + items + links).mapTo(HashSet()) { it.path }
             val native = shown.native
             // a command of a row, with the field id, is an item of the menu of the row that fills that field. The others work on the whole table, and
@@ -206,7 +220,7 @@ private suspend fun uiPack(entry: UiNode, resolver: UiResolver, schema: UiSchema
     val base = if (owned) null else resolver.entry(group, entry.name ?: title, title)
     // an entry without a menu of its own is read from the object model, and only where the router does not hide it behind a condition
     if (base == null && (handled.isEmpty() || !entry.shown(facts))) return null
-    val children = if (base == null) entry.children.mapNotNull { it.settled(facts) } else entry.children
+    val children = (if (base == null) entry.children.mapNotNull { it.settled(facts) } else entry.children).map { it.answered(facts) }
     val windows = children.filter { it.usable() }
     if (windows.isEmpty()) return null
     val first = children.firstOrNull { it.kind == "map" || it.kind == "item" }
@@ -238,18 +252,16 @@ private suspend fun uiPack(entry: UiNode, resolver: UiResolver, schema: UiSchema
         }
         val (key, made) = found ?: continue
         if (key in paths) continue
-        // the buttons of a window of the object model that open the window of another entry (Quick Set: Check For Updates, Reboot, Reset Configuration, Password) link to the entry the menu names by its group and title
-        val opened = if (made.path.native == null) emptyList() else form.buttons.mapNotNull { button ->
-            resolver.known(button.group, button.entry)?.let { PackLink(button.label, it.toString(), beside = made.place(button.beside), below = made.place(button.below), depends = made.depends(button.needs), row = button.row, at = button.at) }
-        }.distinctBy { it.path }
-        paths[key] = if (opened.isEmpty()) made.path else made.path.copy(links = made.path.links + opened)
+        paths[key] = made.path
         keys[window] = key
         made.form?.let { forms[key] = it }
         val items = if (window.kind == "map") contextMenus(window) else emptyList()
         if (items.isNotEmpty()) menus[key] = items
-        // the buttons the menu does not know by group and title may open an entry of its own, which is told by its name once all packs are made
-        val later = form.links.map { Pending(it.label, it.entry, null, null, made.depends(it.needs), tab = it.tab) } +
-            if (made.path.native == null) emptyList() else form.buttons.filter { resolver.known(it.group, it.entry) == null }.map { Pending(it.label, it.entry, made.place(it.beside), made.place(it.below), made.depends(it.needs), it.row, it.at, it.tab) }
+        // buttons of an object-model or settings window resolve their target tab or entry once all packs are made
+        val panel = if (made.path.native == null && window.kind != "item") emptyList() else form.buttons.map {
+            Pending(it.label, it.entry, made.place(it.beside), made.place(it.below), made.depends(it.needs), it.row, it.at, it.tab, resolver.known(it.group, it.entry)?.toString())
+        }
+        val later = form.links.map { Pending(it.label, it.entry, null, null, made.depends(it.needs), tab = it.tab) } + panel
         if (later.isNotEmpty()) opens[key] = later
         if (window.flag("hide")) hidden[window.label.orEmpty()] = key
         if (window.flag("hide") || window.flag(TYPED_ONLY)) continue
@@ -345,6 +357,7 @@ private suspend fun uiWindow(entry: UiNode, window: UiNode, form: UiForm, path: 
     val key = path.toString()
     return UiWindow(
         PackPath(
+            ordered = window.flag("ordered"),
             columns = form.columns.flatMap { native?.parts?.get(it.label) ?: listOfNotNull(property(it)) }.distinct(),
             readonly = readonly,
             form = key.takeIf { formTabs.isNotEmpty() },
@@ -536,6 +549,7 @@ private fun consoleField(field: PackNativeField, postfix: String? = null): PackN
     },
     field.names, field.scale, null, field.refers, field.letter, field.flag, field.pair, field.range, field.negation,
     field.members.map(::consoleField), field.parts.map(::consoleField), field.separator, offered = field.offered,
+    optional = field.optional,
 )
 
 private class Natives(
@@ -795,6 +809,7 @@ private fun nativeWindow(window: UiNode, originalForm: UiForm, handled: Map<List
     return key to
         UiWindow(
             PackPath(
+                ordered = window.flag("ordered"),
                 columns = columns,
                 actions = actions,
                 readonly = native.spec.fields.filter { !native.spec.edit || !it.writable }.map { it.name },

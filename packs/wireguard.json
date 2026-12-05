@@ -19,7 +19,7 @@
                 "name", "interface", "public-key", "endpoint-address", "endpoint-port", "allowed-address",
                 "current-endpoint-address", "current-endpoint-port", "last-handshake", "rx", "tx"
             ],
-            "readonly": ["current-endpoint-address", "current-endpoint-port", "last-handshake", "rx", "tx"],
+            "readonly": ["current-endpoint-address", "current-endpoint-port", "last-handshake", "rx", "tx", "client-config", "client-qr"],
             "bytes": ["rx", "tx"],
             "quick": "interface",
             "form": "peer",
@@ -44,7 +44,7 @@
                         "preshared-key", "persistent-keepalive", "responder", "-",
                         "current-endpoint-address", "current-endpoint-port", "rx", "tx", "last-handshake", "-",
                         "client-address", "client-dns", "client-endpoint", "client-keepalive", "client-listen-port", "client-mtu",
-                        "client-allowed-address"
+                        "client-allowed-address", "client-config", "client-qr"
                     ]
                 }
             ]

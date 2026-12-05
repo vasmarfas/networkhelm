@@ -33,6 +33,7 @@
     <string name="connect_group_hint">folder/subfolder</string>
     <string name="connect_tree">As a tree of folders</string>
     <string name="connect_tree_filter">Filter</string>
+    <string name="connect_tree_order">Sort the routers of a folder by</string>
     <string name="connect_tree_edit">Edit</string>
     <string name="connect_tree_rename">Rename</string>
     <string name="connect_tree_path">The path of the folder, with / between folders. The routers and folders in it move along.</string>

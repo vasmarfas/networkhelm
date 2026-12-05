@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -64,17 +65,21 @@ import com.composables.icons.lucide.Server
 import com.composeunstyled.Text
 import com.composeunstyled.UnstyledDropdownMenu
 import com.composeunstyled.UnstyledIcon
+import com.vasmarfas.networkhelm.app.LocalAppSettings
 import com.vasmarfas.networkhelm.app.LocalSettings
+import com.vasmarfas.networkhelm.app.SavedOrder
 import com.vasmarfas.networkhelm.app.SavedRouter
 import com.vasmarfas.networkhelm.app.SavedRouters
 import com.vasmarfas.networkhelm.app.folderOf
 import com.vasmarfas.networkhelm.model.naturalOrder
 import com.vasmarfas.networkhelm.ui.kit.Button
 import com.vasmarfas.networkhelm.ui.kit.DropdownItem
+import com.vasmarfas.networkhelm.ui.kit.Hint
 import com.vasmarfas.networkhelm.ui.kit.ListScrollBar
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.LocalSubmit
 import com.vasmarfas.networkhelm.ui.kit.MenuPanel
+import com.vasmarfas.networkhelm.ui.kit.Select
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.arrow
 import com.vasmarfas.networkhelm.ui.kit.touchTarget
@@ -89,13 +94,17 @@ import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
 import networkhelm.app.shared.generated.resources.connect
+import networkhelm.app.shared.generated.resources.connect_address
+import networkhelm.app.shared.generated.resources.connect_comment
 import networkhelm.app.shared.generated.resources.connect_remove
 import networkhelm.app.shared.generated.resources.connect_tree_edit
 import networkhelm.app.shared.generated.resources.connect_tree_filter
 import networkhelm.app.shared.generated.resources.connect_tree_nothing
 import networkhelm.app.shared.generated.resources.connect_tree_opened
+import networkhelm.app.shared.generated.resources.connect_tree_order
 import networkhelm.app.shared.generated.resources.connect_tree_path
 import networkhelm.app.shared.generated.resources.connect_tree_rename
+import networkhelm.app.shared.generated.resources.connect_user
 import networkhelm.app.shared.generated.resources.list_cancel
 
 // the folders opened by hand, shared by the connection screen and the panel beside the windows of a router
@@ -112,13 +121,18 @@ internal class SavedRow(val depth: Int, val folder: String, val router: SavedRou
 }
 
 // the saved routers in the folders of their groups, built once for a list: a letter of the filter only walks the folders
-internal class SavedFolders(routers: List<SavedRouter>) {
+internal class SavedFolders(routers: List<SavedRouter>, order: SavedOrder = SavedOrder.Address) {
     private val folders = HashMap<String, MutableList<String>>()
     private val held = HashMap<String, MutableList<Pair<SavedRouter, String>>>()
     private val counts = HashMap<String, Int>()
 
     init {
-        for (router in routers.sortedWith(compareBy(naturalOrder, SavedRouter::address).thenBy(naturalOrder, SavedRouter::user))) {
+        val key: (SavedRouter) -> String = when (order) {
+            SavedOrder.Address -> SavedRouter::address
+            SavedOrder.Comment -> { router -> router.comment.trim() }
+            SavedOrder.User -> { router -> router.user.trim() }
+        }
+        for (router in routers.sortedWith(compareBy(naturalOrder, key).thenBy(naturalOrder, SavedRouter::address).thenBy(naturalOrder, SavedRouter::user))) {
             val folder = folderOf(router.group)
             held.getOrPut(folder) { ArrayList() } += router to listOf(router.address, router.user, router.comment, folder).joinToString("\n").lowercase()
             for (path in lineOf(folder)) counts[path] = (counts[path] ?: 0) + 1
@@ -173,7 +187,9 @@ internal fun SavedTree(
     val compact = LocalCompact.current
     val ui = rememberCoroutineScope()
     val routers by saved.routers.collectAsState()
-    val folders = remember(routers) { SavedFolders(routers) }
+    val order = LocalSettings.current.savedOrder
+    val store = LocalAppSettings.current
+    val folders = remember(routers, order) { SavedFolders(routers, order) }
     val query = remember { TextFieldState() }
     val text = query.text.toString().trim()
     var shut by remember(text) { mutableStateOf(emptySet<String>()) }
@@ -226,15 +242,25 @@ internal fun SavedTree(
         if (at <= first) list.scrollToItem(at) else if (at >= last) list.scrollToItem((at - (last - first) + 1).coerceAtLeast(0))
     }
     Column(modifier) {
-        TextField(
-            query,
-            Modifier.fillMaxWidth().padding(6.dp).testTag("tree-filter").onPreviewKeyEvent { event ->
-                val clear = event.type == KeyEventType.KeyDown && event.key == Key.Escape && query.text.isNotEmpty()
-                if (clear) query.clearText()
-                clear
-            },
-            placeholder = stringResource(Res.string.connect_tree_filter),
-        )
+        Row(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextField(
+                query,
+                Modifier.weight(1f).testTag("tree-filter").onPreviewKeyEvent { event ->
+                    val clear = event.type == KeyEventType.KeyDown && event.key == Key.Escape && query.text.isNotEmpty()
+                    if (clear) query.clearText()
+                    clear
+                },
+                placeholder = stringResource(Res.string.connect_tree_filter),
+            )
+            val orders = mapOf(
+                SavedOrder.Address to stringResource(Res.string.connect_address),
+                SavedOrder.Comment to stringResource(Res.string.connect_comment),
+                SavedOrder.User to stringResource(Res.string.connect_user),
+            )
+            Hint(stringResource(Res.string.connect_tree_order)) {
+                Select(order, SavedOrder.entries, { orders.getValue(it) }, { chosen -> ui.launch { store?.change { it.copy(savedOrder = chosen) } } }, Modifier.width(108.dp).testTag("tree-order"))
+            }
+        }
         renaming?.let { (folder, name) ->
             val path = folderOf(name.text.toString())
             val confirm = {

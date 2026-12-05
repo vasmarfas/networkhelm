@@ -387,6 +387,32 @@ class ToolbarTest {
     }
 
     @Test
+    fun theTabsInTheTitleBarAndWindowsReadInBothLooks() = runDesktopComposeUiTest(1100, 700) {
+        Locale.setDefault(Locale.ENGLISH)
+        fun dir(path: String, vararg children: String) = path to MenuSchema(MenuPath.parse(path), NodeKind.Directory, children.toList(), emptyList(), emptyList())
+        val router = FakeRouter(
+            mapOf("interface" to listOf(Item("*1", mapOf("name" to "ether1")))),
+            schemas = mapOf(dir("", "interface"), dir("interface", "list", "ethernet")),
+        )
+        val shell = Shell(Services(MemoryStorage(), MemoryTrustStore(), neighbors = null), TestScope())
+        shell.add(router, "192.0.2.1")
+        setContent {
+            Column {
+                ShellTheme(shell) { Box(Modifier.fillMaxWidth().height(36.dp).background(Theme.palette.raised)) { TitleBarContent(shell, Modifier, Modifier) } }
+                Box(Modifier.weight(1f)) { App(shell, tabsInTitle = true) }
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Interfaces")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Interfaces").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Interface List")).fetchSemanticsNodes().isNotEmpty() }
+        for ((theme, dark, shot) in listOf(Triple("Modern", true, "titlebar-modern-dark"), Triple("Modern", false, "titlebar-modern-light"), Triple("Material", true, "titlebar-material-dark"))) {
+            runBlocking { shell.settings.change { it.copy(theme = theme, dark = dark) } }
+            waitForIdle()
+            picture(shot)
+        }
+    }
+
+    @Test
     fun theAboutWindowShowsTheVersionAndTheLicences() = runDesktopComposeUiTest(1100, 700) {
         Locale.setDefault(Locale.ENGLISH)
         val shell = Shell(Services(MemoryStorage(), MemoryTrustStore(), neighbors = null), TestScope())

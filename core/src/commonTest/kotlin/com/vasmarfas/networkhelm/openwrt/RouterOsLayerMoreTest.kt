@@ -394,10 +394,47 @@ class RouterOsLayerMoreTest {
         assertEquals(listOf("ether", "virtual"), listOf("eth0", "Mihomo").map { assertNotNull(layer.get(interfaces, it, null))["type"] })
     }
 
+    @Test
+    fun theNatRulesMoveWithinTheirOwnSectionsAndRefuseDynamicRows() = runTest {
+        val base = Lists(
+            "firewall/redirect" to listOf(
+                Item("r1", mapOf("target" to "DNAT", "src" to "wan", "src_dport" to "80", "dest_ip" to "192.0.2.5")),
+                Item("r2", mapOf("target" to "DNAT", "src" to "wan", "src_dport" to "443", "dest_ip" to "192.0.2.6")),
+            ),
+            "firewall/nat" to listOf(
+                Item("n1", mapOf("target" to "SNAT", "src" to "wan", "snat_ip" to "203.0.113.5")),
+                Item("n2", mapOf("target" to "MASQUERADE", "src" to "wan")),
+            ),
+            "firewall/zone" to listOf(Item("wan", mapOf("name" to "wan", "masq" to "1"))),
+        )
+        val layer = RouterOsLayer(base)
+        for (path in listOf("ip/firewall/filter", "ip/firewall/nat", "ip/firewall/mangle", "ip/firewall/raw", "ipv6/firewall/nat")) {
+            assertTrue("move" in layer.describe(MenuPath.parse(path)).commands, path)
+        }
+        val nat = MenuPath.parse("ip/firewall/nat")
+        layer.move(nat, listOf("r2"), "r1")
+        layer.move(nat, listOf("r1"), "n1")
+        layer.move(nat, listOf("n2"), "n1")
+        layer.move(nat, listOf("n2"), "r1")
+        layer.move(nat, listOf("n1"), "dynamic masq wan")
+        assertEquals(
+            listOf(
+                Triple("firewall/redirect", listOf("r2"), "r1"),
+                Triple("firewall/redirect", listOf("r1"), null),
+                Triple("firewall/nat", listOf("n2"), "n1"),
+                Triple("firewall/nat", listOf("n2"), "n1"),
+                Triple("firewall/nat", listOf("n1"), null),
+            ),
+            base.moved.toList(),
+        )
+        assertEquals(ErrorCategory.ArgumentValue, assertFailsWith<DeviceException> { layer.move(nat, listOf("dynamic masq wan"), "n1") }.category)
+    }
+
     private class Lists(vararg lists: Pair<String, List<Item>>) : DeviceSession {
         private val lists = lists.toMap()
         val added = mutableListOf<Pair<String, Map<String, String>>>()
         val changed = mutableListOf<Triple<String, String?, Map<String, String?>>>()
+        val moved = mutableListOf<Triple<String, List<String>, String?>>()
         override val device = DeviceInfo(Platform.OpenWrt, "lab", "25.12.6", "x86_64", "VM", emptySet(), emptySet())
         override val capabilities = Capabilities(true, true, true, SafeModeKind.None, terminal = false, files = false, export = false, menuContents = false)
         override suspend fun describe(path: MenuPath) = MenuSchema(path, NodeKind.List, emptyList(), listOf("print"), emptyList())
@@ -412,7 +449,9 @@ class RouterOsLayerMoreTest {
             changed += Triple(path.toString(), id, changes)
         }
         override suspend fun remove(path: MenuPath, ids: List<String>) = Unit
-        override suspend fun move(path: MenuPath, ids: List<String>, before: String?) = Unit
+        override suspend fun move(path: MenuPath, ids: List<String>, before: String?) {
+            moved += Triple(path.toString(), ids, before)
+        }
         override fun run(path: MenuPath, command: String, arguments: Map<String, String>): Flow<Item> = emptyFlow()
         override suspend fun export(path: MenuPath): String = error("not used")
         override val safeMode: SafeMode? = null

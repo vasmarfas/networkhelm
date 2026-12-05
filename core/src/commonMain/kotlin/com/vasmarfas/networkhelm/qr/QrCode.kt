@@ -7,8 +7,86 @@ class QrCode private constructor(val version: Int, val mask: Int, private val mo
 
     operator fun get(row: Int, column: Int): Boolean = modules[row][column]
 
+    fun toAscii(dark: Char = ' ', light: Char = '#', border: Int = 2): String = buildString {
+        val total = size + border * 2
+        val pad = light.toString().repeat(total)
+        repeat(border) { append(pad).append('\n') }
+        val side = light.toString().repeat(border)
+        for (row in 0 until size) {
+            append(side)
+            for (column in 0 until size) append(if (modules[row][column]) dark else light)
+            append(side).append('\n')
+        }
+        repeat(border) { append(pad).append('\n') }
+    }
+
     companion object {
         fun encode(text: String): QrCode = encode(text.encodeToByteArray())
+
+        // RouterOS prints QR codes with '#' for light modules and ' ' for dark ones. Polarity is read from the finder patterns
+        fun parse(text: String): QrCode? {
+            if ('\n' !in text) return null
+            val lines = text.split('\n').map { it.trimEnd('\r') }.dropWhile { it.isEmpty() }.dropLastWhile { it.isEmpty() }
+            if (lines.isEmpty() || lines.any { it.isEmpty() }) return null
+            var hasHash = false
+            var hasSpace = false
+            for (line in lines) {
+                for (ch in line) {
+                    when (ch) {
+                        '#' -> hasHash = true
+                        ' ' -> hasSpace = true
+                        else -> return null
+                    }
+                }
+            }
+            if (!hasHash || !hasSpace) return null
+            return parseWith(lines, dark = ' ') ?: parseWith(lines, dark = '#')
+        }
+
+        private fun parseWith(lines: List<String>, dark: Char): QrCode? {
+            val light = if (dark == '#') ' ' else '#'
+            val width = lines.maxOf { it.length }
+            if (light == '#' && lines.any { it.length != width }) return null
+            fun at(row: Int, col: Int): Char = if (col < lines[row].length) lines[row][col] else light
+            var top = lines.size
+            var bottom = -1
+            var left = width
+            var right = -1
+            for (r in lines.indices) {
+                for (c in 0 until width) {
+                    if (at(r, c) == dark) {
+                        if (r < top) top = r
+                        if (r > bottom) bottom = r
+                        if (c < left) left = c
+                        if (c > right) right = c
+                    }
+                }
+            }
+            if (bottom < top || right < left) return null
+            val size = bottom - top + 1
+            val span = right - left + 1
+            if (size !in 21..177 || (size - 17) % 4 != 0 || span < size || span % size != 0) return null
+            val step = span / size
+            if (step > 1) {
+                for (r in 0 until size) {
+                    for (c in 0 until size) {
+                        val first = at(top + r, left + c * step)
+                        for (k in 1 until step) if (at(top + r, left + c * step + k) != first) return null
+                    }
+                }
+            }
+            val modules = Array(size) { r -> BooleanArray(size) { c -> at(top + r, left + c * step) == dark } }
+            for ((fr, fc) in listOf(0 to 0, 0 to size - 7, size - 7 to 0)) {
+                for (dr in -1..7) for (dc in -1..7) {
+                    val r = fr + dr
+                    val c = fc + dc
+                    if (r !in 0 until size || c !in 0 until size) continue
+                    val ring = maxOf(abs(dr - 3), abs(dc - 3))
+                    if (modules[r][c] != (ring != 2 && ring != 4)) return null
+                }
+            }
+            return QrCode((size - 17) / 4, -1, modules)
+        }
 
         fun encode(data: ByteArray): QrCode {
             val version = (1..Blocks.size).firstOrNull { 4 + countBits(it) + data.size * 8 <= Blocks[it - 1].data * 8 }

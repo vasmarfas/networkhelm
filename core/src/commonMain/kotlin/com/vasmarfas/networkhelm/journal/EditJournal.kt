@@ -42,6 +42,27 @@ fun command(platform: Platform, path: MenuPath, kind: EditKind, ids: List<String
     Platform.RouterOs, Platform.Ssh, Platform.Snmp, Platform.Upnp -> cli(path, kind, ids, values, moveBefore)
 }
 
+fun applyCommand(
+    platform: Platform,
+    path: MenuPath,
+    kind: EditKind,
+    ids: List<String>,
+    values: Map<String, String?>,
+    moveBefore: String? = null,
+    hostCommand: (MenuPath, EditKind, List<String>, Map<String, String?>) -> String? = { _, _, _, _ -> null },
+): String? {
+    hostCommand(path, kind, ids, values)?.takeIf { it.isNotBlank() }?.let { return it }
+    return when (platform) {
+        Platform.RouterOs -> cli(path, kind, ids, values, moveBefore)
+        Platform.OpenWrt -> uciCli(path, kind, ids, values, moveBefore)
+        Platform.Opnsense -> opnsenseCall(path, kind, ids, values, moveBefore)
+        Platform.Pfsense -> pfsenseCall(path, kind, ids, values)
+        Platform.Vyos -> vyosCli(path, kind, ids, values)
+        Platform.Keenetic -> keeneticCall(path, kind, ids, values, moveBefore)
+        Platform.Ssh, Platform.Snmp, Platform.Upnp -> null
+    }?.takeIf { it.isNotBlank() && !it.startsWith("# ") }
+}
+
 fun EditRecord.command(platform: Platform) = command(platform, path, kind, ids, after, moveBefore)
 
 class EditJournal {

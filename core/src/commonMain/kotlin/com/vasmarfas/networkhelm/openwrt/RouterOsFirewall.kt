@@ -228,6 +228,23 @@ internal class RouterOsFirewall(private val base: DeviceSession, private val row
             if (forwards.isNotEmpty()) base.remove(path(REDIRECTS), forwards)
             if (others.isNotEmpty()) base.remove(path(NATS), others.map { staticRow(NATS, it).id })
         },
+        move = { ids, before ->
+            val redirectIds = rows(REDIRECTS).map { it.id }
+            val natIds = rows(NATS).map { it.id }
+            val redirects = redirectIds.toSet()
+            val nats = natIds.toSet()
+            val (forwards, others) = ids.partition { it in redirects }
+            if (forwards.isNotEmpty()) base.move(path(REDIRECTS), forwards, before?.takeIf { it in redirects })
+            if (others.isNotEmpty()) {
+                val moving = others.map { staticRow(NATS, it).id }
+                val target = when {
+                    before in nats -> before
+                    before in redirects -> natIds.firstOrNull { it !in moving }
+                    else -> null
+                }
+                base.move(path(NATS), moving, target)
+            }
+        },
     )
 
     private fun filter(family: String) = LayerFace(

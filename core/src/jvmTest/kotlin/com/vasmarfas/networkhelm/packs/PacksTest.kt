@@ -25,6 +25,9 @@ class PacksTest {
     // the menus of extra packages, which the snapshots of the main package do not hold
     private val extra = setOf("container")
 
+    // menus present only on ARM/ARM64/TILE hardware (Back To Home), absent from CHR command snapshots
+    private val hardware = setOf("ip/cloud/back-to-home-users", "ip/cloud/back-to-home-file")
+
     private fun node(path: String): JsonObject? {
         var children = commands.getValue("menus").jsonObject
         var node: JsonObject? = null
@@ -164,6 +167,12 @@ class PacksTest {
         pack.window.tabs.filter { node(it.path) == null }.forEach { add("tab ${it.title}: no menu ${it.path}") }
         val fieldsOfForms = mutableMapOf<String, MutableSet<String>>()
         for ((path, settings) in pack.paths) {
+            if (path in hardware) {
+                val form = settings.form ?: continue
+                if (form in pack.forms) fieldsOfForms.getOrPut(form) { mutableSetOf() } += pack.forms.getValue(form).tabs.flatMap { it.properties }
+                else add("$path: no form $form")
+                continue
+            }
             if (node(path) == null) {
                 add("no menu $path")
                 continue
@@ -183,7 +192,7 @@ class PacksTest {
             settings.monitor?.let { monitor(it)?.let { problem -> add("$path: $problem") } }
             if (settings.monitor != null && settings.monitor.argument == null) add("$path: the monitor of a list names no argument for its rows")
             settings.open?.paths?.values?.filter { node(it) == null }?.forEach { add("$path: no menu $it to open") }
-            settings.links.filter { node(it.path) == null }.forEach { add("$path: no menu ${it.path} to link") }
+            settings.links.filter { it.path !in hardware && node(it.path) == null }.forEach { add("$path: no menu ${it.path} to link") }
             settings.links.filter { link -> link.argument?.let { it !in arguments(link.path) } == true }.forEach { add("$path: ${it.path} takes no ${it.argument}") }
             settings.actions.filter { it.command !in commands(path) }.forEach { add("$path: no command ${it.command}") }
             settings.quick?.takeIf { it !in fields }?.let { add("$path: quick filter by $it, which is not a property of the path") }

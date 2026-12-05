@@ -763,7 +763,7 @@ class RouterOsLayer(private val base: DeviceSession) : DeviceSession by base {
             val commands = if (face.kind == NodeKind.Settings) {
                 listOf("print", "set") + face.commands.keys
             } else {
-                listOf("print") + listOfNotNull("add".takeIf { face.add != null }, "set".takeIf { face.set != null }, "remove".takeIf { face.remove != null }) +
+                listOf("print") + listOfNotNull("add".takeIf { face.add != null }, "set".takeIf { face.set != null }, "remove".takeIf { face.remove != null }, "move".takeIf { face.move != null }) +
                     face.commands.keys
             }
             return MenuSchema(path, face.kind, shown(path), commands, face.arguments())

@@ -263,6 +263,33 @@ class MenuMirrorTest {
         assertEquals(emptyMap(), decodeAgreements(null))
     }
 
+    @Test
+    fun anOptionalZeroFromTheWindowStaysUnsetWhenTheConsoleOmitsItAndShowsZeroWhenItPrintsIt() = runTest {
+        val spec = PackNative(
+            listOf(20, 110),
+            listOf(
+                PackNativeField("name", 0xFE0010, "string", letter = "s"),
+                PackNativeField("client-mtu", 0x409, "number", letter = "u", optional = true),
+                PackNativeField("endpoint-port", 0x3F6, "number", letter = "u", optional = true),
+            ),
+            whole = true,
+        )
+        val window = Window(
+            listOf(
+                Item("*1", mapOf("name" to "p1", "client-mtu" to "0", "endpoint-port" to "0")),
+                Item("*2", mapOf("name" to "p2", "client-mtu" to "1380", "endpoint-port" to "51820")),
+            ),
+        )
+        val console = listOf(
+            row("*1", "name" to "p1", "endpoint-port" to "0"),
+            row("*2", "name" to "p2", "client-mtu" to "1380", "endpoint-port" to "51820"),
+        )
+        val mirrors = mirrors(window, HashMap(), spec)
+        assertEquals(console, mirrors.rows(PEERS, null, null, { console }) { null })
+        val mirrored = mirrors.rows(PEERS, null, null, null) { null }
+        assertEquals(console, mirrored)
+    }
+
     private companion object {
         val PEERS = MenuPath.parse("interface/wireguard/peers")
     }

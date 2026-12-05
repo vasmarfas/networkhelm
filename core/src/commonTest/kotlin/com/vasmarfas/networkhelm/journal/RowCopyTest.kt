@@ -10,6 +10,9 @@ import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.offline.addsOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class RowCopyTest {
 
@@ -116,5 +119,66 @@ class RowCopyTest {
                 "uci add_list network.guest.dns='192.0.2.1'\nuci add_list network.guest.dns='192.0.2.2'\nuci commit network",
             addCommands(Platform.OpenWrt, interfaces, named, listOf(row)),
         )
+    }
+
+    @Test
+    fun nonRouterOsPlatformsCopyOnlyTheirOwnApplyCommandAndNeverRouterOsSyntax() {
+        val packages = MenuPath.parse("system/package")
+        val packageSchema = MenuSchema(packages, NodeKind.List, emptyList(), listOf("add", "print"), listOf(Argument("name", ValueType.Text())))
+        val pkg = Item("wireguard-tools", mapOf("name" to "wireguard-tools"))
+        val pacman: (MenuPath, EditKind, List<String>, Map<String, String?>) -> String? = { p, kind, _, values ->
+            if (p == packages && kind == EditKind.Add) values["name"]?.let { "pacman --noconfirm -S '$it'" } else null
+        }
+        assertEquals("pacman --noconfirm -S 'wireguard-tools'", addCommands(Platform.Ssh, packages, packageSchema, listOf(pkg), pacman))
+        assertEquals("pacman --noconfirm -S 'wireguard-tools'", addScript(Platform.Ssh, packages, packageSchema, listOf(pkg), pacman))
+        assertEquals("", addCommands(Platform.Ssh, packages, packageSchema, listOf(pkg)))
+        assertEquals("", addScript(Platform.Ssh, packages, packageSchema, listOf(pkg)))
+
+        val openwrtStatus = MenuPath.parse("status/lease")
+        val statusSchema = MenuSchema(openwrtStatus, NodeKind.List, emptyList(), listOf("add", "print"), listOf(Argument("name", ValueType.Text())))
+        assertEquals("", addCommands(Platform.OpenWrt, openwrtStatus, statusSchema, listOf(Item("1", mapOf("name" to "host")))))
+        assertEquals("", addCommands(Platform.OpenWrt, filter, schema, listOf(accept)))
+
+        val vyosNat = MenuPath.parse("nat/source/rule")
+        val vyosSchema = MenuSchema(vyosNat, NodeKind.List, emptyList(), listOf("add", "print"), listOf(Argument(".name", ValueType.Text()), Argument("description", ValueType.Text())))
+        val vyosRow = Item("100", mapOf(".name" to "100", "description" to "wan"))
+        assertEquals("set nat source rule 100 description 'wan'", addCommands(Platform.Vyos, vyosNat, vyosSchema, listOf(vyosRow)))
+        assertEquals("set nat source rule 100 description 'wan'", addScript(Platform.Vyos, vyosNat, vyosSchema, listOf(vyosRow)))
+        val vyosStatus = MenuPath.parse("status/interfaces")
+        assertEquals("", addCommands(Platform.Vyos, vyosStatus, MenuSchema(vyosStatus, NodeKind.List, emptyList(), listOf("add", "print"), listOf(Argument("name", ValueType.Text()))), listOf(Item("eth0", mapOf("name" to "eth0")))))
+
+        val opnAlias = MenuPath.parse("firewall/alias")
+        val aliasSchema = MenuSchema(opnAlias, NodeKind.List, emptyList(), listOf("add", "print"), listOf(Argument("name", ValueType.Text()), Argument("type", ValueType.Text())))
+        val alias = Item("u1", mapOf("name" to "lan_hosts", "type" to "host"))
+        val opnCmd = addCommands(Platform.Opnsense, opnAlias, aliasSchema, listOf(alias))
+        assertTrue(opnCmd.startsWith("POST /api/firewall/alias/add_item "), opnCmd)
+        assertEquals("", addCommands(Platform.Opnsense, MenuPath.parse("interfaces/overview"), aliasSchema, listOf(alias)))
+
+        val pfCmd = addCommands(Platform.Pfsense, opnAlias, aliasSchema, listOf(alias))
+        assertTrue(pfCmd.startsWith("POST /api/v2/firewall/alias "), pfCmd)
+        assertEquals("", addCommands(Platform.Pfsense, MenuPath.parse("status/interfaces"), aliasSchema, listOf(alias)))
+
+        val keeneticRoute = MenuPath.parse("ip/route")
+        val routeSchema = MenuSchema(keeneticRoute, NodeKind.List, emptyList(), listOf("add", "print"), listOf(Argument("network", ValueType.Text()), Argument("comment", ValueType.Text())))
+        assertEquals(
+            """{"ip":{"route":{"network":"192.0.2.0","comment":"lab"}}}""",
+            addCommands(Platform.Keenetic, keeneticRoute, routeSchema, listOf(Item("1", mapOf("network" to "192.0.2.0", "comment" to "lab")))),
+        )
+
+        assertEquals("", addCommands(Platform.Snmp, filter, schema, listOf(accept)))
+        assertEquals("", addScript(Platform.Snmp, filter, schema, listOf(accept)))
+        assertNull(applyCommand(Platform.Snmp, filter, EditKind.Set, listOf("*1"), mapOf("comment" to "x")))
+
+        assertEquals("", addCommands(Platform.Upnp, filter, schema, listOf(accept)))
+        assertEquals("", addScript(Platform.Upnp, filter, schema, listOf(accept)))
+        assertNull(applyCommand(Platform.Upnp, filter, EditKind.Add, emptyList(), mapOf("comment" to "x")))
+
+        for (platform in Platform.entries) {
+            if (platform == Platform.RouterOs) continue
+            val cmd = addCommands(platform, filter, schema, listOf(accept))
+            val script = addScript(platform, filter, schema, listOf(accept))
+            assertFalse(cmd.startsWith("/ip firewall"), "$platform emitted RouterOS command: $cmd")
+            assertFalse(script.startsWith("/ip firewall"), "$platform emitted RouterOS script: $script")
+        }
     }
 }

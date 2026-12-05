@@ -153,13 +153,13 @@ fun App(shell: Shell, tabsInTitle: Boolean = false) {
 fun TitleBarContent(shell: Shell, modifier: Modifier, tabs: Modifier) {
     Row(modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
         Image(appIcon(), null, Modifier.padding(horizontal = 10.dp).size(16.dp))
-        if (shell.routers.isEmpty()) Text("NetworkHelm", style = Theme.type.strong, maxLines = 1) else RouterTabs(shell, tabs)
+        if (shell.routers.isEmpty()) Text("NetworkHelm", style = Theme.type.strong, color = Theme.palette.text, maxLines = 1) else RouterTabs(shell, tabs)
     }
 }
 
 @Composable
 fun TitleBarName(name: String, modifier: Modifier) {
-    Text(name, modifier, style = Theme.type.strong, maxLines = 1)
+    Text(name, modifier, style = Theme.type.strong, color = Theme.palette.text, maxLines = 1)
 }
 
 @Composable

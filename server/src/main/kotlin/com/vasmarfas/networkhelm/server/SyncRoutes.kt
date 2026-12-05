@@ -34,9 +34,13 @@ private const val FILE_MOST = 64 * 1024 * 1024
 // a device waits this long for a change before it asks again, within the minute after which proxies drop a silent connection
 private const val WAIT = 50_000L
 
-// the page on GitHub Pages synchronises through the gateway from an address of its own: the browser lets it send the token and the
+// the page of the app synchronises through the gateway from an address of its own: the browser lets it send the token and the
 // conditions of a write, and read the answers with their ETag, only where the gateway names that address (CORS)
-private const val PAGE = "https://vasmarfas.github.io"
+private const val PAGE = "https://networkhelm.vasmarfas.com"
+
+// a page on the internet that calls an address of a local network asks in its preflight whether the gateway allows it
+private const val PRIVATE_REQUEST = "Access-Control-Request-Private-Network"
+private const val PRIVATE_ALLOW = "Access-Control-Allow-Private-Network"
 
 // the synchronisation of devices through the gateway: a token for the login of the gateway and the code of its authenticator app, then
 // the files of the vault by that token and a wait for their next change. Only paths of a vault are served, so no other file of the
@@ -49,6 +53,7 @@ fun Route.synchronisation(gateway: Gateway) {
             call.response.headers.append(HttpHeaders.AccessControlAllowMethods, "GET, PUT, POST, DELETE")
             call.response.headers.append(HttpHeaders.AccessControlAllowHeaders, "Authorization, Content-Type, If-Match, If-None-Match")
             call.response.headers.append(HttpHeaders.AccessControlMaxAge, "600")
+            if (call.request.headers[PRIVATE_REQUEST] == "true") call.response.headers.append(PRIVATE_ALLOW, "true")
         }
         call.respond(HttpStatusCode.NoContent)
     }
@@ -137,7 +142,7 @@ private suspend fun RoutingContext.signedIn(tokens: SyncTokens): Boolean {
     return false
 }
 
-// true where the request comes from the page on GitHub Pages, which the browser then lets read the answer; a page of another address
+// true where the request comes from the page of the app, which the browser then lets read the answer. A page of another address
 // is named nothing, and the browser keeps the answer from it
 private fun ApplicationCall.letPageIn(): Boolean {
     response.headers.append(HttpHeaders.Vary, HttpHeaders.Origin)

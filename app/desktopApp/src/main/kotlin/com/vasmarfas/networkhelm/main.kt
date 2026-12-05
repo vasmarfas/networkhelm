@@ -70,7 +70,7 @@ private fun startApplication() = application {
                     SideEffect { main.value = window }
                     ClearTypeLayer()
                     WorkspaceBackground()
-                    TitleBar(Modifier.requiredHeightIn(min = 32.dp).newFullscreenControls()) {
+                    TitleBar(Modifier.requiredHeightIn(min = 32.dp).newFullscreenControls(), style = titleBarStyle(shell)) {
                         ShellTheme(shell) { TitleBarContent(shell, Modifier.align(Alignment.Start), Modifier.clientRegion("routers")) }
                         shell.services.browserAccess?.let { access ->
                             ShellTheme(shell) { BrowserAccessMark(access, Modifier.align(Alignment.End).clientRegion("access")) { shell.accessShown = true } }
@@ -96,7 +96,7 @@ private fun startApplication() = application {
                             icon = appIcon(),
                         ) {
                             ClearTypeLayer()
-                            TitleBar(Modifier.requiredHeightIn(min = 32.dp).newFullscreenControls()) {
+                            TitleBar(Modifier.requiredHeightIn(min = 32.dp).newFullscreenControls(), style = titleBarStyle(shell)) {
                                 ShellTheme(shell) { TitleBarName(name, Modifier.align(Alignment.CenterHorizontally)) }
                             }
                             ShellTheme(shell) {

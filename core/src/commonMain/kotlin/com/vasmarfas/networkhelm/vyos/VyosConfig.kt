@@ -214,6 +214,9 @@ fun vyosConfig(commands: String): Config {
 }
 
 fun vyosCli(path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String, String?>): String {
+    if (kind == EditKind.Add && path !in lists || kind == EditKind.Remove && path !in lists || kind == EditKind.Set && path !in lists && path !in settings) {
+        return "# $path ${kind.name.lowercase()} " + ids.joinToString(",")
+    }
     fun lines(base: List<String>) = (values - NAME).map { (field, value) ->
         val words = (base + if (field == "disabled") listOf("disable") else field.split(' ')).joinToString(" ")
         when {

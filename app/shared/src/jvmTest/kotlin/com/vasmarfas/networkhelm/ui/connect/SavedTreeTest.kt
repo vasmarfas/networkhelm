@@ -35,6 +35,7 @@ import com.vasmarfas.networkhelm.app.AppSettings
 import com.vasmarfas.networkhelm.app.LocalSettings
 import com.vasmarfas.networkhelm.app.MemorySecrets
 import com.vasmarfas.networkhelm.app.MemoryStorage
+import com.vasmarfas.networkhelm.app.SavedOrder
 import com.vasmarfas.networkhelm.app.SavedRouter
 import com.vasmarfas.networkhelm.app.SavedRouters
 import com.vasmarfas.networkhelm.app.Services
@@ -375,6 +376,52 @@ class SavedTreeTest {
         mode = CommentMode.Hidden
         waitForIdle()
         assertTrue(onAllNodes(hasText("core switch")).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun theRoutersOfAFolderGoByTheAddressTheCommentOrTheUserAndThoseWithoutItComeLast() {
+        val routers = listOf(
+            SavedRouter("192.0.2.10", "zed", comment = "beta"),
+            SavedRouter("192.0.2.9", "alpha"),
+            SavedRouter("192.0.2.2", "mid", comment = "alpha"),
+            SavedRouter("192.0.2.5", "", comment = "   "),
+            SavedRouter("192.0.2.1", "mid", group = "Lab", comment = "gamma"),
+        )
+        fun order(by: SavedOrder) = SavedFolders(routers, by).rows(setOf("Lab"), "").mapNotNull { it.router?.address }
+        assertEquals(listOf("192.0.2.1", "192.0.2.2", "192.0.2.5", "192.0.2.9", "192.0.2.10"), order(SavedOrder.Address))
+        assertEquals(listOf("192.0.2.1", "192.0.2.2", "192.0.2.10", "192.0.2.5", "192.0.2.9"), order(SavedOrder.Comment))
+        assertEquals(listOf("192.0.2.1", "192.0.2.9", "192.0.2.2", "192.0.2.10", "192.0.2.5"), order(SavedOrder.User))
+    }
+
+    @Test
+    fun theOrderChosenInThePanelIsKeptInTheSettings() = runDesktopComposeUiTest(1400, 800) {
+        Locale.setDefault(Locale.ENGLISH)
+        val storage = MemoryStorage()
+        saved(
+            storage,
+            SavedRouter("192.0.2.121", "rd-test", comment = "zeta"),
+            SavedRouter("192.0.2.122", "rd-test"),
+            SavedRouter("192.0.2.123", "rd-test", comment = "alpha"),
+        )
+        lateinit var shell: Shell
+        setContent {
+            val scope = rememberCoroutineScope()
+            shell = remember { Shell(services(storage), scope) }
+            App(shell)
+        }
+        runOnIdle { shell.add(FakeRouter(), "192.0.2.122") }
+        waitUntil(timeoutMillis = 5_000) { shown("connections-panel") && shown("tree-router-192.0.2.123") }
+        assertTrue(onNodeWithTag("tree-filter").fetchSemanticsNode().size.width > 50, "the filter keeps room beside the order selector")
+        val byAddress = listOf("192.0.2.121", "192.0.2.122", "192.0.2.123").map { place("tree-router-$it").y }
+        assertEquals(byAddress.sorted(), byAddress)
+
+        onNodeWithTag("tree-order").performClick()
+        val choices = onAllNodes(hasText("Comment"))
+        choices[choices.fetchSemanticsNodes().lastIndex].performClick()
+        waitUntil(timeoutMillis = 5_000) { shell.settings.current.savedOrder == SavedOrder.Comment }
+        val byComment = listOf("192.0.2.123", "192.0.2.121", "192.0.2.122").map { place("tree-router-$it").y }
+        assertEquals(byComment.sorted(), byComment)
+        assertEquals(SavedOrder.Comment, runBlocking { AppSettings(storage).also { it.load() }.current.savedOrder })
     }
 
     // the console of a router that shows its prompt at once and keeps what is typed into it

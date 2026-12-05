@@ -1,6 +1,7 @@
 package com.vasmarfas.networkhelm.demo
 
 import com.vasmarfas.networkhelm.model.duration
+import com.vasmarfas.networkhelm.qr.QrCode
 
 private val ipChains = choice("chain", "prerouting", "input", "forward", "output", "postrouting")
 
@@ -223,11 +224,24 @@ private fun DemoBuilder.ipHotspotDemo() {
 }
 
 private fun DemoBuilder.ipSharingDemo() {
+    val bthConfig = "[Interface]\nPrivateKey = kN8vR3xQp5mWc2LbH7sTa0YdEj6UfGiA4zNyMxB9Cw=\nAddress = 192.168.216.2/32\nDNS = 192.168.216.1\n\n" +
+        "[Peer]\nPublicKey = Xk3aPq9vN2mZr8Wc5LtH0eYdB7fUo1sGJiA4nKxVQhM=\nAllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = a1b2c3d4e5f6.sn.mynetname.net:45123\nPersistentKeepalive = 25"
+    val bthQr = QrCode.encode(bthConfig).toAscii()
     settings(
         "ip/cloud", "ddns-enabled=true", "ddns-update-interval=none", "update-time=true", "public-address=203.0.113.50", "public-address-ipv6=2001:db8:ff01::5",
-        "dns-name=a1b2c3d4e5f6.sn.mynetname.net", "status=updated",
+        "dns-name=a1b2c3d4e5f6.sn.mynetname.net", "status=updated", "vpn-wireguard-client-config=$bthConfig", "vpn-wireguard-client-config-qrcode=$bthQr",
     )
     settings("ip/cloud/advanced", "use-local-address=false")
+    list("ip/cloud/back-to-home-users") {
+        row(
+            "name=phone-anna", "allow-lan=true", "expires=never", "client-address=192.168.216.2/32", "client-allowed-address=0.0.0.0/0",
+            "client-dns=192.168.216.1", "public-key=r8Zq2m7oQ1wH0dYk5nLp9aVtB4cJfS6uEiGxM3zNhWA=", "file-access=disabled",
+            "client-config=$bthConfig", "client-qr=$bthQr", "disabled=false",
+        )
+    }
+    list("ip/cloud/back-to-home-file") {
+        row("path=pub/manual.pdf", "expires=never", "allow-uploads=false", "downloads=3", "disabled=false")
+    }
     list("ip/kid-control") {
         row("name=kids", "sun=8h-21h", "mon=7h30m-21h", "tue=7h30m-21h", "wed=7h30m-21h", "thu=7h30m-21h", "fri=7h30m-22h", "sat=8h-23h", "rate-limit=5M/20M", "tur-sun=0s-1d", "tur-mon=0s-0s", "tur-tue=0s-0s", "tur-wed=0s-0s", "tur-thu=0s-0s", "tur-fri=0s-0s", "tur-sat=0s-1d", "paused=false")
         row("name=guests", "sun=0s-1d", "mon=0s-1d", "tue=0s-1d", "wed=0s-1d", "thu=0s-1d", "fri=0s-1d", "sat=0s-1d", "rate-limit=2M/2M", "tur-sun=0s-0s", "tur-mon=0s-0s", "tur-tue=0s-0s", "tur-wed=0s-0s", "tur-thu=0s-0s", "tur-fri=0s-0s", "tur-sat=0s-0s", "paused=true")

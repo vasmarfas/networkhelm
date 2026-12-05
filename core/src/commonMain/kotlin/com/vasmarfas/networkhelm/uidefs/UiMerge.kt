@@ -60,6 +60,7 @@ private fun mergedTabs(have: List<PackTab>, all: List<PackTab>): List<PackTab> {
 }
 
 private fun mergedPath(have: PackPath, said: PackPath, form: String?) = have.copy(
+    ordered = have.ordered || said.ordered,
     columns = mergedColumns(have.columns, said.columns),
     readonly = (have.readonly + said.readonly).distinct(),
     form = form,

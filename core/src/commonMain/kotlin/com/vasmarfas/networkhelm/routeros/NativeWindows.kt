@@ -12,6 +12,7 @@ import com.vasmarfas.networkhelm.model.NodeKind
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.model.matches
 import com.vasmarfas.networkhelm.model.naturalOrder
+import com.vasmarfas.networkhelm.packs.MIRROR_TIME
 import com.vasmarfas.networkhelm.packs.NATIVE_PATHS
 import com.vasmarfas.networkhelm.packs.Pack
 import com.vasmarfas.networkhelm.packs.PackNative
@@ -35,8 +36,10 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -44,6 +47,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -82,7 +86,7 @@ internal fun decodeVerdicts(text: String): WindowVerdicts? = try {
     null
 }
 
-private val zeroKinds = setOf("number", "integer", "interval", "group")
+private val zeroKinds = setOf("number", "integer", "interval", "group", MIRROR_TIME)
 
 private val zeroTexts = setOf("0", "0s", "false")
 
@@ -471,14 +475,22 @@ internal class NativeWindows(
     suspend fun item(spec: PackNative, id: String?): Item? = read(spec, null).orEmpty().firstOrNull { it.id == id }
 
     // a read takes at most a tenth of the time, as a list of the console does
-    fun list(spec: PackNative, filter: Filter? = null, period: Duration = every): Flow<ListEvent> = flow {
+    fun list(
+        spec: PackNative,
+        filter: Filter? = null,
+        period: Duration = every,
+        touched: StateFlow<Map<String, Int>>? = null,
+        key: String = "",
+    ): Flow<ListEvent> = flow {
         var shown: List<Item>? = null
         while (true) {
+            val seen = touched?.value?.get(key)
             val started = time.markNow()
             val items = read(spec, spec.most).orEmpty().filter { filter?.matches(it) != false }
             if (items != shown) emit(ListEvent.Snapshot(items))
             shown = items
-            delay(maxOf(period, started.elapsedNow() * 9))
+            val wait = maxOf(period, started.elapsedNow() * 9)
+            if (touched == null) delay(wait) else withTimeoutOrNull(wait) { touched.first { it[key] != seen } }
         }
     }
 

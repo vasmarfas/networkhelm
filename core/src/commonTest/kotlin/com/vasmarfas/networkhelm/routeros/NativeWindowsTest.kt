@@ -8,6 +8,7 @@ import com.vasmarfas.networkhelm.model.ListEvent
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.NodeKind
 import com.vasmarfas.networkhelm.model.ValueType
+import com.vasmarfas.networkhelm.packs.MIRROR_TIME
 import com.vasmarfas.networkhelm.packs.Pack
 import com.vasmarfas.networkhelm.packs.PackNative
 import com.vasmarfas.networkhelm.packs.PackNativeField
@@ -22,6 +23,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -651,5 +653,49 @@ class NativeWindowsTest {
     fun aSecretOfTheWinBoxPortIsAHiddenField() = runTest {
         val spec = PackNative(listOf(13, 1), listOf(PackNativeField("password", 0x3, "string", writable = true, secret = true)), single = true, edit = true)
         assertEquals(ValueType.Secret, native(Side()).schema(MenuPath.parse("native/13/1"), spec).arguments.single().type)
+    }
+
+    @Test
+    fun optionalZeroNumbersAndMirrorIntervalsAreOmittedWhileRequiredZerosStay() = runTest {
+        val peer = PackNative(
+            listOf(20, 110),
+            listOf(
+                PackNativeField("name", 0xFE0010, "string", letter = "s"),
+                PackNativeField("client-mtu", 0x409, "number", letter = "u", optional = true),
+                PackNativeField("client-keepalive", 0x404, MIRROR_TIME, letter = "u", optional = true),
+                PackNativeField("current-endpoint-port", 0x3F8, "number", letter = "u", optional = false),
+            ),
+        )
+        val unset = Item("*1", mapOf("name" to "p1", "client-mtu" to "0", "client-keepalive" to "0", "current-endpoint-port" to "0"))
+        val chosen = Item("*2", mapOf("name" to "p2", "client-mtu" to "1380", "client-keepalive" to "25", "current-endpoint-port" to "51820"))
+        val read = native(Side(Script(rows(unset, chosen)))).whole(peer)
+        assertEquals(
+            listOf(
+                Item("*1", mapOf("name" to "p1", "current-endpoint-port" to "0")),
+                Item("*2", mapOf("name" to "p2", "client-mtu" to "1380", "client-keepalive" to "25", "current-endpoint-port" to "51820")),
+            ),
+            read,
+        )
+    }
+
+    @Test
+    fun aListOfAWindowReadsAgainAtOnceAfterATouch() = runTest {
+        val nat = PackNative(listOf(20, 5), listOf(PackNativeField("comment", 0xFE0009, "string", letter = "s")), move = true)
+        val first = listOf(Item("*1", mapOf("comment" to "a")), Item("*2", mapOf("comment" to "b")))
+        val second = listOf(Item("*2", mapOf("comment" to "b")), Item("*1", mapOf("comment" to "a")))
+        val windows = native(Side(Script(rows(*first.toTypedArray()), rows(*second.toTypedArray()))))
+        val touched = MutableStateFlow<Map<String, Int>>(emptyMap())
+        val seen = mutableListOf<List<Item>>()
+        val job = launch {
+            windows.list(nat, period = 10.seconds, touched = touched, key = "nat").collect { event ->
+                if (event is ListEvent.Snapshot) seen += event.items
+            }
+        }
+        runCurrent()
+        assertEquals(listOf(first), seen)
+        touched.value = mapOf("nat" to 1)
+        runCurrent()
+        assertEquals(listOf(first, second), seen)
+        job.cancel()
     }
 }

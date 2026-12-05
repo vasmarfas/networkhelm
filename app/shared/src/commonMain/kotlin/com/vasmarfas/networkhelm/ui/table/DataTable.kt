@@ -486,7 +486,10 @@ fun <T, K : Any> DataTable(
                                 var dragged = false
                                 while (true) {
                                     val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) break
+                                    if (!change.pressed) {
+                                        if (dragged) dragY = change.position.y
+                                        break
+                                    }
                                     if (moving == null || (!dragged && abs(change.position.y - down.position.y) < viewConfiguration.touchSlop)) continue
                                     dragged = true
                                     change.consume()
@@ -494,8 +497,9 @@ fun <T, K : Any> DataTable(
                                 }
                                 val target = dropAt
                                 dragY = null
+                                if (dragged) lastRow = null
                                 when {
-                                    dragged && target != null -> moveTo(currentOrder, state.selected, target)?.let { (ids, before) -> moving?.invoke(ids, before) }
+                                    dragged && target != null -> moveTo(currentOrder, state.selected, target)?.let { (ids, before) -> move?.invoke(ids, before) }
                                     keep -> choose(setOf(id), id)
                                 }
                             }

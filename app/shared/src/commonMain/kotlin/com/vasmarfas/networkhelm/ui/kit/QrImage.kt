@@ -16,7 +16,7 @@ import kotlin.math.floor
 fun QrImage(code: QrCode, modifier: Modifier = Modifier) {
     Canvas(modifier.aspectRatio(1f)) {
         val modules = code.size + 8
-        val module = floor(size.minDimension / modules)
+        val module = if (size.minDimension >= modules) floor(size.minDimension / modules) else size.minDimension / modules
         val start = (size.minDimension - module * modules) / 2 + 4 * module
         drawRect(Color.White)
         for (row in 0 until code.size) for (column in 0 until code.size) {

@@ -720,7 +720,7 @@ private fun ListView(
     }
     val grouping = pack?.category?.takeIf { categories }
     val ordered = pack?.ordered == true || "move" in schema.commands
-    val movable = canWrite && ordered && state.sort.isEmpty() && grouping == null && shown.size == rows.size
+    val movable = canWrite && ordered && state.sort.isEmpty()
     val places = if (ordered) remember(rows) { rows.withIndex().associate { (index, row) -> row.id to "$index" } } else emptyMap()
     fun enable(on: Boolean) {
         val switch = switch ?: return
@@ -739,7 +739,7 @@ private fun ListView(
     // a table of the WinBox port has no menu of the console to write its rows for
     val console = path.segments.firstOrNull() != NATIVE_PATHS
 
-    fun commandsOf(selection: List<Item>) = if (console) addCommands(session.device.platform, path, schema, selection) else ""
+    fun commandsOf(selection: List<Item>) = if (console) addCommands(session.device.platform, path, schema, selection, session::hostCommand) else ""
 
     fun copy() {
         val selection = chosenRows()
@@ -749,7 +749,8 @@ private fun ListView(
 
     fun copyScript() {
         val selection = chosenRows()
-        copier.copy(addScript(session.device.platform, path, schema, selection), selection.size)
+        val script = addScript(session.device.platform, path, schema, selection, session::hostCommand)
+        if (script.isNotEmpty()) copier.copy(script, selection.size)
     }
 
     fun paste() {
@@ -900,13 +901,16 @@ private fun ListView(
                 if (canComment) ToolbarButton(stringResource(Res.string.list_comment), icons["button/comment"]?.vector, ::comment, enabled = state.selected.isNotEmpty(), iconOnly = classic || compact || short, tint = palette.tintOf(icons["button/comment"]))
                 if (classic) filterButton()
                 if (compact && movable) {
-                    val at = shown.indices.filter { shown[it].id in state.selected }
+                    val displayed = if (grouping == null) shown else shown.sortedWith(compareBy(naturalOrder) { it[grouping].orEmpty() })
+                    val at = displayed.indices.filter { displayed[it].id in state.selected }
+                    val up = if (at.isNotEmpty() && at.first() > 0) resolveMove(rows, shown, at.map { displayed[it].id }, displayed[at.first() - 1].id, grouping) else null
+                    val down = if (at.isNotEmpty() && at.last() < displayed.lastIndex) resolveMove(rows, shown, at.map { displayed[it].id }, displayed.getOrNull(at.last() + 2)?.id, grouping) else null
                     ToolbarButton(stringResource(Res.string.list_move_up), Lucide.ArrowUp, {
-                        act { session.move(path, at.map { shown[it].id }, shown[at.first() - 1].id) }
-                    }, enabled = at.isNotEmpty() && at.first() > 0, iconOnly = true)
+                        up?.let { (ids, before) -> act { session.move(path, ids, before) } }
+                    }, enabled = up != null, iconOnly = true)
                     ToolbarButton(stringResource(Res.string.list_move_down), Lucide.ArrowDown, {
-                        act { session.move(path, at.map { shown[it].id }, shown.getOrNull(at.last() + 2)?.id) }
-                    }, enabled = at.isNotEmpty() && at.last() < shown.lastIndex, iconOnly = true)
+                        down?.let { (ids, before) -> act { session.move(path, ids, before) } }
+                    }, enabled = down != null, iconOnly = true)
                 }
                 if (compact) {
                     ToolbarButton(stringResource(Res.string.list_copy), Lucide.ClipboardCopy, { copy() }, enabled = state.selected.isNotEmpty(), iconOnly = true)
@@ -981,7 +985,7 @@ private fun ListView(
                 follow = pack?.follow == true,
                 detail = detail,
                 category = grouping?.let { column -> { row: Item -> row[column].orEmpty() } },
-                onMove = if (movable) { ids, before -> act { session.move(path, ids, before) } } else null,
+                onMove = if (movable) { ids, before -> resolveMove(rows, shown, ids, before, grouping)?.let { (moved, target) -> act { session.move(path, moved, target) } } } else null,
                 // the comment column of the in-a-column mode is drawn but not in visible, so a drop onto it points one past the end
                 onMoveColumn = { column, at -> chosen = (visible - column).toMutableList().apply { add(at.coerceAtMost(size), column) } },
                 onKey = ::onKey,
@@ -999,9 +1003,9 @@ private fun ListView(
                     val offered = if (state.selected.size == 1) (tools.filter { !it.global && filled(it) } + linked.filter { it.argument != null }).distinctBy { it.title to it.path } else emptyList()
                     for (link in offered) MenuLine(link.title, "") { pick { openLink(link) } }
                     if (offered.isNotEmpty()) MenuSeparator()
-                    if (console && "add" in schema.commands && shown.any { it.id in state.selected && it["dynamic"] != "true" }) {
+                    if (commandsOf(chosenRows()).isNotEmpty()) {
                         MenuLine(stringResource(Res.string.copy_command), "Ctrl+C") { pick(::copy) }
-                        MenuLine(stringResource(Res.string.copy_script), "") { pick(::copyScript) }
+                        if (platform == Platform.RouterOs) MenuLine(stringResource(Res.string.copy_script), "") { pick(::copyScript) }
                         MenuLine(stringResource(Res.string.copy_text), "Ctrl+Shift+C") { pick { copyRows(::rowsAsTabs) } }
                     } else {
                         MenuLine(stringResource(Res.string.list_copy), "Ctrl+C") { pick(::copy) }
@@ -1305,4 +1309,52 @@ internal fun Confirm(
 @Composable
 internal fun Note(text: String, error: Boolean = false) {
     Text(deviceMessage(text), Modifier.padding(12.dp).height(Theme.metrics.row).testTag(if (error) "problem" else "note"), color = if (error) Theme.palette.danger else Theme.palette.muted)
+}
+
+private fun Item.isDynamic() = this["dynamic"] in ValueType.Flag.on
+
+internal fun resolveMove(
+    rows: List<Item>,
+    shown: List<Item>,
+    ids: List<String>,
+    before: String?,
+    grouping: String? = null,
+): Pair<List<String>, String?>? {
+    val byId = rows.associateBy { it.id }
+    val moving = ids.filter { id -> byId[id]?.isDynamic() == false }
+    if (moving.isEmpty()) return null
+    val movingSet = moving.toSet()
+    val rest = rows.filterNot { it.id in movingSet }
+    fun after(item: Item): String? {
+        val index = rest.indexOfFirst { it.id == item.id }
+        return if (index < 0) null else rest.getOrNull(index + 1)?.id
+    }
+    val anchor = when {
+        grouping != null -> {
+            val groups = moving.map { byId.getValue(it)[grouping].orEmpty() }.distinct()
+            if (groups.size != 1) return null
+            val own = groups.single()
+            val members = shown.filter { it[grouping].orEmpty() == own && it.id !in movingSet }
+            val targetGroup = before?.let { byId[it]?.get(grouping).orEmpty() }
+            when {
+                targetGroup == own -> before
+                targetGroup != null && naturalOrder.compare(targetGroup, own) < 0 -> members.firstOrNull()?.id ?: return null
+                else -> after(members.lastOrNull() ?: return null)
+            }
+        }
+        before != null -> before
+        shown.size == rows.size -> null
+        else -> after(shown.lastOrNull { it.id !in movingSet } ?: return null)
+    }
+    val destination = if (anchor == null) {
+        null
+    } else {
+        val start = rest.indexOfFirst { it.id == anchor }
+        if (start < 0) null else rest.drop(start).firstOrNull { !it.isDynamic() }?.id
+    }
+    val staticIds = rows.filter { !it.isDynamic() }.map { it.id }
+    val staticRest = staticIds.filterNot { it in movingSet }
+    val at = destination?.let(staticRest::indexOf)?.takeIf { it >= 0 } ?: staticRest.size
+    if (staticRest.take(at) + moving + staticRest.drop(at) == staticIds) return null
+    return moving to destination
 }

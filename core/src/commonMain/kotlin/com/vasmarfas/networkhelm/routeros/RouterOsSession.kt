@@ -283,7 +283,7 @@ class RouterOsSession(
     override fun watch(path: MenuPath, filter: Filter?, properties: List<String>?): Flow<ListEvent> {
         val spec = nativeWindows.spec(path)
         return when {
-            nativeWindows.stands(path) -> spec?.let { nativeWindows.list(it, filter, nativeWindows.refresh(path) ?: pollInterval) } ?: flow { throw DeviceException(ErrorCategory.MissingItem, "no window of the native channel at $path") }
+            nativeWindows.stands(path) -> spec?.let { nativeWindows.list(it, filter, nativeWindows.refresh(path) ?: pollInterval, touched, path.toString()) } ?: flow { throw DeviceException(ErrorCategory.MissingItem, "no window of the native channel at $path") }
             path == RESOURCE && client is ConsoleClient && filter == null && properties != null && resourceNames.containsAll(properties) ->
                 resources(client.dialect == Dialect.Classic, client.each { api -> follow(api, path, null, properties) })
             spec?.log == true && filter == null && properties == null -> nativeWindows.lines(spec, client.each { api -> follow(api, path, null, null) }) { count(path, null) }
@@ -728,7 +728,7 @@ class RouterOsSession(
     }
 
     private companion object {
-        const val UI_PACKS = 36
+        const val UI_PACKS = 38
         const val WALK_REST = 4
         // the way the windows are checked: the verdicts kept before it changed are made again
         const val UI_VERDICTS = 2

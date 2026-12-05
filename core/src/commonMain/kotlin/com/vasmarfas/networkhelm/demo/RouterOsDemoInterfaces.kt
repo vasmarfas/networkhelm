@@ -1,6 +1,7 @@
 package com.vasmarfas.networkhelm.demo
 
 import com.vasmarfas.networkhelm.model.Item
+import com.vasmarfas.networkhelm.qr.QrCode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -234,15 +235,19 @@ internal fun DemoBuilder.interfacesDemo() {
         )
     }
     list("interface/wireguard/peers") {
+        val anna = interfacesClients.getValue("*1").let { (key, address) -> interfacesClientConf(key, address) }
+        val laptop = interfacesClients.getValue("*2").let { (key, address) -> interfacesClientConf(key, address) }
         row(
             "name=phone-anna", "interface=wg-home", "public-key=r8Zq2m7oQ1wH0dYk5nLp9aVtB4cJfS6uEiGxM3zNhWA=", "allowed-address=10.66.66.2/32", "endpoint-port=0", "current-endpoint-address=198.51.100.77",
             "current-endpoint-port=51820", "last-handshake=1m12s", "rx=1843201", "tx=902211", "persistent-keepalive=25s", "disabled=false",
-            "endpoint-address=", "private-key=${interfacesClients.getValue("*1").first}", "preshared-key=", "responder=false", "client-address=${interfacesClients.getValue("*1").second}", *interfacesClientSettings,
+            "endpoint-address=", "private-key=${interfacesClients.getValue("*1").first}", "preshared-key=", "responder=false", "client-address=${interfacesClients.getValue("*1").second}",
+            *interfacesClientSettings, "client-config=$anna", "client-qr=${QrCode.encode(anna).toAscii()}",
         )
         row(
             "name=laptop-work", "interface=wg-home", "public-key=Hd5Tn0cYqK8vZb3JxW2sPm6eLr9aUo4FiGt1NzMkBvE=", "allowed-address=10.66.66.3/32", "endpoint-port=0", "current-endpoint-address=192.0.2.88",
             "current-endpoint-port=40412", "last-handshake=3h41m", "rx=88430211", "tx=12099871", "persistent-keepalive=25s", "disabled=false",
-            "endpoint-address=", "private-key=${interfacesClients.getValue("*2").first}", "preshared-key=", "responder=false", "client-address=${interfacesClients.getValue("*2").second}", *interfacesClientSettings,
+            "endpoint-address=", "private-key=${interfacesClients.getValue("*2").first}", "preshared-key=", "responder=false", "client-address=${interfacesClients.getValue("*2").second}",
+            *interfacesClientSettings, "client-config=$laptop", "client-qr=${QrCode.encode(laptop).toAscii()}",
         )
     }
     list(
@@ -855,15 +860,11 @@ private fun interfacesScan(arguments: Map<String, String>): Flow<Item> = flow {
     }
 }
 
+private fun interfacesClientConf(key: String, address: String) =
+    "[Interface]\nPrivateKey = $key\nAddress = $address\nDNS = 10.66.66.1\n\n" +
+        "[Peer]\nPublicKey = Xk3aPq9vN2mZr8Wc5LtH0eYdB7fUo1sGJiA4nKxVQhM=\nAllowedIPs = 0.0.0.0/0\nEndpoint = 203.0.113.50:13231\nPersistentKeepalive = 25"
+
 private fun interfacesClientConfig(arguments: Map<String, String>): Flow<Item> = flow {
     val (key, address) = interfacesClients[arguments["number"]] ?: return@flow
-    emit(
-        Item(
-            "",
-            mapOf(
-                "conf" to "\n[Interface]\nPrivateKey = $key\nAddress = $address\nDNS = 10.66.66.1\n\n" +
-                    "[Peer]\nPublicKey = Xk3aPq9vN2mZr8Wc5LtH0eYdB7fUo1sGJiA4nKxVQhM=\nAllowedIPs = 0.0.0.0/0\nEndpoint = 203.0.113.50:13231\nPersistentKeepalive = 25",
-            ),
-        ),
-    )
+    emit(Item("", mapOf("conf" to "\n" + interfacesClientConf(key, address))))
 }
