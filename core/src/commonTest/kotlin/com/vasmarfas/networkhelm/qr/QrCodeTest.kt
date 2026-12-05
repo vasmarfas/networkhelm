@@ -76,12 +76,17 @@ class QrCodeTest {
         assertSame(QrCode.parse(inverted))
         val wide = original.toAscii(dark = ' ', light = '#', border = 1).lines().joinToString("\n") { line -> line.map { "$it$it" }.joinToString("") }
         assertSame(QrCode.parse(wide))
+        assertSame(QrCode.parse(original.toAscii().replace("\n", "")))
+        assertSame(QrCode.parse(original.toAscii().replace("\n", "\r")))
+        assertSame(QrCode.parse(wide.replace("\n", "")))
     }
 
     @Test
     fun plainTextAndInvalidGridsAreNotReadAsQrCodes() {
         assertNull(QrCode.parse(""))
         assertNull(QrCode.parse("##### #####"))
+        assertNull(QrCode.parse("#".repeat(625)))
+        assertNull(QrCode.parse(QrCode.encode("hello").toAscii().replace("\n", "").drop(1)))
         assertNull(QrCode.parse("[Interface]\nAddress = 10.0.0.2/32\n"))
         assertNull(QrCode.parse(List(25) { "#".repeat(25) }.joinToString("\n")))
         assertNull(QrCode.parse(List(25) { " ".repeat(25) }.joinToString("\n")))

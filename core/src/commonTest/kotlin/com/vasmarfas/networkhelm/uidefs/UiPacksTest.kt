@@ -9,6 +9,7 @@ import com.vasmarfas.networkhelm.packs.NATIVE_NO_KEY
 import com.vasmarfas.networkhelm.packs.PRESENCE
 import com.vasmarfas.networkhelm.packs.PackNativeRef
 import com.vasmarfas.networkhelm.packs.bundledPacks
+import com.vasmarfas.networkhelm.packs.withTablesAsTabs
 import com.vasmarfas.networkhelm.session.RouterFacts
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -1065,8 +1066,8 @@ class UiPacksTest {
             mapOf(
                 "" to (members("ip") to emptyList()),
                 "ip" to (members("cloud") to emptyList()),
-                "ip/cloud" to (members("back-to-home-users back-to-home-file", "print set get force-update") to listOf("ddns-enabled", "dns-name")),
-                "ip/cloud/back-to-home-users" to (members("", "print set add get remove") to listOf("name", "allow-lan", "disabled")),
+                "ip/cloud" to (members("back-to-home-user back-to-home-file", "print set get force-update") to listOf("ddns-enabled", "dns-name")),
+                "ip/cloud/back-to-home-user" to (members("", "print set add get remove") to listOf("name", "allow-lan", "disabled")),
                 "ip/cloud/back-to-home-file" to (members("", "print set add get remove") to listOf("path", "downloads", "disabled")),
             ),
         )
@@ -1086,7 +1087,7 @@ class UiPacksTest {
 
         val consoleWith = uiPacks(entries(cloudText), cloudSchema, known, natively = false, facts = withBth).single()
         assertEquals(
-            listOf("Back To Home Users" to "ip/cloud/back-to-home-users", "Back To Home Files" to "ip/cloud/back-to-home-file"),
+            listOf("Back To Home Users" to "ip/cloud/back-to-home-user", "Back To Home Files" to "ip/cloud/back-to-home-file"),
             consoleWith.paths.getValue("ip/cloud").links.map { it.title to it.path },
         )
         val consoleWithout = uiPacks(entries(cloudText), cloudSchema, known, natively = true, facts = withoutBth).single()
@@ -1099,5 +1100,122 @@ class UiPacksTest {
         )
         val winboxWithout = uiWindowPacks(entries(cloudText), withoutBth).single()
         assertEquals(emptyList(), winboxWithout.paths.getValue(winboxWithout.window.tabs.single().path).links)
+    }
+
+    // the Cloud entry of RouterOS 7.25 as the router gives it: Back To Home Users and Files are hidden tables of the entry with decks, unions and conditions
+    private val cloud725 = "[" +
+            "{name:'Cloud',group:'IP',pred:{type:'or',pred:[{type:'not',pred:{type:'board',re:0,value:'x86'}}," +
+            "{type:'board',re:0,value:'CHR'}]},c:[{title:'Cloud',type:'item',path:[123,1],autorefresh:1000,c:[{name:'Cloud',type:'tab'}," +
+            "{name:'DDNS Enabled',type:'enm',id:'b64',compact:1,radio:1,values:{type:'static',map:{0:'auto',1:'yes'}}}," +
+            "{name:'DDNS Update Interval',type:'interval',id:'u7d',min:60,opt:1}," +
+            "{name:'Update Time',type:'bool',id:'b73'}," +
+            "{name:'Public Address',type:'ipaddr',id:'u71',opt:1,ro:1}," +
+            "{name:'Public IPv6 Address',type:'ip6addr',id:'a7c',opt:1,ro:1}," +
+            "{name:'DNS Name',type:'string',id:'s70',cols:20,ro:1}," +
+            "{type:'separator'}," +
+            "{name:'Use Local Address',type:'bool',id:'b74'}," +
+            "{name:'BTH VPN',type:'tab',on:'hasvpn'}," +
+            "{name:'Back To Home VPN',type:'enm',id:'u7e',compact:1,on:'hasvpn',radio:1,values:{type:'static',map:{1:'revoked and disabled',2:'enabled'}}}," +
+            "{name:'VPN Prefer Relay Code',type:'string',id:'s92',on:'hasvpn',opt:1}," +
+            "{name:'VPN DNS Name',type:'string',id:'s81',cols:20,on:'hasvpn',ro:1}," +
+            "{name:'VPN Port',type:'number',id:'u82',on:'hasvpn',opt:1,ro:1}," +
+            "{name:'VPN Status',type:'string',id:'s87',on:'hasvpn',ro:1}," +
+            "{name:'VPN Relay IPv4 Status',type:'string',id:'s90',on:'hasvpn',ro:1}," +
+            "{name:'VPN Relay IPv6 Status',type:'string',id:'s91',on:'hasvpn',ro:1}," +
+            "{name:'VPN Relay RTTs',type:'multistring',id:'S8f',on:'hasvpn',opt:1,ro:1,c:[{type:'string'}]}," +
+            "{name:'VPN Relay Codes',type:'multistring',id:'S8e',on:'hasvpn',opt:1,ro:1,c:[{type:'string'}]}," +
+            "{name:'VPN Relay Addresses',type:'multiipaddr',id:'U8c',on:'hasvpn',opt:1,ro:1,c:[{type:'ipaddr'}]}," +
+            "{name:'VPN Relay IPv6 Addresses',type:'multiip6addr',id:'A8d',on:'hasvpn',opt:1,ro:1,c:[{type:'ip6addr'}]}," +
+            "{name:'VPN Private Key',type:'secret',id:'s83',on:'hasvpn',ro:1}," +
+            "{name:'VPN Public Key',type:'string',id:'s84',on:'hasvpn',ro:1}," +
+            "{name:'VPN Peer Private Key',type:'secret',id:'s85',on:'hasvpn',ro:1}," +
+            "{name:'VPN Peer Public Key',type:'string',id:'s86',on:'hasvpn',ro:1}," +
+            "{name:'VPN Interface',type:'enm',id:'u88',on:'hasvpn',opt:1,ro:1,values:{type:'dynamic',path:[20,0]}}," +
+            "{name:'BTH VPN WireGuard',type:'tab',on:'hasvpn'}," +
+            "{name:'VPN WireGuard Client Config',type:'multilinestring',id:'s89',lines:17,on:'hasvpn',opt:1,ro:1}," +
+            "{name:'VPN WireGuard Client Config QRCode',type:'multilinestring',id:'s8a',lines:80,on:'hasvpn',opt:1,qr:1,ro:1}," +
+            "{type:'statusbar',c:[{type:'string',id:'s65',ro:1}," +
+            "{type:'string',id:'s72',ro:1}]}," +
+            "{type:'about'}," +
+            "{name:'Force Update',type:'doit',cmd:1}," +
+            "{name:'Back To Home Users',type:'contextmenu',autostart:1,group:'IP',link:[],on:'hasvpn',open:'Cloud',tab:'Back To Home Users'}," +
+            "{name:'Back To Home Files',type:'contextmenu',autostart:1,group:'IP',link:[],on:'hasvpn',open:'Cloud',tab:'Back To Home Files'}," +
+            "{name:'hasvpn',type:'cond',hide:1,c:[{pred:{type:'syscap',value:68}}]}]}," +
+            "{name:'Back To Home User',title:'Back To Home Users',type:'map',path:[156,1],autorefresh:1000,hide:1,nameval:'Name',prefix:'user',refreshfilter:65536,c:[{name:'id',type:'number',id:'ufe0001',nonpublic:1,ro:1}," +
+            "{name:'User',type:'tab'}," +
+            "{name:'Name',type:'string',id:'sfe0010',width:100}," +
+            "{type:'separator'}," +
+            "{name:'Allow LAN',type:'bool',id:'b3',width:50}," +
+            "{name:'Expires',type:'union',on:'newe',single:1,width:80,c:[{type:'enm',id:'u2',def:4294967295,values:{type:'static',map:{4294967295:'never'}},c:[{type:'dateandtime'}]}," +
+            "{type:'interval',id:'u8'}]}," +
+            "{name:'Client DNS',type:'addr',id:'md',allow:'46',opt:1,req:1}," +
+            "{name:'Client Allowed Address',type:'multi',id:'Me',opt:1,width:120,c:[{type:'addr',allow:'46/',req:1}]}," +
+            "{name:'Client Address',type:'multi',id:'M6',ro:1,width:120,c:[{type:'addr',allow:'46/',req:1}]}," +
+            "{type:'separator'}," +
+            "{name:'Private key',type:'secret',id:'s4',on:'newe',opt:1}," +
+            "{name:'Public key',type:'string',id:'s5',on:'newe'}," +
+            "{name:'File Access',type:'tab'}," +
+            "{name:'File Access Mode',type:'enm',id:'ua',compact:1,radio:1,values:{type:'static',map:['','disabled','read-only','full']}}," +
+            "{type:'deck',panes:[{on:'oldfileman',c:[{name:'Old File Access Path',title:'File Access Path',type:'string',id:'sb',on:'files',values:{type:'dynamic',path:[72],pred:{type:'slot',pred:{type:'number',value:[5]},slot:'type'}}}]}," +
+            "{on:'newfileman',c:[{name:'File Access Path',type:'string',id:'sb',on:'files',values:{type:'dynamic',path:[72,5],pred:{type:'slot',pred:{type:'number',value:[5]},slot:'type'}}}]}]}," +
+            "{name:'File Access Token',type:'secret',id:'sc',on:'files',ro:1}," +
+            "{name:'Config',type:'tab',on:'notnew'}," +
+            "{name:'Client Config',type:'multilinestring',id:'s3ec',lines:12,on:'notnew',opt:1,ro:1}," +
+            "{name:'Client QR',type:'multilinestring',id:'s3eb',lines:86,on:'notnew',opt:1,qr:1,ro:1}," +
+            "{type:'enable'}," +
+            "{type:'comment'}," +
+            "{name:'active',type:'flag',id:'b7',band:1,hint:'A'}," +
+            "{name:'newfileman',type:'cond',hide:1,c:[{pred:{type:'supportmsgid'}}]}," +
+            "{name:'oldfileman',type:'cond',hide:1,c:[{pred:{type:'not',pred:{type:'supportmsgid'}}}]}," +
+            "{name:'newe',type:'cond',makero:1,c:[{on:'id',pred:{type:'number',value:[0]}}]}," +
+            "{name:'notnew',type:'cond',hidedynamicly:1,c:[{on:'id',pred:{type:'not',pred:{type:'number',value:[0]}}}]}," +
+            "{name:'files',type:'cond',hidedynamicly:1,c:[{on:'File Access Mode',pred:{type:'not',pred:{type:'number',value:[1]}}}]}," +
+            "{name:'newfileman',type:'cond',hide:1,c:[{pred:{type:'supportmsgid'}}]}," +
+            "{name:'oldfileman',type:'cond',hide:1,c:[{pred:{type:'not',pred:{type:'supportmsgid'}}}]}]}," +
+            "{name:'File Share',title:'Back To Home Files',type:'map',path:[156,2],autorefresh:2000,hide:1,c:[{name:'id',type:'number',id:'ufe0001',nonpublic:1,ro:1}," +
+            "{name:'Old Path',title:'Path',type:'string',id:'s1',on:'oldfileman',values:{type:'dynamic',path:[72]},width:100}," +
+            "{name:'Path',type:'string',id:'s1',on:'newfileman',values:{type:'dynamic',path:[72,5]},width:100}," +
+            "{type:'separator'}," +
+            "{name:'Expires',type:'union',single:1,width:80,c:[{type:'enm',id:'u7',def:4294967295,values:{type:'static',map:{4294967295:'never'}},c:[{type:'dateandtime'}]}," +
+            "{type:'interval',id:'ua'}]}," +
+            "{name:'Allow Uploads',type:'bool',id:'b9',width:50}," +
+            "{name:'File Share Key',type:'string',id:'s2',ro:1,width:120}," +
+            "{name:'File Share Url',type:'string',id:'s3',ro:1,url:1}," +
+            "{name:'File Direct Url',type:'string',id:'s6',ro:1,url:1}," +
+            "{name:'Downloads',type:'number',id:'u8',ro:1}," +
+            "{type:'enable'}," +
+            "{type:'about'}," +
+            "{type:'invalid'}," +
+            "{type:'comment'}," +
+            "{type:'dynamic'}," +
+            "{name:'newfileman',type:'cond',hide:1,c:[{pred:{type:'supportmsgid'}}]}," +
+            "{name:'oldfileman',type:'cond',hide:1,c:[{pred:{type:'not',pred:{type:'supportmsgid'}}}]}]}]}" +
+        "]"
+
+    @Test
+    fun theCloudEntryOf725LinksBackToHomeUsersAndFilesInBothModes() = runTest {
+        val withBth = RouterFacts(board = "hAP ax3", capabilities = listOf(0, 0, 1L shl 4))
+        val winbox = uiWindowPacks(entries(cloud725), withBth).single { it.menu.last() == "Cloud" }
+        val links = winbox.paths.getValue(winbox.window.tabs.first().path).links
+        assertEquals(listOf("Back To Home Users", "Back To Home Files"), links.map { it.title })
+        for (link in links) assertNotNull(winbox.paths[link.path], link.path)
+        val schema = Router(
+            mapOf(
+                "" to (members("ip") to emptyList()),
+                "ip" to (members("cloud") to emptyList()),
+                "ip/cloud" to (members("advanced back-to-home-file back-to-home-user", "print set get force-update reset") to
+                    listOf("ddns-enabled", "ddns-update-interval", "update-time", "public-address", "dns-name", "back-to-home-vpn", "vpn-wireguard-client-config", "vpn-wireguard-client-config-qrcode")),
+                "ip/cloud/back-to-home-user" to (members("", "print set add get remove show-client-config") to
+                    listOf("name", "allow-lan", "expires", "client-dns", "client-allowed-address", "client-address", "private-key", "public-key", "file-access", "file-access-path", "disabled")),
+                "ip/cloud/back-to-home-file" to (members("", "print set add get remove") to listOf("path", "expires", "allow-uploads", "file-share-key", "file-share-url", "direct-url", "downloads", "disabled")),
+            ),
+        )
+        val console = uiPacks(entries(cloud725), schema, mapOf("ip/cloud" to "ip/cloud"), facts = withBth).single { it.menu.last() == "Cloud" }
+        val merged = routerFirst(bundledPacks().values, listOf(console)).single { it.menu == listOf("IP", "Cloud") }
+        assertEquals(
+            listOf("Back To Home Users" to "ip/cloud/back-to-home-user", "Back To Home Files" to "ip/cloud/back-to-home-file"),
+            merged.paths.getValue("ip/cloud").links.map { it.title to it.path },
+        )
+        assertEquals(listOf("Cloud", "Back To Home Users", "Back To Home Files", "Advanced"), merged.withTablesAsTabs().window.tabs.map { it.title })
     }
 }

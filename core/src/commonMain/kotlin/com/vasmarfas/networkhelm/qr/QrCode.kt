@@ -1,6 +1,8 @@
 package com.vasmarfas.networkhelm.qr
 
 import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 class QrCode private constructor(val version: Int, val mask: Int, private val modules: Array<BooleanArray>) {
     val size: Int get() = modules.size
@@ -23,11 +25,13 @@ class QrCode private constructor(val version: Int, val mask: Int, private val mo
     companion object {
         fun encode(text: String): QrCode = encode(text.encodeToByteArray())
 
-        // RouterOS prints QR codes with '#' for light modules and ' ' for dark ones. Polarity is read from the finder patterns
+        // RouterOS prints QR codes with '#' for light modules and ' ' for dark ones. Polarity is read from the finder patterns.
+        // 8291 gives a row a line, the console may give the rows of the square one after another without a break
         fun parse(text: String): QrCode? {
-            if ('\n' !in text) return null
-            val lines = text.split('\n').map { it.trimEnd('\r') }.dropWhile { it.isEmpty() }.dropLastWhile { it.isEmpty() }
-            if (lines.isEmpty() || lines.any { it.isEmpty() }) return null
+            if (text.any { it != '#' && it != ' ' && it !in ROW_BREAKS }) return null
+            val split = text.replace("\r\n", "\n").split(*ROW_BREAKS).dropWhile { it.isEmpty() }.dropLastWhile { it.isEmpty() }
+            val lines = split.singleOrNull()?.let(::square) ?: split
+            if (lines.size < 2 || lines.any { it.isEmpty() }) return null
             var hasHash = false
             var hasSpace = false
             for (line in lines) {
@@ -41,6 +45,15 @@ class QrCode private constructor(val version: Int, val mask: Int, private val mo
             }
             if (!hasHash || !hasSpace) return null
             return parseWith(lines, dark = ' ') ?: parseWith(lines, dark = '#')
+        }
+
+        // rows of one character a module make a square, rows of two characters a module a rectangle twice as wide as high
+        private fun square(line: String): List<String>? {
+            for (wide in 1..2) {
+                val side = sqrt((line.length / wide).toDouble()).roundToInt()
+                if (side > 1 && side * side * wide == line.length) return line.chunked(side * wide)
+            }
+            return null
         }
 
         private fun parseWith(lines: List<String>, dark: Char): QrCode? {
@@ -317,6 +330,8 @@ private class Bits {
 private class BlockLayout(val ecPerBlock: Int, val short: Int, val shortData: Int, val long: Int) {
     val data: Int get() = short * shortData + long * (shortData + 1)
 }
+
+private val ROW_BREAKS = charArrayOf('\n', '\r', ',', ';')
 
 private val Blocks = listOf(
     BlockLayout(10, 1, 16, 0),

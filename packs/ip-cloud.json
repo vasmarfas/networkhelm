@@ -15,12 +15,12 @@
                 { "title": "Force Update", "command": "force-update" }
             ],
             "links": [
-                { "title": "Back To Home Users", "path": "ip/cloud/back-to-home-users" },
+                { "title": "Back To Home Users", "path": "ip/cloud/back-to-home-user" },
                 { "title": "Back To Home Files", "path": "ip/cloud/back-to-home-file" }
             ],
             "form": "cloud"
         },
-        "ip/cloud/back-to-home-users": {
+        "ip/cloud/back-to-home-user": {
             "columns": ["name", "allow-lan", "expires", "client-address", "client-allowed-address"],
             "readonly": ["client-address", "file-access-token", "client-config", "client-qr"],
             "form": "bth-user"

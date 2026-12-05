@@ -1300,36 +1300,36 @@ internal fun ReadOnlyRow(name: String, labels: Map<String, String>, value: Strin
             }
             return@FieldLine
         }
+        val qr = remember(shown) { shown?.let(QrCode::parse) }
+        if (qr != null) {
+            QrImage(qr, Modifier.size(220.dp).border(1.dp, Theme.palette.line, RoundedCornerShape(Theme.metrics.radius)).testTag("qr-$name"))
+            return@FieldLine
+        }
         if (shown.orEmpty().contains('\n')) {
             val palette = Theme.palette
             val text = shown.orEmpty().trimEnd()
-            val qr = remember(text) { QrCode.parse(text) }
-            if (qr != null) {
-                QrImage(qr, Modifier.size(220.dp).border(1.dp, palette.line, RoundedCornerShape(Theme.metrics.radius)).testTag("qr-$name"))
-            } else {
-                val scroll = rememberScrollState()
-                val overflows = scroll.maxValue in 1 until Int.MAX_VALUE
-                val over = remember { MutableInteractionSource() }
-                val hovered by over.collectIsHoveredAsState()
-                val copier = rememberCopier()
-                Box(Modifier.fillMaxWidth().background(palette.raised, RoundedCornerShape(Theme.metrics.radius)).hoverable(over)) {
-                    Selectable {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(scroll)
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                                .padding(bottom = if (overflows) 10.dp else 0.dp)
-                                .testTag("multiline-$name"),
-                        ) {
-                            Text(text, style = Theme.type.mono)
-                        }
+            val scroll = rememberScrollState()
+            val overflows = scroll.maxValue in 1 until Int.MAX_VALUE
+            val over = remember { MutableInteractionSource() }
+            val hovered by over.collectIsHoveredAsState()
+            val copier = rememberCopier()
+            Box(Modifier.fillMaxWidth().background(palette.raised, RoundedCornerShape(Theme.metrics.radius)).hoverable(over)) {
+                Selectable {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(scroll)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .padding(bottom = if (overflows) 10.dp else 0.dp)
+                            .testTag("multiline-$name"),
+                    ) {
+                        Text(text, style = Theme.type.mono)
                     }
-                    if (hovered && text.isNotEmpty()) {
-                        IconButton(Lucide.Copy, stringResource(Res.string.copy_value), { copier.copy(text) }, Modifier.align(Alignment.TopEnd).padding(2.dp))
-                    }
-                    if (overflows) HorizontalScrollbar(scroll, Modifier.align(Alignment.BottomCenter).padding(horizontal = 4.dp, vertical = 2.dp))
                 }
+                if (hovered && text.isNotEmpty()) {
+                    IconButton(Lucide.Copy, stringResource(Res.string.copy_value), { copier.copy(text) }, Modifier.align(Alignment.TopEnd).padding(2.dp))
+                }
+                if (overflows) HorizontalScrollbar(scroll, Modifier.align(Alignment.BottomCenter).padding(horizontal = 4.dp, vertical = 2.dp))
             }
         } else {
             val elements = shown?.let { elementsOf(name, it, type) }

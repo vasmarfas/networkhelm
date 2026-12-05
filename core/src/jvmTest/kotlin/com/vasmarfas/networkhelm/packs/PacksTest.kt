@@ -26,7 +26,7 @@ class PacksTest {
     private val extra = setOf("container")
 
     // menus present only on ARM/ARM64/TILE hardware (Back To Home), absent from CHR command snapshots
-    private val hardware = setOf("ip/cloud/back-to-home-users", "ip/cloud/back-to-home-file")
+    private val hardware = setOf("ip/cloud/back-to-home-user", "ip/cloud/back-to-home-file")
 
     private fun node(path: String): JsonObject? {
         var children = commands.getValue("menus").jsonObject

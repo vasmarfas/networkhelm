@@ -232,7 +232,7 @@ private fun DemoBuilder.ipSharingDemo() {
         "dns-name=a1b2c3d4e5f6.sn.mynetname.net", "status=updated", "vpn-wireguard-client-config=$bthConfig", "vpn-wireguard-client-config-qrcode=$bthQr",
     )
     settings("ip/cloud/advanced", "use-local-address=false")
-    list("ip/cloud/back-to-home-users") {
+    list("ip/cloud/back-to-home-user") {
         row(
             "name=phone-anna", "allow-lan=true", "expires=never", "client-address=192.168.216.2/32", "client-allowed-address=0.0.0.0/0",
             "client-dns=192.168.216.1", "public-key=r8Zq2m7oQ1wH0dYk5nLp9aVtB4cJfS6uEiGxM3zNhWA=", "file-access=disabled",
