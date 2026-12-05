@@ -106,6 +106,12 @@ class WorkspaceState(private val closed: (Long) -> Unit = {}) {
 
     fun bringToFront(window: WindowState) {
         window.minimized = false
+        // a window that stands wholly beyond the area, as one a layout of a larger screen left there, comes back into the area
+        val area = viewport
+        val at = window.position
+        if (area != null && !window.maximized && (at.x >= area.width || at.y >= area.height || at.x + window.size.width <= 0.dp || at.y + window.size.height <= 0.dp)) {
+            window.position = DpOffset(at.x.coerceIn(0.dp, max(0.dp, area.width - window.size.width)), at.y.coerceIn(0.dp, max(0.dp, area.height - window.size.height)))
+        }
         if (windows.lastOrNull() !== window) {
             windows -= window
             windows += window

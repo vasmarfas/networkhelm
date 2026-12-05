@@ -97,6 +97,18 @@ class WorkspaceStateTest {
     }
 
     @Test
+    fun aWindowWhollyBeyondTheAreaComesIntoItWhenBroughtUpAndAWindowPartlyInStays() {
+        val state = WorkspaceState()
+        val far = state.open("far", DpOffset(2400.dp, 1500.dp), DpSize(400.dp, 300.dp))
+        val edge = state.open("edge", DpOffset(900.dp, 100.dp), DpSize(400.dp, 300.dp))
+        state.viewport = DpSize(1000.dp, 700.dp)
+        state.bringToFront(far)
+        assertEquals(DpOffset(600.dp, 400.dp), far.position)
+        state.bringToFront(edge)
+        assertEquals(DpOffset(900.dp, 100.dp), edge.position)
+    }
+
+    @Test
     fun theLeftEdgeMovesTheWindowAndStopsAtTheEdgeOfTheWorkspace() {
         val window = WorkspaceState().open("a", DpOffset(100.dp, 50.dp), DpSize(400.dp, 300.dp))
         window.resize(-1, 0, (-40).dp, 0.dp)
