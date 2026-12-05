@@ -1047,7 +1047,7 @@ class ListWindowTest {
     }
 
     @Test
-    fun firewallRulesMoveByDraggingInEveryTabEvenFilteredOrGrouped() = runDesktopComposeUiTest(1100, 700) {
+    fun firewallRulesMoveByDraggingInEveryTabEvenFilteredGroupedOrSorted() =runDesktopComposeUiTest(1100, 700) {
         Locale.setDefault(Locale.ENGLISH)
         val filterRows = listOf(
             Item("*0", mapOf("chain" to "forward", "action" to "passthrough", "comment" to "fasttrack-dummy", "dynamic" to "true")),
@@ -1137,5 +1137,20 @@ class ListWindowTest {
         dragAbove("r-two", "r-one")
         waitUntil(timeoutMillis = 5_000) { router.moved.size == 6 }
         assertEquals(listOf("*31") to "*30", router.moved.last())
+
+        // the router holds r-one before r-two: dropped there in the sorted table, it moves nowhere, and the table shows the order of the router
+        onNodeWithText("Chain").performClick()
+        waitUntil(timeoutMillis = 5_000) { top("r-two") < top("r-one") }
+        dragAbove("r-one", "r-two")
+        waitUntil(timeoutMillis = 5_000) { top("r-one") < top("r-two") }
+        assertEquals(6, router.moved.size)
+
+        onNodeWithText("Chain").performClick()
+        onNodeWithText("Chain ▲").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Chain ▼")).fetchSemanticsNodes().isNotEmpty() }
+        dragAbove("r-two", "r-one")
+        waitUntil(timeoutMillis = 5_000) { router.moved.size == 7 }
+        assertEquals(listOf("*31") to "*30", router.moved.last())
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Chain ▼")).fetchSemanticsNodes().isEmpty() }
     }
 }

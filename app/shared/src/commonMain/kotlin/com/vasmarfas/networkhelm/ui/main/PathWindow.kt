@@ -720,7 +720,8 @@ private fun ListView(
     }
     val grouping = pack?.category?.takeIf { categories }
     val ordered = pack?.ordered == true || "move" in schema.commands
-    val movable = canWrite && ordered && state.sort.isEmpty()
+    // a row dragged in a table sorted by a column goes before the row it is dropped on in the order of the router, which the table shows after the move
+    val movable = canWrite && ordered
     val places = if (ordered) remember(rows) { rows.withIndex().associate { (index, row) -> row.id to "$index" } } else emptyMap()
     fun enable(on: Boolean) {
         val switch = switch ?: return
@@ -900,7 +901,7 @@ private fun ListView(
                 if (!classic) removeButton()
                 if (canComment) ToolbarButton(stringResource(Res.string.list_comment), icons["button/comment"]?.vector, ::comment, enabled = state.selected.isNotEmpty(), iconOnly = classic || compact || short, tint = palette.tintOf(icons["button/comment"]))
                 if (classic) filterButton()
-                if (compact && movable) {
+                if (compact && movable && state.sort.isEmpty()) {
                     val displayed = if (grouping == null) shown else shown.sortedWith(compareBy(naturalOrder) { it[grouping].orEmpty() })
                     val at = displayed.indices.filter { displayed[it].id in state.selected }
                     val up = if (at.isNotEmpty() && at.first() > 0) resolveMove(rows, shown, at.map { displayed[it].id }, displayed[at.first() - 1].id, grouping) else null
@@ -985,7 +986,21 @@ private fun ListView(
                 follow = pack?.follow == true,
                 detail = detail,
                 category = grouping?.let { column -> { row: Item -> row[column].orEmpty() } },
-                onMove = if (movable) { ids, before -> resolveMove(rows, shown, ids, before, grouping)?.let { (moved, target) -> act { session.move(path, moved, target) } } } else null,
+                onMove = if (movable) {
+                    { ids, before ->
+                        val resolved = resolveMove(rows, shown, ids, before, grouping)
+                        // a row the router already holds there moves nowhere, and a sorted table shows the order of the router all the same
+                        if (resolved == null) state.sort = emptyList()
+                        resolved?.let { (moved, target) ->
+                            act {
+                                session.move(path, moved, target)
+                                state.sort = emptyList()
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
                 // the comment column of the in-a-column mode is drawn but not in visible, so a drop onto it points one past the end
                 onMoveColumn = { column, at -> chosen = (visible - column).toMutableList().apply { add(at.coerceAtMost(size), column) } },
                 onKey = ::onKey,
