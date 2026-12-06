@@ -1,6 +1,7 @@
 package com.vasmarfas.networkhelm.ui.main
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -29,9 +30,11 @@ import com.vasmarfas.networkhelm.model.ListEvent
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.packs.bundledPacks
 import com.vasmarfas.networkhelm.session.DeviceSession
+import com.vasmarfas.networkhelm.session.TextStore
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -56,11 +59,43 @@ class ResourceBarTest {
         Locale.setDefault(Locale.ENGLISH)
         val storage = MemoryStorage()
         val tab = RouterTab(router, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        tab.menu = emptyList()
         setContent {
             NetworkHelmTheme(dark = true) {
                 CompositionLocalProvider(LocalCompact provides compact, LocalSettings provides settings) { ResourceBar(tab) }
             }
         }
+    }
+
+    @Test
+    fun theBarAsksNothingUntilTheTabHasReadItsMenu() = runDesktopComposeUiTest(1100, 60) {
+        Locale.setDefault(Locale.ENGLISH)
+        val router = FakeRouter(mapOf("system/resource" to listOf(Item("", mapOf("cpu-load" to "3")))))
+        val read = CompletableDeferred<Unit>()
+        var asked = 0
+        val slow = object : DeviceSession by router {
+            override suspend fun words(store: TextStore?): Map<String, String> {
+                read.await()
+                return router.words(store)
+            }
+
+            override fun watch(path: MenuPath, filter: Filter?, properties: List<String>?): Flow<ListEvent> = flow {
+                if (path == MenuPath.parse("system/resource")) asked++
+                emitAll(router.watch(path, filter, properties))
+            }
+        }
+        val storage = MemoryStorage()
+        val tab = RouterTab(slow, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        setContent {
+            LaunchedEffect(tab) { tab.openMenu() }
+            NetworkHelmTheme(dark = true) { ResourceBar(tab) }
+        }
+        waitUntil(timeoutMillis = 5_000) { tab.stage != null }
+        waitForIdle()
+        assertEquals(0, asked)
+        read.complete(Unit)
+        waitUntil(timeoutMillis = 10_000) { onAllNodes(hasText("CPU 3 %")).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, asked)
     }
 
     @Test

@@ -34,6 +34,7 @@ import com.vasmarfas.networkhelm.model.ListEvent
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.session.DeviceSession
+import com.vasmarfas.networkhelm.session.Stage
 import com.vasmarfas.networkhelm.session.onTheSecond
 import com.vasmarfas.networkhelm.session.watchSettings
 import com.vasmarfas.networkhelm.ui.chart.Chart
@@ -97,11 +98,13 @@ fun ResourceBar(tab: RouterTab) {
     val memory = remember(tab) { Series("Memory", palette.success, Ring(60)) }
     val received = remember(tab) { Series("Rx", palette.success, Ring(60)) }
     val sent = remember(tab) { Series("Tx", palette.accent, Ring(60)) }
-    val resourced = items.any { it in FromResource || openWrt && it == BarItem.Clock }
+    // the bar asks nothing until the tab has read its menu: on RouterOS 6 its reads each second held the walk of the menu back
+    val reading = tab.menu == null || tab.stage.let { it != null && it !is Stage.Warming }
+    val resourced = !reading && items.any { it in FromResource || openWrt && it == BarItem.Clock }
     val resource by remember(tab, resourced) { if (resourced) resourceOf(tab, openWrt, cpu, memory) else emptyFlow() }.collectAsStateWithLifecycle(null)
-    val clocked = !openWrt && BarItem.Clock in items
+    val clocked = !reading && !openWrt && BarItem.Clock in items
     val clock by remember(tab, clocked) { if (clocked) clockOf(tab) else emptyFlow() }.collectAsStateWithLifecycle(null)
-    val trafficked = BarItem.Traffic in items
+    val trafficked = !reading && BarItem.Traffic in items
     // the monitor of the traffic ends with the link, and is asked for again when the link is back
     val up = remember(tab) { tab.session.link }.collectAsStateWithLifecycle(LinkState.Up).value == LinkState.Up
     val traffic by remember(tab, trafficked, settings.barInterface, up) {
