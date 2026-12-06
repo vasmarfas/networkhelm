@@ -133,7 +133,9 @@ val appCds = tasks.register("appCds") {
             config.writeText(plain)
         }
         check(base.isFile && image.resolve("app/networkhelm.jsa").isFile) { "no class data archive was written" }
-        check("jdk.accessibility" in image.resolve("runtime/release").readText()) { "the runtime lacks jdk.accessibility, and Windows with the Java Access Bridge enabled would not start the app" }
+        val modules = image.resolve("runtime/release").readText()
+        check("jdk.accessibility" in modules) { "the runtime lacks jdk.accessibility, and Windows with the Java Access Bridge enabled would not start the app" }
+        check("jdk.security.auth" in modules && "jdk.net" in modules) { "the runtime lacks jdk.security.auth or jdk.net, and the file dialog of Linux would fail on D-Bus" }
         config.writeText(options("-XX:SharedArchiveFile=\$APPDIR\\networkhelm.jsa"))
     }
 }
@@ -227,6 +229,7 @@ compose.desktop {
         jvmArgs("-Dskiko.gpu.resourceCacheLimit=128M")
         // the first compiler alone: with ten windows open 50-60 MB less memory and half the processor time up to the start, the same in idle
         jvmArgs("-XX:TieredStopAtLevel=1")
+        // CVE-2026-114938: the Base64 decoder of HotSpot writes past its array on x86 with AVX-512 VBMI. JBR 25 has the fix from 25.0.5.1,
         // JBR 17 of the legacy build has no release with it
         jvmArgs("-XX:-UseBASE64Intrinsics")
         // object headers of 8 bytes instead of 12. Java 17 of the legacy build has no such option, and appCds writes its archives with the same options
@@ -244,8 +247,9 @@ compose.desktop {
 
         nativeDistributions {
             // JNA of KSafe needs sun.misc.Unsafe; Netty and logback of the gateway refer to JNDI and JFR; the Java Access Bridge of Windows loads jdk.accessibility at the first window;
-            // the HTTP client of synchronisation runs on java.net.http
-            modules("jdk.unsupported", "java.naming", "jdk.jfr", "jdk.accessibility", "java.net.http")
+            // the HTTP client of synchronisation runs on java.net.http. D-Bus of the file dialog of Linux (XDG portal) reads the id of the user from jdk.security.auth
+            // and the credentials of its unix socket from jdk.net
+            modules("jdk.unsupported", "java.naming", "jdk.jfr", "jdk.accessibility", "java.net.http", "jdk.security.auth", "jdk.net")
             appResourcesRootDir.set(layout.buildDirectory.dir("appResources"))
             targetFormats(
                 TargetFormat.Dmg,
