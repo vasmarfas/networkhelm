@@ -3,10 +3,10 @@ run-name: Release ${{ inputs.version || '(version of build.gradle.kts)' }}${{ in
 
 # One run goes in stages, and a stage starts only when the one before it is done. First the parameters. Then the builds of
 # every platform side by side, with CI of the commit beside them, and the check that every build the boxes need is there.
-# Then the uploads to GitHub, the stores, ghcr.io and GitHub Pages side by side, the GitHub release only as a draft. The
-# release goes public once every upload is done, and the announcement and the scan follow it. Nothing is published while a
-# build is missing or CI is not green. Re-run failed jobs repeats what failed and everything after it, and builds_from_run
-# publishes the builds of an earlier run with other boxes, without building again.
+# Then the uploads to GitHub, the stores, ghcr.io, Docker Hub and GitHub Pages side by side, the GitHub release only as a
+# draft. The release goes public once every upload is done, and the announcement and the scan follow it. Nothing is published
+# while a build is missing or CI is not green. Re-run failed jobs repeats what failed and everything after it, and
+# builds_from_run publishes the builds of an earlier run with other boxes, without building again.
 on:
   workflow_dispatch:
     inputs:
@@ -58,7 +58,7 @@ on:
         type: boolean
         default: true
       docker:
-        description: 'Gateway image in ghcr.io, with the GitHub release'
+        description: 'Gateway image in ghcr.io and Docker Hub, with the GitHub release'
         type: boolean
         default: true
       announce:
@@ -143,6 +143,7 @@ jobs:
       mac_app_store: ${{ steps.plan.outputs.mac_app_store }}
       pages: ${{ steps.plan.outputs.pages }}
       docker: ${{ steps.plan.outputs.docker }}
+      dockerhub: ${{ steps.plan.outputs.dockerhub }}
       announce: ${{ steps.plan.outputs.announce }}
       virustotal: ${{ steps.plan.outputs.virustotal }}
       play_track: ${{ steps.plan.outputs.play_track }}
@@ -215,6 +216,7 @@ jobs:
           HAS_MAC_APP_STORE: ${{ secrets.MAC_APP_STORE_P12_BASE64 != '' && secrets.MAC_APP_STORE_PROFILE_BASE64 != '' && secrets.MAC_APP_STORE_RUNTIME_PROFILE_BASE64 != '' }}
           HAS_TELEGRAM: ${{ secrets.TG_BOT_TOKEN != '' }}
           HAS_VIRUSTOTAL: ${{ secrets.VT_API_KEY != '' }}
+          HAS_DOCKERHUB: ${{ vars.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
         run: python3 tools/release/plan.py
 
       # a published release is not touched again, and the stores get the commit the GitHub release was made from
@@ -428,13 +430,14 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
           COMMIT: ${{ needs.prepare.outputs.commit }}
           IMAGE: ${{ needs.prepare.outputs.docker == 'true' && format('ghcr.io/{0}/networkhelm-gateway', github.repository_owner) || '' }}
+          HUB_IMAGE: ${{ needs.prepare.outputs.dockerhub == 'true' && format('{0}/networkhelm-gateway', vars.DOCKERHUB_USERNAME) || '' }}
           NOTES_EN: ${{ needs.prepare.outputs.notes_en }}
           NOTES_RU: ${{ needs.prepare.outputs.notes_ru }}
           NOTES_GITHUB: ${{ needs.prepare.outputs.notes_github }}
         run: |
           set -euo pipefail
           {
-            python3 tools/release/downloads.py artifacts "$VERSION" "$GITHUB_REPOSITORY" "$IMAGE"
+            python3 tools/release/downloads.py artifacts "$VERSION" "$GITHUB_REPOSITORY" "$IMAGE" "$HUB_IMAGE"
             printf '\n'
             if [ -n "$NOTES_GITHUB" ]; then
               printf '%b\n' "$NOTES_GITHUB"
@@ -771,18 +774,30 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # the context is server/, and a prerelease does not move latest
+      - name: Log in to Docker Hub
+        if: ${{ needs.prepare.outputs.dockerhub == 'true' }}
+        uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # the context is server/, one build goes to both registries, and a prerelease does not move latest
       - name: Build and push the image
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
+          HUB_USER: ${{ needs.prepare.outputs.dockerhub == 'true' && vars.DOCKERHUB_USERNAME || '' }}
         run: |
           set -eu
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/networkhelm-gateway"
-          tags="-t $image:$VERSION"
-          case "$VERSION" in
-            *-*) ;;
-            *) tags="$tags -t $image:latest" ;;
-          esac
+          images="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/networkhelm-gateway"
+          [ -z "$HUB_USER" ] || images="$images docker.io/${HUB_USER,,}/networkhelm-gateway"
+          tags=""
+          for image in $images; do
+            tags="$tags -t $image:$VERSION"
+            case "$VERSION" in
+              *-*) ;;
+              *) tags="$tags -t $image:latest" ;;
+            esac
+          done
           for attempt in 1 2 3; do
             if docker buildx build --platform linux/amd64,linux/arm64 $tags --push server; then exit 0; fi
             [ "$attempt" -lt 3 ] || exit 1

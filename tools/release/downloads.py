@@ -3,7 +3,7 @@
 Reads the folder of the release files and links every file that is there into the cell of its system and architecture; a
 platform whose build failed leaves its cell empty. The names are the ones the build workflows give their files.
 
-Usage: python tools/release/downloads.py FOLDER VERSION OWNER/REPOSITORY [DOCKER_IMAGE]
+Usage: python tools/release/downloads.py FOLDER VERSION OWNER/REPOSITORY [DOCKER_IMAGE...]
 """
 import sys
 from pathlib import Path
@@ -11,7 +11,7 @@ from pathlib import Path
 folder = Path(sys.argv[1])
 version = sys.argv[2]
 repository = sys.argv[3]
-image = sys.argv[4] if len(sys.argv) > 4 else ""
+images = [image for image in sys.argv[4:] if image]
 owner, project = repository.split("/")
 download = f"https://github.com/{repository}/releases/download/v{version}"
 unproven = False
@@ -66,8 +66,8 @@ blocks = [
         ],
     ),
 ]
-if image:
-    blocks.append(f"Docker image of the gateway for amd64 and arm64: `{image.lower()}:{version}`")
+if images:
+    blocks.append("Docker image of the gateway for amd64 and arm64: " + " or ".join(f"`{image.lower()}:{version}`" for image in images))
 if unproven:
     blocks.append("\\* Experimental: built on its own runner and not yet run on that hardware. / "
                   "Экспериментально: собрано на отдельном раннере, на этом железе пока не запускалось.")

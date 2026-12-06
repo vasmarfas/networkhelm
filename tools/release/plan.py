@@ -106,6 +106,9 @@ def main():
     docker = flag("docker") and github != "skip"
     announce = flag("announce") and github == "publish"
     virustotal = flag("virustotal") and github == "publish"
+    dockerhub = docker and has("dockerhub")
+    if docker and not dockerhub:
+        print("::notice::the variable DOCKERHUB_USERNAME or the secret DOCKERHUB_TOKEN is not set, the image goes to ghcr.io alone")
     if announce and not has("telegram"):
         print("::warning::TG_BOT_TOKEN is not set, there is no announcement")
         announce = False
@@ -181,6 +184,7 @@ def main():
         "mac_app_store": mac_app_store and not dry_run,
         "pages": pages and not dry_run,
         "docker": docker and not dry_run,
+        "dockerhub": dockerhub and not dry_run,
         "announce": announce and not dry_run,
         "virustotal": virustotal and not dry_run,
     }
@@ -238,7 +242,7 @@ def main():
         ("App Store", store(targets["app_store"], review)),
         ("Mac App Store", store(targets["mac_app_store"], review)),
         ("GitHub Pages", store(targets["pages"])),
-        ("Gateway image", store(targets["docker"])),
+        ("Gateway image", store(targets["docker"], "ghcr.io and Docker Hub" if targets["dockerhub"] else "ghcr.io")),
         ("Announcement", store(targets["announce"])),
         ("VirusTotal", store(targets["virustotal"])),
     ]
