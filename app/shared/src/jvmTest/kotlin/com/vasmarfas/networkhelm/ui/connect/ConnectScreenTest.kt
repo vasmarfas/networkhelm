@@ -80,6 +80,7 @@ import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.Login
 import com.vasmarfas.networkhelm.session.SafeMode
 import com.vasmarfas.networkhelm.session.Stage
+import com.vasmarfas.networkhelm.session.keep
 import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.snmp.AuthProtocol
 import com.vasmarfas.networkhelm.ssh.SshSession
@@ -1193,6 +1194,43 @@ class ConnectScreenTest {
         onNodeWithText("Connect").performClick()
         waitUntil { opened }
         assertEquals("48:8F:5A:11:22:33", connectedMac)
+    }
+
+    @Test
+    fun macTelnetOffersTheCardsOfTheComputerFirstAndKeepsTheCardChosen() = runDesktopComposeUiTest(1100, 760) {
+        Locale.setDefault(Locale.ENGLISH)
+        val links = listOf(
+            "docker0, 172.17.0.1 (02:42:AC:11:00:01)",
+            "enp3s0, 192.168.88.10 (00:AA:BB:CC:DD:EE)",
+            "br-4f2a1c, 172.18.0.1 (02:42:AC:12:00:01)",
+            "wlp2s0, 10.0.0.5 (00:AA:BB:CC:DD:EF)",
+            "Hyper-V Virtual Ethernet Adapter, 172.29.0.1 (00:15:5D:00:00:01)",
+        )
+        assertEquals(listOf(links[1], links[3], links[0], links[2], links[4]), orderedLinks(links))
+        assertEquals(links[3], keptLink(links, "wlp2s0, 10.0.0.9 (00:AA:BB:CC:DD:EF)"))
+        assertNull(keptLink(links, "eth1, 10.0.0.9 (00:AA:BB:CC:DD:00)"))
+
+        val storage = MemoryStorage()
+        runBlocking { storage.keep("mac-telnet-link", "wlp2s0, 10.0.0.9 (00:AA:BB:CC:DD:EF)") }
+        var link: String? = null
+        val services = Services(
+            storage,
+            MemoryTrustStore(),
+            null,
+            networkInterfaces = { links },
+            connectMacTelnet = { _, _, _, through, _, _, _ ->
+                link = through
+                router
+            },
+        )
+        var opened = false
+        setContent { NetworkHelmTheme(dark = true) { ConnectScreen(services, SavedRouters(services.storage), rememberCoroutineScope(), TableLayouts(services.storage)) { _, _, _ -> opened = true } } }
+        onNodeWithTag("address").performTextInput("48:8F:5A:11:22:33")
+        waitUntil { onAllNodes(hasText("MAC-Telnet (UDP 20561)")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Connect").performClick()
+        waitUntil { opened }
+        assertEquals(links[3], link)
+        assertEquals(links[3], runBlocking { storage.read("mac-telnet-link") })
     }
 
     @Test

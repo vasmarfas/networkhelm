@@ -269,7 +269,7 @@ class ConnectState(
     var snmpPriv by mutableStateOf(PrivProtocol.Aes)
     val privacy = TextFieldState()
     val snmpPrivacy: String? get() = privacy.text.toString().takeIf { protocol == Access.Snmp3 && password.text.isNotEmpty() && it.isNotEmpty() }
-    val networkInterfaces: List<String> = services.networkInterfaces?.invoke().orEmpty()
+    val networkInterfaces: List<String> = orderedLinks(services.networkInterfaces?.invoke().orEmpty())
     var selectedInterface by mutableStateOf(networkInterfaces.firstOrNull().orEmpty())
     val typedMac: Boolean get() = services.typedMac
     val ownMac = TextFieldState()
@@ -286,6 +286,7 @@ class ConnectState(
 
     init {
         if (services.typedMac) scope.launch { services.storage.read(OWN_MAC)?.let(ownMac::setTextAndPlaceCursorAtEnd) }
+        if (networkInterfaces.size > 1) scope.launch { services.storage.read(LINK)?.let { kept -> keptLink(networkInterfaces, kept)?.let { selectedInterface = it } } }
     }
 
     // the scope of the form lives as long as the app, so what follows the fields runs in the effect of the screen and ends with it
@@ -539,6 +540,7 @@ class ConnectState(
                 }
                 val first = openWith(secret)
                 if (access == Access.MacTelnet && services.typedMac) services.storage.keep(OWN_MAC, ownMac.text.toString().trim())
+                if (access == Access.MacTelnet && !services.typedMac && selectedInterface.isNotEmpty()) services.storage.keep(LINK, selectedInterface)
                 val renewed = try {
                     val new = if (first.passwordExpired) renew(first, secret) else null
                     remembered(typed, name, new ?: secret, chosen, phrase, hidden)
@@ -929,6 +931,21 @@ class ConnectState(
 private const val PROBE_TIMEOUT = 1_500
 private const val DEFAULT_COMMUNITY = "public"
 private const val OWN_MAC = "own-mac"
+private const val LINK = "mac-telnet-link"
+
+// MAC-Telnet goes out of a network card of the computer: the bridges and cards of containers, virtual machines and tunnels go last,
+// each part in the order of the system
+private val VirtualLink = Regex(
+    "^(docker|br-|veth|virbr|vnet|vmnet|vboxnet|bridge\\d|lo\\b|tun|tap|wg|zt|cni|flannel|podman|lxc|lxd|tailscale|utun|awdl|llw)" +
+        "|hyper-v|vethernet|virtual|vmware|virtualbox|wintun|wireguard|zerotier|tailscale|loopback|tap-",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun orderedLinks(labels: List<String>): List<String> = labels.sortedBy { VirtualLink.containsMatchIn(it.substringBefore(", ")) }
+
+// a label is the name of the card, its address and MAC: the address may change, the name stays
+internal fun keptLink(labels: List<String>, kept: String): String? =
+    labels.firstOrNull { it == kept } ?: labels.firstOrNull { it.substringBefore(", ") == kept.substringBefore(", ") }
 private const val FILE_LIMIT = 32L * 1024 * 1024
 
 private val BROWSER_SHUT = setOf(8728, 8729, 8291, 20561, 22, 161, 1900)
