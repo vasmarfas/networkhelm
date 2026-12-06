@@ -2,6 +2,7 @@ package com.vasmarfas.networkhelm.ui.about
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -64,7 +66,7 @@ private const val SUPPORT = "https://github.com/vasmarfas/networkhelm/blob/maste
 fun appIcon(): Painter = painterResource(Res.drawable.networkhelm)
 
 @Composable
-fun AboutDialog(onClose: () -> Unit) {
+fun AboutDialog(onNardy: () -> Unit = {}, onClose: () -> Unit) {
     val palette = Theme.palette
     val links = LocalUriHandler.current
     var shown by remember { mutableIntStateOf(0) }
@@ -75,7 +77,7 @@ fun AboutDialog(onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Image(appIcon(), null, Modifier.size(48.dp))
+                Image(appIcon(), null, Modifier.size(48.dp).testTag("about-icon").pointerInput(onNardy) { detectTapGestures(onDoubleTap = { onNardy() }, onLongPress = { onNardy() }) })
                 Column(Modifier.weight(1f)) {
                     Text("NetworkHelm $appVersion", style = Theme.type.strong)
                     Text(stringResource(Res.string.about_summary), color = palette.muted, style = Theme.type.small)

@@ -118,6 +118,8 @@ import com.vasmarfas.networkhelm.transport.tcpListening
 import com.vasmarfas.networkhelm.ui.files.FileWindow
 import com.vasmarfas.networkhelm.ui.files.LocalFileExchange
 import com.vasmarfas.networkhelm.ui.files.LocalTransfers
+import com.vasmarfas.networkhelm.ui.games.NardyView
+import com.vasmarfas.networkhelm.ui.games.nardyFound
 import com.vasmarfas.networkhelm.ui.kit.Button
 import com.vasmarfas.networkhelm.ui.kit.DropdownItem
 import com.vasmarfas.networkhelm.ui.kit.Hint
@@ -470,6 +472,7 @@ private fun WindowContent(tab: RouterTab, window: WindowState, onSecure: (suspen
     }
     if (window.id == tab.topologyWindow) TopologyView(tab)
     if (window.id == tab.vpnPanelWindow) LinuxVpnPanelView(tab)
+    if (window.id == tab.nardyWindow) NardyView(tab.nardy)
     tab.comparisons[window.id]?.let { CompareView(tab, it) }
     if (window.id == tab.prepareWindow) PrepareView(tab.session, onSecure)
     if (window.id == tab.dhcpSetupWindow) DhcpSetupView(tab.session)
@@ -831,7 +834,7 @@ private fun LeftMenu(tab: RouterTab, search: FocusRequester, modifier: Modifier)
             null
         }
     }
-    val results = listOfNotNull(deeper) + if (menu != null && text.length >= 2) found(tab, menu, text) else emptyList()
+    val results = listOfNotNull(deeper, nardyFound(text)) + if (menu != null && text.length >= 2) found(tab, menu, text) else emptyList()
     var chosen by remember(text) { mutableIntStateOf(0) }
     val browser = LocalUriHandler.current
     val open: (MenuEntry) -> Unit = { entry ->

@@ -52,6 +52,8 @@ import com.vasmarfas.networkhelm.ui.files.FILE_WINDOW
 import com.vasmarfas.networkhelm.ui.files.FileSpec
 import com.vasmarfas.networkhelm.ui.files.TransferQueues
 import com.vasmarfas.networkhelm.ui.form.FormState
+import com.vasmarfas.networkhelm.ui.games.NARDY_WINDOW
+import com.vasmarfas.networkhelm.ui.games.NardyGame
 import com.vasmarfas.networkhelm.ui.log.LogEntryWindow
 import com.vasmarfas.networkhelm.ui.log.LogRequest
 import com.vasmarfas.networkhelm.ui.log.LogWindows
@@ -235,7 +237,9 @@ class RouterTab(
     var dashboardWindow by mutableStateOf<Long?>(null)
     var topologyWindow by mutableStateOf<Long?>(null)
     var vpnPanelWindow by mutableStateOf<Long?>(null)
+    var nardyWindow by mutableStateOf<Long?>(null)
     val tunnels = Tunnels()
+    val nardy = NardyGame()
     var savedTunnels by mutableStateOf(emptyList<SavedTunnel>())
         private set
     var workspaceName by mutableStateOf("")
@@ -296,6 +300,10 @@ class RouterTab(
         }
         if (entry.window == "vpn-panel") {
             vpnPanelWindow = single(vpnPanelWindow, entry.title, DpSize(1000.dp, 720.dp))
+            return
+        }
+        if (entry.window == NARDY_WINDOW) {
+            nardyWindow = single(nardyWindow, entry.title, DpSize(760.dp, 620.dp))
             return
         }
         if (entry.window == "terminal") {

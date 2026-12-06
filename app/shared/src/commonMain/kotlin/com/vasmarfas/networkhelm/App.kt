@@ -57,6 +57,7 @@ import com.vasmarfas.networkhelm.app.Services
 import com.vasmarfas.networkhelm.app.defaultMemoryLimit
 import com.vasmarfas.networkhelm.app.usedMemory
 import com.vasmarfas.networkhelm.model.Platform
+import com.vasmarfas.networkhelm.packs.MenuEntry
 import com.vasmarfas.networkhelm.ui.about.AboutDialog
 import com.vasmarfas.networkhelm.ui.about.appIcon
 import com.vasmarfas.networkhelm.ui.connect.ConnectScreen
@@ -64,6 +65,8 @@ import com.vasmarfas.networkhelm.ui.connect.ConnectState
 import com.vasmarfas.networkhelm.ui.connect.SavedTree
 import com.vasmarfas.networkhelm.ui.connect.TrustDialog
 import com.vasmarfas.networkhelm.ui.connect.problemText
+import com.vasmarfas.networkhelm.ui.games.NARDY_WINDOW
+import com.vasmarfas.networkhelm.ui.games.NardyDialog
 import com.vasmarfas.networkhelm.ui.kit.Checkbox
 import com.vasmarfas.networkhelm.ui.kit.CompactHeight
 import com.vasmarfas.networkhelm.ui.kit.CompactWidth
@@ -109,6 +112,7 @@ import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
 import networkhelm.app.shared.generated.resources.main_connect_another
 import networkhelm.app.shared.generated.resources.main_connect_another_short
+import networkhelm.app.shared.generated.resources.nardy_title
 import kotlin.time.Duration.Companion.seconds
 
 // the panel of connections takes 265 dp, and the toolbar of a router window needs about 930 dp beside it
@@ -187,6 +191,8 @@ private fun RouterTabs(shell: Shell, modifier: Modifier = Modifier) {
 private fun Routers(shell: Shell, tabsInTitle: Boolean) {
     val tab = shell.routers.getOrNull(shell.selected)
     val focus = LocalFocusManager.current
+    var nardy by remember { mutableStateOf(false) }
+    val nardyTitle = stringResource(Res.string.nardy_title)
     // a tab kept behind the front one would keep what had the keys in it, and they would go into a window not shown
     LaunchedEffect(tab) { focus.clearFocus() }
     val settings = shell.settings.current
@@ -230,7 +236,11 @@ private fun Routers(shell: Shell, tabsInTitle: Boolean) {
             }
         }
         if (tab != null) shell.questions.question?.let { TrustDialog(it) }
-        if (shell.about) AboutDialog { shell.about = false }
+        if (shell.about) AboutDialog(onNardy = {
+            shell.about = false
+            if (tab == null) nardy = true else tab.open(MenuEntry(nardyTitle, window = NARDY_WINDOW))
+        }) { shell.about = false }
+        if (nardy) NardyDialog { nardy = false }
         if (shell.settingsShown) {
             SettingsDialog(shell.settings, shell.services.browserAccess, onBrowserAccess = {
                 shell.settingsShown = false
