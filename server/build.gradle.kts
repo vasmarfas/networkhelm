@@ -55,7 +55,7 @@ tasks.named<Jar>("shadowJar") {
     dependsOn(":app:webApp:webAppBundle")
 }
 
-// jdeps finds the modules of the jar, but not the TLS curves, the character sets and SASL
+// jdeps finds the modules of the jar, but not the TLS curves, the character sets and SASL. The Dockerfile lists the same modules
 val gatewayModules = "java.base,java.desktop,java.instrument,java.logging,java.management,java.naming,java.security.jgss," +
     "java.security.sasl,java.xml,jdk.charsets,jdk.crypto.ec,jdk.jfr,jdk.unsupported"
 val windows = System.getProperty("os.name").startsWith("Windows")
