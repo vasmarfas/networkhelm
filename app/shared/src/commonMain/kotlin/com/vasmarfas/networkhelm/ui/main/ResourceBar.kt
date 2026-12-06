@@ -44,6 +44,7 @@ import com.vasmarfas.networkhelm.ui.chart.bits
 import com.vasmarfas.networkhelm.ui.chart.isoDate
 import com.vasmarfas.networkhelm.ui.chart.kibiCount
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
+import com.vasmarfas.networkhelm.ui.kit.dense
 import com.vasmarfas.networkhelm.ui.theme.Theme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -110,8 +111,10 @@ fun ResourceBar(tab: RouterTab) {
     val traffic by remember(tab, trafficked, settings.barInterface, up) {
         if (trafficked && up) trafficOf(tab, settings.barInterface.trim(), received, sent) else emptyFlow()
     }.collectAsStateWithLifecycle(null)
+    // nothing on the bar takes a press, so the compact density does not raise it to the target of a finger
+    val line = if (dense) minOf(Theme.metrics.row, 24.dp) else Theme.metrics.row
     DisableSelection {
-        BarLine(Modifier.fillMaxWidth().height(Theme.metrics.row + 4.dp).background(palette.raised).padding(horizontal = 10.dp), if (compact) 10.dp else 14.dp) {
+        BarLine(Modifier.fillMaxWidth().height(line + 4.dp).background(palette.raised).padding(horizontal = 10.dp), if (compact) 10.dp else 14.dp) {
             for (item in items) {
                 key(item) {
                     when (item) {

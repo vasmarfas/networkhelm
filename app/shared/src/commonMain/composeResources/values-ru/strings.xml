@@ -585,6 +585,11 @@
     <string name="settings_import">Импорт темы</string>
     <string name="settings_export">Экспорт темы</string>
     <string name="settings_delete">Удалить тему</string>
+    <string name="settings_density">Плотность</string>
+    <string name="settings_density_auto">Автоматически, %1$s</string>
+    <string name="settings_density_compact">Компактно</string>
+    <string name="settings_density_normal">Обычно</string>
+    <string name="settings_density_spacious">Свободно</string>
     <string name="settings_rows">Строки таблиц</string>
     <string name="settings_rows_theme">Как в теме</string>
     <string name="settings_comments">Комментарии в таблицах</string>

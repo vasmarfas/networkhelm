@@ -14,6 +14,7 @@ import com.vasmarfas.networkhelm.sync.FileRecords
 import com.vasmarfas.networkhelm.sync.HlcClock
 import com.vasmarfas.networkhelm.sync.Record
 import com.vasmarfas.networkhelm.sync.recordJson
+import com.vasmarfas.networkhelm.ui.kit.UiDensity
 import com.vasmarfas.networkhelm.ui.table.CommentMode
 import com.vasmarfas.networkhelm.ui.theme.BundledThemes
 import com.vasmarfas.networkhelm.ui.theme.DefaultAccent
@@ -50,6 +51,8 @@ data class Settings(
     val confirmRemoval: Boolean = true,
     val tablesAsTabs: Boolean = false,
     val rowSpacing: Int = 0,
+    // null leaves it to the device: compact on a phone, normal elsewhere
+    val density: UiDensity? = null,
     val columnLines: Boolean = true,
     val comments: CommentMode = CommentMode.Above,
     val listsBelow: Boolean = false,
@@ -241,7 +244,7 @@ class AppSettings(private val storage: Storage, clock: HlcClock = HlcClock()) {
         // tables, the confirmations, the hidden passwords and the check for updates go to the other devices, and so does a setting of a
         // newer version
         val DEVICE_SETTINGS = setOf(
-            "scale", "probe", "tablesAsTabs", "rowSpacing", "columnLines", "listsBelow", "menuBelow", "connectSplit", "resourceBar", "barAbove",
+            "scale", "probe", "tablesAsTabs", "rowSpacing", "density", "columnLines", "listsBelow", "menuBelow", "connectSplit", "resourceBar", "barAbove",
             "connectionPanel", "connectionPanelWidth",
             "barOrder", "barHidden", "barInterface", "terminalLines", "snippetPanel", "snippetPanelLeft", "snippetPanelWidth", "softwareRendering",
             "backgroundTabs", "backgroundMemory",

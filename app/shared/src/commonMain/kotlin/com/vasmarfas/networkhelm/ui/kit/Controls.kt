@@ -598,7 +598,7 @@ fun DropdownItem(onClick: () -> Unit, modifier: Modifier = Modifier, selected: B
     } else {
         Modifier.background(if (selected) palette.selection else palette.surface)
     }
-    val least = touchTarget?.let { maxOf(it, 44.dp) } ?: if (material) Theme.metrics.menuItem else 0.dp
+    val least = menuTarget ?: if (material) Theme.metrics.menuItem else 0.dp
     UnstyledDropdownMenuItem(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().then(face).then(line).hand(),

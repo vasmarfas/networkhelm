@@ -54,10 +54,14 @@ import com.vasmarfas.networkhelm.ui.kit.Button
 import com.vasmarfas.networkhelm.ui.kit.Hint
 import com.vasmarfas.networkhelm.ui.kit.IconButton
 import com.vasmarfas.networkhelm.ui.kit.Labeled
+import com.vasmarfas.networkhelm.ui.kit.LocalCompact
+import com.vasmarfas.networkhelm.ui.kit.LocalTouchScreen
 import com.vasmarfas.networkhelm.ui.kit.ScrollArea
 import com.vasmarfas.networkhelm.ui.kit.Select
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.Toggle
+import com.vasmarfas.networkhelm.ui.kit.UiDensity
+import com.vasmarfas.networkhelm.ui.kit.deviceDensity
 import com.vasmarfas.networkhelm.ui.kit.dialogPanel
 import com.vasmarfas.networkhelm.ui.kit.hand
 import com.vasmarfas.networkhelm.ui.kit.scrim
@@ -115,6 +119,11 @@ import networkhelm.app.shared.generated.resources.settings_comments
 import networkhelm.app.shared.generated.resources.settings_comments_hint
 import networkhelm.app.shared.generated.resources.settings_confirm_removal
 import networkhelm.app.shared.generated.resources.settings_delete
+import networkhelm.app.shared.generated.resources.settings_density
+import networkhelm.app.shared.generated.resources.settings_density_auto
+import networkhelm.app.shared.generated.resources.settings_density_compact
+import networkhelm.app.shared.generated.resources.settings_density_normal
+import networkhelm.app.shared.generated.resources.settings_density_spacious
 import networkhelm.app.shared.generated.resources.settings_edit
 import networkhelm.app.shared.generated.resources.settings_export
 import networkhelm.app.shared.generated.resources.settings_hide_passwords
@@ -263,6 +272,17 @@ fun SettingsDialog(
                         }, Modifier.testTag("export-theme"))
                         if (theme !in BundledThemes) Button(stringResource(Res.string.settings_delete), { act { settings.remove(theme) } })
                     }
+                }
+                Labeled(stringResource(Res.string.settings_density)) {
+                    val names = mapOf(
+                        UiDensity.Compact to stringResource(Res.string.settings_density_compact),
+                        UiDensity.Normal to stringResource(Res.string.settings_density_normal),
+                        UiDensity.Spacious to stringResource(Res.string.settings_density_spacious),
+                    )
+                    val automatic = stringResource(Res.string.settings_density_auto, names.getValue(deviceDensity(LocalCompact.current, LocalTouchScreen.current)).lowercase())
+                    Select(current.density, listOf(null) + UiDensity.entries, { it?.let(names::getValue) ?: automatic }, { density ->
+                        act { settings.change { it.copy(density = density) } }
+                    }, Modifier.width(240.dp).testTag("density"))
                 }
                 Labeled(stringResource(Res.string.settings_rows)) {
                     val theme = stringResource(Res.string.settings_rows_theme)

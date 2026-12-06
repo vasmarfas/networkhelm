@@ -107,6 +107,7 @@ import com.vasmarfas.networkhelm.ui.kit.ListScrollBar
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.MenuPanel
 import com.vasmarfas.networkhelm.ui.kit.arrow
+import com.vasmarfas.networkhelm.ui.kit.dense
 import com.vasmarfas.networkhelm.ui.kit.hand
 import com.vasmarfas.networkhelm.ui.theme.Palette
 import com.vasmarfas.networkhelm.ui.theme.Theme
@@ -544,7 +545,9 @@ fun <T, K : Any> DataTable(
                                     if (detail) {
                                         Row(Modifier.fillMaxWidth().heightIn(min = metrics.row).background(background).padding(vertical = 3.dp)) {
                                             if (flags != null) Flags(flags(row), flagWidth)
-                                            FlowRow(Modifier.weight(1f).padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                            // the compact density shows the first two lines of a row, the selected one whole
+                                            val limited = dense && !selected
+                                            FlowRow(Modifier.weight(1f).padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), maxLines = if (limited) 2 else Int.MAX_VALUE) {
                                                 for (column in columns) {
                                                     val value = column.shown(column.value(row))
                                                     if (value.isEmpty()) continue
@@ -552,7 +555,7 @@ fun <T, K : Any> DataTable(
                                                         withStyle(SpanStyle(color = palette.muted)) { append(column.title + " ") }
                                                         append(marked(value, highlight, mark))
                                                     }
-                                                    Text(text, color = color)
+                                                    Text(text, color = color, singleLine = limited, overflow = TextOverflow.Ellipsis)
                                                 }
                                             }
                                         }

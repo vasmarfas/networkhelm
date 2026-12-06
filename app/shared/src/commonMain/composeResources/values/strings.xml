@@ -583,6 +583,11 @@
     <string name="settings_import">Import theme</string>
     <string name="settings_export">Export theme</string>
     <string name="settings_delete">Delete theme</string>
+    <string name="settings_density">Density</string>
+    <string name="settings_density_auto">Automatic, %1$s</string>
+    <string name="settings_density_compact">Compact</string>
+    <string name="settings_density_normal">Normal</string>
+    <string name="settings_density_spacious">Spacious</string>
     <string name="settings_rows">Table rows</string>
     <string name="settings_rows_theme">As in the theme</string>
     <string name="settings_comments">Comments in tables</string>

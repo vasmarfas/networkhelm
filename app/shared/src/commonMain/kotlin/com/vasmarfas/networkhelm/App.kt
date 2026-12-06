@@ -69,7 +69,11 @@ import com.vasmarfas.networkhelm.ui.kit.CompactHeight
 import com.vasmarfas.networkhelm.ui.kit.CompactWidth
 import com.vasmarfas.networkhelm.ui.kit.HintHost
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
+import com.vasmarfas.networkhelm.ui.kit.LocalTouchScreen
+import com.vasmarfas.networkhelm.ui.kit.LocalUiDensity
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
+import com.vasmarfas.networkhelm.ui.kit.UiDensity
+import com.vasmarfas.networkhelm.ui.kit.deviceDensity
 import com.vasmarfas.networkhelm.ui.kit.hand
 import com.vasmarfas.networkhelm.ui.kit.scrim
 import com.vasmarfas.networkhelm.ui.kit.touchTarget
@@ -119,9 +123,15 @@ fun App(services: Services) {
 @Composable
 fun ShellTheme(shell: Shell, relocalize: Boolean = true, content: @Composable () -> Unit) {
     val settings = shell.settings.current
-    val theme = shell.settings.drawnTheme().let { it.copy(metrics = it.metrics.copy(row = it.metrics.row + settings.rowSpacing.dp)) }
+    // a density the user picks moves the rows, menus and bars of any theme by a step, a touch screen raises them to its target after that
+    val step = when (settings.density) {
+        UiDensity.Compact -> (-2).dp
+        UiDensity.Spacious -> 4.dp
+        else -> 0.dp
+    }
+    val theme = shell.settings.drawnTheme().let { it.copy(metrics = it.metrics.run { copy(row = row + step + settings.rowSpacing.dp, menuItem = menuItem + step, title = title + step, toolbar = toolbar + step) }) }
     key(settings.language.takeIf { relocalize }) {
-        CompositionLocalProvider(LocalSettings provides settings, LocalAppSettings provides shell.settings, LocalSnippets provides shell.snippets, LocalChangelog provides shell.services.changelog, LocalDockerTemplates provides shell.dockerTemplates, LocalDockerRegistries provides shell.dockerRegistries, LocalSync provides shell.syncAccess) {
+        CompositionLocalProvider(LocalSettings provides settings, LocalAppSettings provides shell.settings, LocalSnippets provides shell.snippets, LocalChangelog provides shell.services.changelog, LocalDockerTemplates provides shell.dockerTemplates, LocalDockerRegistries provides shell.dockerRegistries, LocalSync provides shell.syncAccess, LocalUiDensity provides (settings.density ?: UiDensity.Normal)) {
             NetworkHelmTheme(theme, theme.isDark(settings.dark, isSystemInDarkTheme()), settings.scale, content)
         }
     }
@@ -144,7 +154,8 @@ fun App(shell: Shell, tabsInTitle: Boolean = false) {
         // the keyboard takes its room inside: counted in the height, it turns a tablet to the layout of a phone, which makes the field anew and hides the keyboard
         BoxWithConstraints(Modifier.fillMaxSize().background(Theme.palette.workspace).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))) {
             val compact = maxWidth < CompactWidth || maxHeight < CompactHeight
-            CompositionLocalProvider(LocalCompact provides compact) { TouchMetrics(touchTarget) { HintHost { Box(Modifier.imePadding()) { Routers(shell, tabsInTitle) } } } }
+            val density = shell.settings.current.density ?: deviceDensity(compact, LocalTouchScreen.current)
+            CompositionLocalProvider(LocalCompact provides compact, LocalUiDensity provides density) { TouchMetrics(touchTarget) { HintHost { Box(Modifier.imePadding()) { Routers(shell, tabsInTitle) } } } }
         }
     }
 }

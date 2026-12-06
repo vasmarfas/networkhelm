@@ -131,8 +131,9 @@ import com.vasmarfas.networkhelm.ui.kit.Select
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.ToolbarButton
+import com.vasmarfas.networkhelm.ui.kit.dense
 import com.vasmarfas.networkhelm.ui.kit.hand
-import com.vasmarfas.networkhelm.ui.kit.touchTarget
+import com.vasmarfas.networkhelm.ui.kit.menuTarget
 import com.vasmarfas.networkhelm.ui.log.LocalLogWindows
 import com.vasmarfas.networkhelm.ui.log.LogEntryView
 import com.vasmarfas.networkhelm.ui.sync.SyncMark
@@ -517,7 +518,7 @@ private fun Phone(tab: RouterTab, content: (WindowState) -> @Composable () -> Un
 @Composable
 private fun PhoneTitle(tab: RouterTab, front: WindowState) {
     Row(
-        Modifier.fillMaxWidth().height(Theme.metrics.title + 6.dp).background(Theme.palette.raised).padding(horizontal = 4.dp),
+        Modifier.fillMaxWidth().height(Theme.metrics.title + if (dense) 0.dp else 6.dp).background(Theme.palette.raised).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -572,7 +573,7 @@ private fun Toolbar(
     }
     fun closeAll() = tab.workspace.windows.toList().forEach(tab.workspace::close)
     Row(
-        Modifier.fillMaxWidth().height(Theme.metrics.title + 6.dp).background(palette.raised).padding(horizontal = 8.dp),
+        Modifier.fillMaxWidth().height(Theme.metrics.title + if (dense) 0.dp else 6.dp).background(palette.raised).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -1036,7 +1037,7 @@ private fun MenuRow(title: String, group: Boolean, active: Boolean = false, inne
     val pill = if (Theme.material) Modifier.background(palette.raised).padding(horizontal = 8.dp).clip(RoundedCornerShape(50)) else Modifier
     Hint(locked.orEmpty(), enabled = locked != null) {
         Row(
-            Modifier.fillMaxWidth().height(touchTarget?.let { maxOf(it, 44.dp) } ?: Theme.metrics.menuItem)
+            Modifier.fillMaxWidth().height(menuTarget ?: Theme.metrics.menuItem)
                 .then(pill)
                 .background(if (active) palette.selection else palette.raised)
                 .then(divider)
