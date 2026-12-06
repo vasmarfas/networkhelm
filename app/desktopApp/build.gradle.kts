@@ -227,6 +227,8 @@ compose.desktop {
         jvmArgs("-Dskiko.gpu.resourceCacheLimit=128M")
         // the first compiler alone: with ten windows open 50-60 MB less memory and half the processor time up to the start, the same in idle
         jvmArgs("-XX:TieredStopAtLevel=1")
+        // JBR 17 of the legacy build has no release with it
+        jvmArgs("-XX:-UseBASE64Intrinsics")
         // object headers of 8 bytes instead of 12. Java 17 of the legacy build has no such option, and appCds writes its archives with the same options
         if (!legacy) jvmArgs("-XX:+UseCompactObjectHeaders")
         // Windows 7 and 8 have no Direct3D 12; Skia draws in memory and Java2D puts the picture on the window, no OpenGL driver involved

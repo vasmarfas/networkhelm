@@ -67,6 +67,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import java.io.File
+import java.lang.management.ManagementFactory
 import java.net.URI
 import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.seconds
@@ -74,6 +75,9 @@ import kotlin.time.Duration.Companion.seconds
 fun main(args: Array<String>) {
     val home = File(System.getenv("NETWORKHELM_GATEWAY_HOME")?.takeIf { it.isNotBlank() } ?: (System.getProperty("user.home") + "/.networkhelm-gateway"))
     administer(home, args, System.getenv(), ::ask, ::println)?.let { exitProcess(it) }
+    if (base64Exposed(Runtime.version(), System.getProperty("os.arch"), ManagementFactory.getRuntimeMXBean().inputArguments)) {
+        println("Java ${Runtime.version()} has CVE-2026-114938 in its Base64 decoder: update it to 17.0.21.1, 21.0.13.1, 25.0.5.1 or later, or start the gateway with java -XX:-UseBASE64Intrinsics -jar")
+    }
     val options = GatewayOptions(args, System.getenv())
     val host = options.host
     val port = options.port
@@ -92,6 +96,15 @@ fun main(args: Array<String>) {
 }
 
 private fun ask(prompt: String): String? = System.console()?.readPassword(prompt)?.concatToString()
+
+// CVE-2026-114938: the Base64 decoder of HotSpot writes past its array on x86 with AVX-512 VBMI, from 17.0.6 up to these releases
+private val base64Fixed = mapOf(17 to "17.0.21.1", 21 to "21.0.13.1", 25 to "25.0.5.1", 27 to "27.0.1.1")
+
+internal fun base64Exposed(version: Runtime.Version, arch: String, arguments: List<String>): Boolean {
+    if (arch != "amd64" && arch != "x86_64" || "-XX:-UseBASE64Intrinsics" in arguments || version < Runtime.Version.parse("17.0.6")) return false
+    val fixed = base64Fixed[version.feature()] ?: return version.feature() < 28
+    return version.compareToIgnoreOptional(Runtime.Version.parse(fixed)) < 0
+}
 
 // a login waits for its key on one of two threads, so a flood of them leaves the rest of Dispatchers.IO to the routers
 internal val logins = Dispatchers.IO.limitedParallelism(2)

@@ -8,6 +8,20 @@ import kotlin.test.assertTrue
 
 class GatewayOptionsTest {
     @Test
+    fun aJavaWithTheBase64DecoderOfCve2026114938IsToldFromAFixedOne() {
+        fun exposed(version: String, arch: String = "amd64", arguments: List<String> = emptyList()) = base64Exposed(Runtime.Version.parse(version), arch, arguments)
+        assertTrue(exposed("21.0.13+11-LTS"))
+        assertTrue(exposed("17.0.6+10"))
+        assertTrue(exposed("24.0.2+12"))
+        assertTrue(exposed("25.0.5+11", arch = "x86_64"))
+        assertFalse(exposed("21.0.13.1+2-LTS"))
+        assertFalse(exposed("25.0.5.1+3-b635.117"))
+        assertFalse(exposed("17.0.5+8"))
+        assertFalse(exposed("21.0.13+11-LTS", arch = "aarch64"))
+        assertFalse(exposed("21.0.13+11-LTS", arguments = listOf("-Xmx512m", "-XX:-UseBASE64Intrinsics")))
+    }
+
+    @Test
     fun defaultsKeepTheGatewayOnLocalNetworks() {
         val options = GatewayOptions(emptyArray(), emptyMap())
         assertEquals("0.0.0.0", options.host)
