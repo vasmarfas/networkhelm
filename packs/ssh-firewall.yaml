@@ -16,6 +16,7 @@ window:
     - { title: iptables Chains, path: firewall/iptables/chain }
     - { title: ip6tables, path: firewall/ip6tables }
     - { title: ip6tables Chains, path: firewall/ip6tables/chain }
+    - { title: ipset, path: firewall/ipset }
 paths:
   firewall:
     form: overview
@@ -78,6 +79,12 @@ paths:
     bytes: [bytes]
     groups: [packets]
     form: ipt-chain
+  firewall/ipset:
+    columns: [name, type, family, timeout, options, count, elements]
+    quick: type
+    form: ipset
+    actions:
+      - { title: Save for Boot, command: save, confirm: true }
 forms:
   overview:
     title: Firewall
@@ -125,6 +132,11 @@ forms:
     tabs:
       - title: General
         fields: [table, chain, policy, rules, packets, bytes]
+  ipset:
+    title: "ipset <{name}>"
+    tabs:
+      - title: General
+        fields: [name, type, family, timeout, options, count, elements]
 labels:
   manager: Managed By
   ufw: UFW

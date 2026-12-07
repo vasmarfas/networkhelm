@@ -394,6 +394,46 @@ class LinuxAdminTest {
         assertNull(session.hostCommand(sets, EditKind.Add, emptyList(), mapOf("table" to "filter", "name" to "rdtest", "type" to "ipv4_addr", "elements" to "192.0.2.1; flush ruleset")))
     }
 
+    private val ipsetSave = "create blocked hash:net family inet hashsize 1024 maxelem 65536 timeout 600 bucketsize 12 initval 0x62bbba81\n" +
+        "add blocked 198.51.100.7 timeout 99\nadd blocked 192.0.2.0/24 timeout 599\ncreate ports bitmap:port range 0-1023\nadd ports 22\nadd ports 80\n" +
+        "create pairs hash:ip,port family inet hashsize 1024 maxelem 65536 counters comment bucketsize 12 initval 0x1d46a591\n" +
+        "add pairs 192.0.2.10,tcp:80 packets 0 bytes 0 comment \"web, test\"\ncreate both list:set size 8\nadd both ports\n"
+
+    @Test
+    fun theSetsOfIpsetComeWithTheirKeysAndOptions() {
+        val sets = parseIpsetSave(ipsetSave)
+        assertEquals(listOf("blocked", "ports", "pairs", "both"), sets.map { it.id })
+        val columns = listOf("name", "type", "family", "timeout", "options", "count", "elements")
+        assertEquals(listOf("blocked", "hash:net", "inet", "600", "hashsize 1024 maxelem 65536 bucketsize 12 initval 0x62bbba81", "2", "198.51.100.7, 192.0.2.0/24"), columns.map { sets[0][it] })
+        assertEquals(listOf("bitmap:port", "", "", "range 0-1023", "2", "22, 80"), columns.drop(1).map { sets[1][it] })
+        assertEquals(listOf("hashsize 1024 maxelem 65536 counters comment bucketsize 12 initval 0x1d46a591", "1", "192.0.2.10,tcp:80"), listOf("options", "count", "elements").map { sets[2][it] })
+        assertEquals(listOf("list:set", "size 8", "ports"), listOf("type", "options", "elements").map { sets[3][it] })
+    }
+
+    @Test
+    fun anIpsetIsCreatedRenamedAndSavedByTheCommandsItsFormShows() = runTest {
+        val host = Host(listOf("for t in" to ok("ipset\niptables-save\n"), "id -u" to ok("0\n"), "ipset save" to ok(ipsetSave), "if [ -x /usr/libexec/ipset/" to ok()))
+        val session = SshHostSession(host, device, linux = true)
+        val sets = MenuPath.parse("firewall/ipset")
+        assertEquals(
+            "ipset create office hash:net family inet timeout 600 counters && ipset add office 192.0.2.0/24 && ipset add office 198.51.100.7",
+            session.hostCommand(
+                sets, EditKind.Add, emptyList(),
+                mapOf("name" to "office", "type" to "hash:net", "family" to "inet", "timeout" to "600", "options" to "counters", "elements" to "192.0.2.0/24, 198.51.100.7"),
+            ),
+        )
+        assertEquals(4, session.rows("firewall/ipset").size)
+        assertEquals(
+            "ipset rename pairs web && ipset del web 192.0.2.10,tcp:80 && ipset add web 192.0.2.11,tcp:443 && ipset add web 192.0.2.12,udp:53",
+            session.hostCommand(sets, EditKind.Set, listOf("pairs"), mapOf("name" to "web", "elements" to "192.0.2.11,tcp:443 192.0.2.12,udp:53")),
+        )
+        assertEquals("ipset del blocked 198.51.100.7", session.hostCommand(sets, EditKind.Set, listOf("blocked"), mapOf("elements" to "192.0.2.0/24")))
+        assertNull(session.hostCommand(sets, EditKind.Set, listOf("blocked"), mapOf("type" to "hash:ip")), "a set keeps its type")
+        assertNull(session.hostCommand(sets, EditKind.Add, emptyList(), mapOf("name" to "rdtest", "type" to "hash:ip", "elements" to "192.0.2.1; reboot")))
+        session.run(sets, "save", emptyMap()).toList()
+        assertTrue(host.ran.any { it.startsWith("if [ -x /usr/libexec/ipset/ipset.start-stop ]; then /usr/libexec/ipset/ipset.start-stop save;") })
+    }
+
     @Test
     fun listeningPortsNameTheirProcessesAndUsers() {
         val rows = parseListening(

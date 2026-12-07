@@ -11,8 +11,8 @@ import com.vasmarfas.networkhelm.openwrt.quote
 import com.vasmarfas.networkhelm.ssh.SshSession
 
 // the firewalls of a Linux host, each where its tool is: ufw and firewalld through their own commands, nftables and
-// iptables rule by rule. Before a change the host keeps the rules it had and puts them back by itself a minute later
-// unless the session still answers after the change, and at once when a new login no longer gets in
+// iptables rule by rule, the sets of nftables and ipset element by element. Before a change the host keeps the rules it had and puts them
+// back by itself a minute later unless the session still answers after the change, and at once when a new login no longer gets in
 internal class LinuxFirewall(
     private val ssh: SshSession,
     private val root: Root,
@@ -54,6 +54,11 @@ internal class LinuxFirewall(
         "firewall/iptables/chain" to chains(Family.Four),
         "firewall/ip6tables" to rules(Family.Six),
         "firewall/ip6tables/chain" to chains(Family.Six),
+        "firewall/ipset" to HostTable(
+            IPSET, ::ipsets, slow = true, arguments = { IPSET_ARGUMENTS }, add = ::addIpset, set = ::changeIpset, remove = ::removeIpsets,
+            commands = listOf("save"), run = { _, _ -> saveIpsets() }, present = { "ipset" in tools() },
+            shown = { kind, _, values, rows -> if (kind == EditKind.Add) ipsetAdding(values.present()) else rows.singleOrNull()?.takeIf { kind == EditKind.Set }?.let { ipsetChange(it, values) } },
+        ),
     )
 
     private enum class Family(val tool: String, val v4: Boolean) { Four("iptables", true), Six("ip6tables", false) }
@@ -566,6 +571,62 @@ internal class LinuxFirewall(
 
     private fun backup(family: Family) = LinuxGuard.Backup("firewall", "${family.tool}-save > \"\$B/rules\"", "${family.tool}-restore < \"\$1/rules\"")
 
+    private suspend fun ipsets() = parseIpsetSave(root.output("ipset save"))
+
+    private suspend fun addIpset(values: Map<String, String>): String {
+        val line = ipsetAdding(values)
+        guard.guarded(IPSET_BACKUP) { root.output(line) }
+        return ""
+    }
+
+    // ipset create blocked hash:net family inet timeout 600 and an add for each element after it
+    private fun ipsetAdding(values: Map<String, String>): String {
+        val name = values["name"].orEmpty().also { require(IPSET_NAME.matches(it), "name", it) }
+        val type = values["type"].orEmpty().also { require(it in IPSET_TYPES, "type", it) }
+        val family = values["family"].orEmpty().also { require(it.isEmpty() || it in IPSET_FAMILIES, "family", it) }
+        val timeout = values["timeout"].orEmpty().also { require(it.all(Char::isDigit), "timeout", it) }
+        val options = values["options"].orEmpty().split(' ').filter { it.isNotEmpty() }.onEach { require(IPSET_WORD.matches(it), "options", it) }
+        val create = listOf("ipset create $name $type") + listOfNotNull(family.ifEmpty { null }?.let { "family $it" }, timeout.ifEmpty { null }?.let { "timeout $it" }) + options
+        return (listOf(create.joinToString(" ")) + ipsetElements(values["elements"].orEmpty()).map { "ipset add $name $it" }).joinToString(" && ")
+    }
+
+    // ipset renames a set in place and changes no type, family, timeout or options of it: the form renames it and changes its elements
+    private fun ipsetChange(old: Item, changes: Map<String, String?>): String {
+        listOf("type", "family", "timeout", "options").firstOrNull { changes[it] != null && changes[it] != old[it].orEmpty() }?.let {
+            throw DeviceException(ErrorCategory.ArgumentValue, "$it: a set keeps it, and is removed and added again for another")
+        }
+        require(IPSET_NAME.matches(old.id), "name", old.id)
+        val renamed = changes["name"]?.takeIf { it != old.id }?.also { require(IPSET_NAME.matches(it), "name", it) }
+        val set = renamed ?: old.id
+        val was = ipsetElements(old["elements"].orEmpty())
+        val now = changes["elements"]?.let(::ipsetElements) ?: was
+        return (
+            listOfNotNull(renamed?.let { "ipset rename ${old.id} $it" }) +
+                (was - now.toSet()).map { "ipset del $set $it" } + (now - was.toSet()).map { "ipset add $set $it" }
+            ).joinToString(" && ")
+    }
+
+    private suspend fun changeIpset(id: String?, changes: Map<String, String?>) {
+        val old = ipsets().firstOrNull { it.id == id } ?: throw DeviceException(ErrorCategory.MissingItem, "ipset has no set $id")
+        val line = ipsetChange(old, changes).ifEmpty { return }
+        guard.guarded(IPSET_BACKUP) { root.output(line) }
+    }
+
+    private suspend fun removeIpsets(ids: List<String>) {
+        val steps = ids.map { id -> if (IPSET_NAME.matches(id)) "ipset destroy $id" else throw DeviceException(ErrorCategory.MissingItem, "ipset has no set $id") }
+        guard.guarded(IPSET_BACKUP) { root.output(steps.joinToString(" && ")) }
+    }
+
+    // an element has no blank in it, and one of hash:ip,port has commas: the elements are cut at blanks and at a comma before one
+    private fun ipsetElements(text: String): List<String> =
+        text.split(IPSET_SEPARATOR).map { it.trim().trimEnd(',') }.filter { it.isNotEmpty() }.onEach { require(IPSET_WORD.matches(it), "elements", it) }
+
+    // the service of RHEL saves the sets itself, Alpine loads a file for each set from /etc/ipset.d, the rest the output of ipset save
+    private suspend fun saveIpsets(): List<Item> {
+        root.output(SAVE_IPSETS)
+        return emptyList()
+    }
+
     private fun require(valid: Boolean, field: String, value: String) {
         if (!valid) throw DeviceException(ErrorCategory.ArgumentValue, "$field: $value is not a value it takes")
     }
@@ -580,6 +641,14 @@ internal class LinuxFirewall(
         val NFT_FAMILIES = listOf("inet", "ip", "ip6", "arp", "bridge", "netdev")
         val IPT_TABLES = listOf("filter", "nat", "mangle", "raw", "security")
         val NFT_BACKUP = LinuxGuard.Backup("firewall", "nft list ruleset > \"\$B/rules\"", "{ echo 'flush ruleset'; cat \"\$1/rules\"; } | nft -f -")
+
+        // the sets there now are emptied and the gone ones made again before the elements come back. Only the missing ones are created:
+        // a set whose hash grew since would refuse its old create line and stop the restore
+        val IPSET_BACKUP = LinuxGuard.Backup(
+            "firewall",
+            "ipset save > \"\$B/ipsets\"",
+            $$"""ipset list -n > "$1/now" && awk 'FILENAME == ARGV[1] { now[$0]; print "flush " $0; next } !($1 == "create" && ($2 in now))' "$1/now" "$1/ipsets" | ipset -exist restore""",
+        )
 
         val OVERVIEW = listOf("manager", "ufw", "firewalld", "nftables-rules", "iptables-rules", "ip6tables-rules", "iptables-backend")
         val UFW = listOf("number", "action", "direction", "protocol", "to", "to-port", "from", "from-port", "interface", "comment", "v6")
@@ -647,6 +716,29 @@ internal class LinuxFirewall(
             Argument("chain", ValueType.Text()),
             Argument("policy", ValueType.Enumeration(closed = true), listOf("ACCEPT", "DROP")),
         )
+        val IPSET = listOf("name", "type", "family", "timeout", "options", "count", "elements")
+        val IPSET_TYPES = listOf(
+            "hash:ip", "hash:net", "hash:ip,port", "hash:net,port", "hash:ip,port,ip", "hash:ip,port,net", "hash:net,port,net", "hash:net,net",
+            "hash:ip,mark", "hash:net,iface", "hash:mac", "hash:ip,mac", "bitmap:ip", "bitmap:ip,mac", "bitmap:port", "list:set",
+        )
+        val IPSET_FAMILIES = listOf("inet", "inet6")
+        val IPSET_ARGUMENTS = listOf(
+            Argument("name", ValueType.Text(maxLength = 31)),
+            Argument("type", ValueType.Enumeration(closed = true), IPSET_TYPES, default = "hash:ip"),
+            Argument("family", ValueType.Enumeration(closed = true), IPSET_FAMILIES, optional = true),
+            Argument("timeout", ValueType.Integer(min = 0), optional = true, description = "seconds"),
+            Argument("options", ValueType.Text(), optional = true, description = "hashsize 4096 counters comment, range 0-1023 for bitmap"),
+            Argument("elements", ValueType.Text(), optional = true, description = "192.0.2.1, 198.51.100.0/24 or 192.0.2.1,tcp:80"),
+        )
+        val IPSET_NAME = Regex("[A-Za-z0-9_.@:-]{1,31}")
+        val IPSET_WORD = Regex("[A-Za-z0-9_.:/,@-]+")
+        val IPSET_SEPARATOR = Regex(",?\\s+")
+        val SAVE_IPSETS = $$"""if [ -x /usr/libexec/ipset/ipset.start-stop ]; then /usr/libexec/ipset/ipset.start-stop save; """ +
+            $$"""elif [ -f /etc/alpine-release ]; then mkdir -p /etc/ipset.d && ipset save | awk -v d=/etc/ipset.d '$1 == "create" { if (f) close(f); f = d "/" $2 } """ +
+            $$"""{ sub(/^[a-z]+ [^ ]+ /, ""); print > f }' && for f in /etc/ipset.d/*; do """ +
+            $$"""if [ -f "$f" ] && ! ipset -n list "${f##*/}" >/dev/null 2>&1; then rm -f "$f"; fi; done; """ +
+            $$"""else if [ -f /etc/arch-release ]; then f=/etc/ipset.conf; elif [ -d /etc/sysconfig ]; then f=/etc/sysconfig/ipset; else f=/etc/iptables/ipsets; fi; """ +
+            $$"""mkdir -p "${f%/*}" && ipset save > "$f.new" && mv "$f.new" "$f"; fi"""
     }
 }
 
@@ -905,4 +997,32 @@ internal fun parseIptablesSave(text: String): Pair<List<Item>, List<Item>> {
         }
     }
     return chains.map { (id, values) -> Item(id, values) } to rules
+}
+
+// create blocked hash:net family inet hashsize 1024 maxelem 65536 timeout 600 / add blocked 192.0.2.0/24 timeout 599 packets 0 bytes 0:
+// an element keeps its key without the timeout, counters and comment ipset prints after it
+internal fun parseIpsetSave(text: String): List<Item> {
+    val sets = linkedMapOf<String, Map<String, String>>()
+    val elements = mutableMapOf<String, MutableList<String>>()
+    for (line in text.lines()) {
+        val words = line.trim().split(' ')
+        val name = words.getOrNull(1) ?: continue
+        when (words[0]) {
+            "create" -> {
+                val options = words.drop(3).toMutableList()
+                fun take(key: String): String {
+                    val at = options.indexOf(key).takeIf { it >= 0 && it + 1 < options.size } ?: return ""
+                    options.removeAt(at)
+                    return options.removeAt(at)
+                }
+                sets[name] = linkedMapOf("name" to name, "type" to words.getOrElse(2) { "" }, "family" to take("family"), "timeout" to take("timeout"), "options" to options.joinToString(" "))
+                elements[name] = mutableListOf()
+            }
+            "add" -> elements[name]?.add(words.getOrElse(2) { "" })
+        }
+    }
+    return sets.map { (name, values) ->
+        val keys = elements[name].orEmpty()
+        Item(name, values + linkedMapOf("count" to "${keys.size}", "elements" to keys.joinToString(", ")))
+    }
 }

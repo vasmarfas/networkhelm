@@ -392,6 +392,11 @@ private fun DemoBuilder.linuxFirewallDemo() {
         row(".id=ip/guests/blocked", "family=ip", "table=guests", "name=blocked", "type=ipv4_addr", "flags=interval,timeout", "timeout=1h", "count=3", "elements=198.51.100.0/24, 203.0.113.66, 203.0.113.70")
         row(".id=ip/guests/web", "family=ip", "table=guests", "name=web", "type=inet_service", "flags=", "timeout=", "count=2", "elements=80, 443")
     }
+    list("firewall/ipset") {
+        row(".id=f2b-sshd", "name=f2b-sshd", "type=hash:ip", "family=inet", "timeout=600", "options=hashsize 1024 maxelem 65536 bucketsize 12 initval 0x6f1c2a9e", "count=2", "elements=203.0.113.41, 198.51.100.230")
+        row(".id=office", "name=office", "type=hash:net", "family=inet", "timeout=", "options=hashsize 1024 maxelem 65536 comment bucketsize 12 initval 0x1b52d0c4", "count=2", "elements=192.168.10.0/24, 198.51.100.64/27")
+        row(".id=web-ports", "name=web-ports", "type=bitmap:port", "family=", "timeout=", "options=range 0-65535", "count=3", "elements=80, 443, 8006")
+    }
 }
 
 private fun DemoBuilder.linuxLogDemo() {

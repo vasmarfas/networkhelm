@@ -778,7 +778,7 @@ private const val SECTION = "--rd-section--"
 private const val SAMPLE_TICKS = 50
 
 private val HOST_TOOLS = listOf(
-    "ufw", "firewall-cmd", "nft", "iptables-save", "ip6tables-save", "apt-get", "dnf", "yum", "zypper", "pacman", "apk", "systemctl", "rc-service", "journalctl",
+    "ufw", "firewall-cmd", "nft", "iptables-save", "ip6tables-save", "ipset", "apt-get", "dnf", "yum", "zypper", "pacman", "apk", "systemctl", "rc-service", "journalctl",
     "ss", "findmnt", "lsblk", "smartctl", "nmcli", "netplan", "networkctl", "ifup",
 )
 
