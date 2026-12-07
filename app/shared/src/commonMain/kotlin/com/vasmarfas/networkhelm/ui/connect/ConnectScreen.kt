@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
@@ -378,8 +379,18 @@ fun ConnectScreen(
                 Form(
                     state,
                     saved.routers.collectAsState().value,
-                    onConnect = { state.connect(onConnected) },
-                    onSave = { ui.launch { state.save() } },
+                    onConnect = {
+                        ui.launch {
+                            typedTextApplied()
+                            if (state.connecting == null) state.connect(onConnected)
+                        }
+                    },
+                    onSave = {
+                        ui.launch {
+                            typedTextApplied()
+                            state.save()
+                        }
+                    },
                     onOpenFile = { ui.launch { state.openFiles(exchange.pick(), onConnected) } },
                     onKey = { ui.launch { exchange.pick().firstOrNull()?.let { state.takeKey(it) } } },
                     onFind = { ui.launch { state.findRomon() } },
@@ -462,6 +473,9 @@ fun ConnectScreen(
         questions.question?.let { TrustDialog(it) }
     }
 }
+
+// in the browser page typed letters reach the field at the next animation frame, so a click right after typing would read the field without them
+private suspend fun typedTextApplied() = repeat(2) { withFrameNanos { } }
 
 @Composable
 private fun PasswordRenewal(renewal: Renewal) {
