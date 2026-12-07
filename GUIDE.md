@@ -77,7 +77,7 @@ The fields of the window:
 | User, Password | the account on the router |
 | Remember the password | keeps the password in the protected storage of the system |
 | Group, Comment | for order in the list of saved routers. A group with `/` in it is a path of folders, for example `Moscow/Center/Office 3` |
-| Via router | connect through the SSH of another saved router when the one you need cannot be reached directly |
+| Via (ProxyJump) | connect through the SSH of another saved router when the one you need cannot be reached directly, as `ssh -J` does. A saved MikroTik can also be the agent of [RoMON](#romon) |
 
 While the login runs, the connection window shows its stages and the time of each in milliseconds: connection, login, opening the console, device info. If the login is slow, you see the stage it is stuck at. After the login a loading bar runs under the menu: reading the menu, window descriptions, warming up the windows, each stage with the number done out of the total.
 
@@ -127,6 +127,8 @@ The "Snippets" tab of the same panel holds the terminal snippets, see [Terminal 
 The "Import" button takes a CSV file, a file made with the "Export" button and a WinBox address book with its saved passwords: `Addresses.cdb` of WinBox 3 and 4 or a `.wbx` file exported from WinBox 3.
 
 A WinBox address book opens in the "Import from WinBox" window: tick the entries you need. Routers already in the list start unticked. If you tick one, its group, comment and, with "Import passwords" ticked, password are updated. Passwords from the book go into the same protected storage as the passwords of saved routers. The program does not read a book locked with a password: export the list from WinBox without a password.
+
+The button with a terminal icon next to "Import" takes the hosts of an OpenSSH config. On a computer it reads `~/.ssh/config` and the files of its `Include`, on the other platforms it asks for the file and reads no `Include` and `IdentityFile`. Each `Host` without a mask becomes a saved SSH host with its HostName, Port and User, a host without User gets the user of the computer, as in OpenSSH. A hop of ProxyJump comes in as a saved host of its own and stands in "Via (ProxyJump)" of the host behind it: `ProxyJump a,b` reaches the host through `a`, then `b`. The key of IdentityFile becomes the key of the saved host, unless a key was chosen for it before. A host already in the list keeps its own Via and comment. Blocks of `Match` are left out.
 
 "Export" writes the saved routers and their passwords to a file sealed with a master password. Without the master password the file does not open.
 
@@ -226,6 +228,17 @@ A RADIUS account is a user the router checks through a RADIUS server (`/user aaa
 - The router asks the RADIUS server with MS-CHAPv2, and the server must accept it.
 - The checkbox is off by default. Without it the program does not answer with MS-CHAPv2: from such an answer someone in the middle of the connection can guess the password.
 - The console of the router logs in over the same connection once more. It opens on the first login to the router and later for the terminal, scripts and windows the WinBox port does not have. So the RADIUS server must allow the account two sessions at once (shared-users in User Manager) plus one for each open terminal.
+
+#### RoMON
+
+A router with no IP route to it is reached through RoMON of a MikroTik you can connect to, the agent. RoMON must be on at the agent and at the router behind it: `/tool romon set enabled=yes`.
+
+1. Save the agent with its password. The program logs in to the agent over TCP 8291 even if it is saved with another protocol, so the winbox service of the agent must be on.
+2. In the connection window pick "<agent>, RoMON agent" in "Via (ProxyJump)".
+3. Type the RoMON ID of the router into the address, as aa:bb:cc:dd:ee:ff, or press "Find": for five seconds the agent lists the routers it reaches, as the Discovery of RouterOS does. A click on a found router puts its ID into the address. "Find" needs RouterOS 7 on the agent. With RouterOS 6 type the ID: `/tool romon print` on the router shows it as current-id.
+4. The user and password are those of the router behind the agent.
+
+The windows read the router over port 8291 of the agent, as over TCP 8291. The agent itself may stand behind a jump host. RoMON sessions of a WinBox 3 export (.wbx) come in with their agent in "Via (ProxyJump)". RoMON works on a computer, Android and iOS, not in a browser.
 
 #### RouterOS containers
 
@@ -496,7 +509,9 @@ The window shows what manages the rules of the host and has a tab for each tool 
 - ufw: rules with numbers as `ufw delete` counts them, and whether ufw is on. A new rule sets action, direction, protocol, ports, addresses, interface and comment. The settings have on or off, default policies and logging. ufw is not turned on without a rule for the port of the session: it would keep the running session and refuse the next login.
 - firewalld: services, ports, protocols, sources, interfaces and rich rules of each zone. They are added and removed at once in the running and the permanent configuration. There are also zones with target and masquerade, "Make Default", "Reload" and "Keep Runtime as Permanent".
 - nftables: rules with handles and counters, added to a chain of a table and removed by handle. Chains with hook, priority and policy.
+- nftables sets: the sets of a table with type, flags, timeout and elements. A set is created and removed, and its form adds and deletes elements: nft changes no type, flags or timeout of a set in place.
 - iptables and ip6tables: the rules of each table and chain in the order the kernel checks them. They are added at the end or at a given position. Chains with policies and counters.
+- ipset: the sets of the kernel that iptables rules match with `-m set --match-set`, with type, family, timeout, options and elements. A set is created, renamed and removed, and its form adds and deletes elements. ipset changes no type, family, timeout or options of a set in place.
 
 Rules of ufw, nftables and iptables are edited in place and reordered by dragging rows, firewalld rules are edited in place.
 
@@ -512,11 +527,13 @@ Rules of ufw, nftables and iptables are edited in place and reordered by draggin
 
 Where ufw or firewalld keeps the rules, they write them again on start, and the program does not save over them.
 
+ipset sets go to `/etc/iptables/ipsets` on Debian and Ubuntu (loaded by ipset-persistent), to `/etc/ipset.conf` on Arch and to a file for each set in `/etc/ipset.d` on Alpine. On Fedora and RHEL the ipset service (ipset-service) saves them itself, and without it they go to `/etc/sysconfig/ipset`.
+
 #### Change guard
 
 A firewall change can cut the session. The guard protects against that. The same guard stands behind the risky VPN and Docker changes described below.
 
-1. Before the change the host saves the current rules (iptables-save, nft list ruleset, a copy of /etc/ufw or /etc/firewalld) and starts a job that puts them back in 60 seconds.
+1. Before the change the host saves the current rules (iptables-save, nft list ruleset, ipset save, a copy of /etc/ufw or /etc/firewalld) and starts a job that puts them back in 60 seconds.
 2. After the change the program runs a command over the same connection. If the host answers within 10 seconds, the job is removed.
 3. Before the first firewall change the program logs in to the host once more with the same address and credentials. If that login works, it repeats it after each change: this catches a rule that keeps the running session but refuses new logins.
 
@@ -1023,6 +1040,8 @@ Where there is no way to roll back, the program says so.
 
 A browser cannot open connections to routers by itself, so a gateway stands between it and the router. The gateway keeps the saved routers and their passwords and connects to the routers in place of the page.
 
+The page has the terminal of the app: the console of a router and the shell of a Linux host or a container. It is drawn by xterm.js, which the page loads with the first console. Ctrl+C copies a selection and Ctrl+V pastes, as in the console of Windows, and the mouse wheel scrolls back through the output.
+
 ### From the desktop app
 
 1. Open "Settings", "Access from a browser...".
@@ -1138,6 +1157,32 @@ The frequency field in the wireless, wifi and CAPsMAN windows of RouterOS has a 
 
 **Password generator.** A password of 4 to 128 characters, 16 by default, of lowercase and uppercase Latin letters, digits and the characters `!#%&*+-.:=@^_~`. It has no `$`, `?`, `"`, `'`, backtick, `\`, `;`, `[`, `]`, `{`, `}` and no space: the RouterOS console and scripts read them in their own way. The strength in bits is shown under the password. "Another" makes a new password, "Copy" puts it on the clipboard.
 
+## Charts
+
+Any number of a table or a form can be drawn over time.
+
+- "Chart" in the menu of a number cell of a table (the right mouse button on the cell) opens a panel of charts with the values of the selected rows. The chart button beside a number of a form does the same for that field, on a touch screen too.
+- While a panel is open, "Add to <panel>" puts the value onto it as a new chart, and "Add to the chart <chart>" onto a chart it has. A panel takes the values of any router whose tab is open.
+- The "Charts" button in the toolbar of the router window opens an empty panel. On a phone a panel opens with the chart button of a form.
+
+A panel draws its charts in a grid or one under another. All charts of a panel share the time scale and the pointer. A chart has a scale for each unit of its lines, the first two written on the left and on the right. A line moves to another chart or to a new one by dragging its name or from its menu, and a chart goes to a window of its own and back.
+
+The values are read once a second, the list on the panel sets 1 to 60 seconds. One request per table and round reads all lines of that table, and at one second RouterOS sends its counters by subscription. A counter, such as the bytes of an interface, is drawn as its change per second by the time of the answers of the router. A counter that goes down is taken as reset and leaves a gap. "Total" in the menu of the line draws the counter itself. A line keeps up to 200 000 points.
+
+"Pause" stops the view, the recording goes on. The view shows 1 min, 10 min, 1 h or everything, the buttons zoom in and out. "Mark" puts a text on the time scale, for example where a change was made.
+
+"Save as template" in "Templates" keeps the lines of the panel by table, field and row name, and "Open <template>" opens the same values on any router. "Export" saves the panel as a picture (PNG), a table (CSV) or data (JSON). The line of a disconnected router stands still, and on a router without the row of a template the line says "The router has no <row>".
+
+## Copying rows as commands
+
+The menu of the right mouse button on the selected rows of a table copies them in several ways:
+
+- "Copy as command" gives the commands that make each row again on this device: the console command on RouterOS, `uci` lines with `uci commit` on OpenWrt, `set` lines on VyOS, commands of ip, ufw, firewall-cmd, nft, iptables or the package manager on a Linux host, a `curl` request to the API on OPNsense and pfSense, lines of the CLI with `system configuration save` or a `curl` request to RCI on Keenetic. Ctrl+C and the copy button of the toolbar do the same.
+- "Copy as script" adds what makes the commands a script: the path of the menu on RouterOS, `#!/bin/sh` and `reload_config` on OpenWrt, `configure`, `commit`, `save` and `exit` on VyOS, `#!/bin/sh` and `set -e` on the others, with the step that applies the change where the device has one.
+- "Copy as text" copies the rows with tabs between the cells, Ctrl+Shift+C does the same. "Copy as CSV" and "Copy as JSON" give the rows in those formats, "Copy cell" the cell under the pointer.
+
+A command carries only the fields a row has: not empty, not the default and not read-only. Dynamic rows are left out. The `curl` requests take the key from the environment: `OPNSENSE_KEY` and `OPNSENSE_SECRET`, `PFSENSE_API_KEY`, `KEENETIC_TOKEN`.
+
 ## Appearance
 
 ### Themes
@@ -1159,6 +1204,8 @@ The "Theme" list in the settings has three themes:
 ### Sizes
 
 The sizes are made for a mouse. On a touch screen, that is on a phone, a tablet or a foldable, any theme grows to 48 dp for a finger. In a narrow window with a mouse the controls grow to 40 dp. "Table rows" in the same settings add up to 8 dp to each table row or take 2 away.
+
+The "Density" list in the same settings changes the table rows, menus, window titles and toolbars of any theme. "Compact" makes them 2 dp lower and the controls of a touch screen 40 dp, "Spacious" 4 dp higher, with 56 dp on a touch screen and 48 dp in a narrow window with a mouse. "Automatic" gives a phone, that is a touch screen narrower than 600 dp or lower than 480 dp, the 40 dp controls of "Compact" with the rows of "Normal", and elsewhere it is "Normal".
 
 ### Tables and menus
 
@@ -1258,7 +1305,7 @@ A device with a version before 1.5 moves snippets out of folders back to the top
 | What you see | What is wrong | What to do |
 | --- | --- | --- |
 | "... does not accept connections on port N: the service is off or the port is closed" | the service on the router is off or the port is closed by the firewall | turn the service on (on RouterOS, for example, `/ip service enable api`) or pick another protocol. Ports that did not answer are grey in the list |
-| "... does not answer" | a wrong address, no route, or a firewall silently drops the packets | check the address, ping the router, make sure you are on the same network. If the router is behind another router, use the "Via router" field |
+| "... does not answer" | a wrong address, no route, or a firewall silently drops the packets | check the address, ping the router, make sure you are on the same network. If the router is behind another router, use the "Via (ProxyJump)" field |
 | "... cannot be found" | the name does not resolve to an address | type the IP address |
 | "The login was refused: ..." | a wrong login or password, or the user has no rights to this service | check them and, on RouterOS, the group of the user |
 | "... and NetworkHelm could not agree on TLS ..." | API-SSL is on in RouterOS, but the service has no certificate | pick "API (8728)", connect and issue a certificate in the "Prepare router" window |

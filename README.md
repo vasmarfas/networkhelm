@@ -56,11 +56,11 @@ If the connection is not encrypted (the API on port 8728, HTTP, SNMP v2c), the a
 
 **Changes without risk.** Before Apply you see the command the change will run. A value the router will not take is marked before anything is sent. Safe Mode is on wherever the router supports it: if the connection drops, the router rolls the change back by itself. Where it does not, the app says so. A journal of the changes of the session, undo and redo.
 
-**Tables.** They update live. Filter, sort, choose columns. Selected rows copy as `add` commands, text, CSV or JSON.
+**Tables.** They update live. Filter, sort, choose columns. Selected rows copy as commands of the device itself (RouterOS, OpenWrt, VyOS, Linux, OPNsense, pfSense, Keenetic), text, CSV or JSON. Any number of a table or a form goes onto a panel of charts over time, with lines of several routers, templates and export to PNG, CSV and JSON.
 
-**Terminal and files.** An SSH terminal with snippets in folders, the files of the router over SFTP with an editor, SSH tunnels, connecting through another router, keys from ssh-agent.
+**Terminal and files.** An SSH terminal with snippets in folders, the files of the router over SFTP with an editor, SSH tunnels, connecting through another router (ProxyJump, also from `~/.ssh/config`) or RoMON, keys from ssh-agent. The page in a browser has the terminal too.
 
-**Many routers.** Saved connections in a tree of folders, with a panel of them beside the window of a router. The tabs of other routers keep working in the background. One search across all connected routers: by address, network, MAC or text. Comparing configurations. Import of CSV and of the WinBox address book (`Addresses.cdb`, the export of WinBox 3), export under a master password. MikroTik routers on the local network show up by themselves on the Neighbors tab, and a subnet can be scanned.
+**Many routers.** Saved connections in a tree of folders, with a panel of them beside the window of a router. The tabs of other routers keep working in the background. One search across all connected routers: by address, network, MAC or text. Comparing configurations. Import of CSV, of the WinBox address book (`Addresses.cdb`, the export of WinBox 3) and of `~/.ssh/config`, export under a master password. On a computer a router tab goes to a window of its own. MikroTik routers on the local network show up by themselves on the Neighbors tab, and a subnet can be scanned.
 
 **A configuration without the router.** A RouterOS `/export`, an OpenWrt backup, a UCI file or a Keenetic running-config opens in the same windows, and two of them can be compared.
 
@@ -72,7 +72,7 @@ If the connection is not encrypted (the API on port 8728, HTTP, SNMP v2c), the a
 
 **Themes.** Modern, Material with a colour of your own or of the system, and the look of WinBox 3. Each one light and dark, and an editor for a theme of your own.
 
-**Updates.** The app tells you when the router sees a new RouterOS and when a new NetworkHelm is out. If GitHub does not answer, nothing is shown. What goes out for this is in the [privacy policy](privacy-policy.md).
+**Updates.** The app tells you when the router sees a new RouterOS and when a new NetworkHelm is out. The RouterOS versions window checks the saved routers and updates the selected ones. If GitHub does not answer, nothing is shown. What goes out for this is in the [privacy policy](privacy-policy.md).
 
 ![Themes](.github/screenshots/themes.png)
 
