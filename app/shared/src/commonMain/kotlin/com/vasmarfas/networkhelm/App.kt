@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Package
 import com.composeunstyled.Text
 import com.vasmarfas.networkhelm.app.BackgroundTabs
 import com.vasmarfas.networkhelm.app.LocalAppSettings
@@ -62,6 +64,7 @@ import com.vasmarfas.networkhelm.ui.about.AboutDialog
 import com.vasmarfas.networkhelm.ui.about.appIcon
 import com.vasmarfas.networkhelm.ui.connect.ConnectScreen
 import com.vasmarfas.networkhelm.ui.connect.ConnectState
+import com.vasmarfas.networkhelm.ui.connect.RouterVersionsDialog
 import com.vasmarfas.networkhelm.ui.connect.SavedTree
 import com.vasmarfas.networkhelm.ui.connect.TrustDialog
 import com.vasmarfas.networkhelm.ui.connect.problemText
@@ -71,6 +74,7 @@ import com.vasmarfas.networkhelm.ui.kit.Checkbox
 import com.vasmarfas.networkhelm.ui.kit.CompactHeight
 import com.vasmarfas.networkhelm.ui.kit.CompactWidth
 import com.vasmarfas.networkhelm.ui.kit.HintHost
+import com.vasmarfas.networkhelm.ui.kit.IconButton
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.LocalTouchScreen
 import com.vasmarfas.networkhelm.ui.kit.LocalUiDensity
@@ -108,6 +112,7 @@ import networkhelm.app.shared.generated.resources.snippets_everywhere_hint
 import networkhelm.app.shared.generated.resources.snippets_no_console
 import networkhelm.app.shared.generated.resources.snippets_run_hint
 import networkhelm.app.shared.generated.resources.snippets_title
+import networkhelm.app.shared.generated.resources.versions_title
 import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
 import networkhelm.app.shared.generated.resources.main_connect_another
@@ -226,6 +231,7 @@ private fun Routers(shell: Shell, tabsInTitle: Boolean) {
                         onAbout = { shell.about = true },
                         onSettings = { shell.settingsShown = true },
                         onTools = { shell.toolsShown = true },
+                        onVersions = { shell.versionsShown = true },
                         probe = settings.probe,
                         picked = shell.picked,
                         onPicked = { shell.picked = null },
@@ -253,6 +259,7 @@ private fun Routers(shell: Shell, tabsInTitle: Boolean) {
         if (shell.toolsShown) ToolsDialog(router = tab?.session?.takeIf { it.device.platform == Platform.RouterOs && wifiStacks(it.device.packages).isNotEmpty() }) { shell.toolsShown = false }
         if (shell.accessShown) shell.services.browserAccess?.let { BrowserAccessDialog(it) { shell.accessShown = false } }
         if (shell.searchShown) RouterSearchDialog(shell.search, shell.routers, shell::open) { shell.searchShown = false }
+        if (shell.versionsShown) RouterVersionsDialog(shell.versions, shell.saved, shell.tables) { shell.versionsShown = false }
         if (shell.syncShown) SyncDialog(shell.synchronisation, onClose = { shell.syncShown = false })
         if (shell.snippetsShown) SnippetLibrary(shell.snippets) { shell.snippetsShown = false }
         shell.syncQuestions.question?.let { TrustDialog(it) }
@@ -338,7 +345,10 @@ private fun Connections(shell: Shell, modifier: Modifier) {
     val state = remember { ConnectState(shell.services, shell.saved, shell.scope, shell.questions) }
     var page by remember { mutableIntStateOf(0) }
     Column(modifier.background(palette.surface).testTag("connections-panel")) {
-        TabStrip(listOf(stringResource(Res.string.connect_hosts), stringResource(Res.string.snippets_title)), page, { page = it }, Modifier.fillMaxWidth().testTag("connections-tabs"))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TabStrip(listOf(stringResource(Res.string.connect_hosts), stringResource(Res.string.snippets_title)), page, { page = it }, Modifier.weight(1f).testTag("connections-tabs"))
+            IconButton(Lucide.Package, stringResource(Res.string.versions_title), { shell.versionsShown = true }, Modifier.testTag("connections-versions"))
+        }
         if (page == 0) {
             state.problem?.let { Text(problemText(it), Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = palette.danger, style = Theme.type.small) }
             SavedTree(

@@ -1,6 +1,9 @@
 package com.vasmarfas.networkhelm.demo
 
+import com.vasmarfas.networkhelm.model.Item
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
+import kotlin.math.roundToLong
 
 private val systemExport = listOf(
     "# 2026-10-12 21:14:08 by RouterOS 7.24.1",
@@ -69,6 +72,8 @@ internal fun DemoBuilder.systemDemo() {
 }
 
 private fun DemoBuilder.systemUpdateDemo() {
+    // a check finds a newer version and install puts it in at once: the demo reboots nothing
+    var found = emptyMap<String, String>()
     settings(
         "system/package/update",
         "channel=stable", "mode=https", "check-certificate=yes", "ip-version=auto", "installed-version=7.24.1", "latest-version=7.24.1",
@@ -77,8 +82,20 @@ private fun DemoBuilder.systemUpdateDemo() {
             choice("channel", "stable", "long-term", "testing", "development"), choice("mode", "http", "https"),
             choice("check-certificate", "no", "yes", "yes-without-crl"), choice("ip-version", "auto", "ipv4", "ipv6"),
         ),
+        live = { _, _ -> found },
     )
-    command("system/package/update/check-for-updates", run = { emptyFlow() })
+    command("system/package/update/check-for-updates", run = {
+        flow {
+            found = found + mapOf("latest-version" to "7.25.2", "status" to "New version is available")
+            emit(Item("", found))
+        }
+    })
+    command("system/package/update/install", run = {
+        flow {
+            found = found + mapOf("installed-version" to (found["latest-version"] ?: "7.24.1"), "status" to "System is already up to date")
+            emit(Item("", found))
+        }
+    })
     list("system/package/local-update", writable = false) {
         row("name=routeros", "version=7.24.1", "download=true")
         row("name=wifi-qcom", "version=7.24.1", "download=true")

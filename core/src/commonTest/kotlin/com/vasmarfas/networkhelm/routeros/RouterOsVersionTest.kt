@@ -27,6 +27,16 @@ class RouterOsVersionTest {
     }
 
     @Test
+    fun onlyAHigherVersionIsNewerAndAReleaseCandidateIsBelowItsRelease() {
+        assertEquals("7.26rc1", RouterOsVersion.newer("7.25.2", "7.26rc1"))
+        assertEquals("7.26", RouterOsVersion.newer("7.26rc1 (testing)", "7.26"))
+        assertNull(RouterOsVersion.newer("7.26", "7.26rc1"))
+        assertNull(RouterOsVersion.newer("7.25.2", "7.25.2"))
+        assertNull(RouterOsVersion.newer("unknown", "7.25.2"))
+        assertNull(RouterOsVersion.newer("6.49.23", ""))
+    }
+
+    @Test
     fun somethingElseIsNotAVersion() {
         assertNull(RouterOsVersion.parse("unknown"))
         assertNull(RouterOsVersion.parse(""))

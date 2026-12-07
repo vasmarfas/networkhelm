@@ -27,6 +27,7 @@ import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.SshHostSession
 import com.vasmarfas.networkhelm.transport.TrustPolicy
 import com.vasmarfas.networkhelm.ui.connect.Picked
+import com.vasmarfas.networkhelm.ui.connect.RouterVersions
 import com.vasmarfas.networkhelm.ui.connect.TrustQuestions
 import com.vasmarfas.networkhelm.ui.main.DockerRegistries
 import com.vasmarfas.networkhelm.ui.main.DockerTemplates
@@ -89,6 +90,8 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
     internal val synchronisation = Synchronisation(services, saved, snippets, settings, dockerTemplates, routerFiles, syncQuestions::ask)
     internal val syncAccess = SyncAccess(synchronisation) { syncShown = true }
     var searchShown by mutableStateOf(false)
+    val versions = RouterVersions(services, scope)
+    var versionsShown by mutableStateOf(false)
     var release by mutableStateOf<Release?>(null)
         private set
 
@@ -196,12 +199,13 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
     }
 
     val canGoBack: Boolean
-        get() = about || settingsShown || toolsShown || accessShown || syncShown || searchShown || connectionsShown || snippetsShown ||
+        get() = about || settingsShown || toolsShown || accessShown || syncShown || searchShown || versionsShown || connectionsShown || snippetsShown ||
             routers.getOrNull(selected)?.workspace?.windows?.isNotEmpty() == true
 
     fun back() {
         when {
             searchShown -> searchShown = false
+            versionsShown -> versionsShown = false
             snippetsShown -> snippetsShown = false
             accessShown -> accessShown = false
             syncShown -> syncShown = false

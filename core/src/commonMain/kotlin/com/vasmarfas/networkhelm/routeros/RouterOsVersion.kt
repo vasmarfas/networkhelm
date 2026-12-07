@@ -32,5 +32,11 @@ data class RouterOsVersion(
                 number.toIntOrNull() ?: 0,
             )
         }
+
+        // the offered version where it is above the installed one, as the router or the site names it
+        fun newer(installed: String, offered: String): String? {
+            val running = parse(installed) ?: return null
+            return offered.takeIf { parse(it)?.let { version -> version > running } == true }
+        }
     }
 }

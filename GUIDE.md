@@ -130,6 +130,12 @@ A WinBox address book opens in the "Import from WinBox" window: tick the entries
 
 "Export" writes the saved routers and their passwords to a file sealed with a master password. Without the master password the file does not open.
 
+### RouterOS versions of the saved routers
+
+The "RouterOS versions" button next to "Import" (in the "Connections" panel the package button next to the tabs) opens a table of the saved RouterOS routers: address, comment, group, installed version, channel, architecture, the newest version of the channel and the state. "Check versions" logs into the selected routers, or into every row the filter shows when none is selected, with the saved passwords, four at a time, each in a session of its own, and closes each session after reading. The newest version of a channel comes from `upgrade.mikrotik.com`, once per channel and check. In the iOS app and in a browser each router checks its channel itself. A router that sees a newer version than the site shows that one.
+
+"Update selected" asks for confirmation with the list of routers and target versions. Each router then checks for updates, downloads the new version and reboots. The table shows the progress, and after the reboot the program logs in again and shows the new version. With "Then upgrade the RouterBOARD firmware" ticked the router also gets the new RouterBOOT and one more reboot. Routers behind a jump host ("Via (ProxyJump)") are not checked. A certificate of API-SSL or REST that was not accepted yet is refused: connect to such a router once and accept it.
+
 ### Unencrypted connections
 
 If the connection goes over a protocol without encryption (the API on port 8728, HTTP, SNMP v2c), a warning appears under the fields, and the main window carries a "Not encrypted" mark. The password and all data then cross the network in plain text. Work like that only on a network you trust. How to move MikroTik to encryption is in [MikroTik RouterOS](#mikrotik-routeros).

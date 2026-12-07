@@ -52,6 +52,7 @@ import com.composables.icons.lucide.Group
 import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.Key
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Package
 import com.composables.icons.lucide.PanelBottom
 import com.composables.icons.lucide.PanelRight
 import com.composables.icons.lucide.Settings
@@ -296,6 +297,7 @@ import networkhelm.app.shared.generated.resources.trust_new_ssh
 import networkhelm.app.shared.generated.resources.trust_new_tls
 import networkhelm.app.shared.generated.resources.trust_previous
 import networkhelm.app.shared.generated.resources.trust_reject
+import networkhelm.app.shared.generated.resources.versions_title
 
 private val FORM_WIDTH = 480.dp
 
@@ -314,6 +316,7 @@ fun ConnectScreen(
     onAbout: () -> Unit = {},
     onSettings: () -> Unit = {},
     onTools: () -> Unit = {},
+    onVersions: (() -> Unit)? = null,
     probe: Boolean = false,
     picked: Picked? = null,
     onPicked: () -> Unit = {},
@@ -379,6 +382,7 @@ fun ConnectScreen(
                 onRemove = { router -> ui.launch { state.remove(router) } },
                 onImport = { ui.launch { state.import(exchange.pick()) } },
                 onExport = { state.sealing = Sealing.Export },
+                onVersions = onVersions,
                 beside = beside,
                 onPlace = if (wide) ({ ui.launch { store?.arrange { it.copy(listsBelow = !settings.listsBelow) } } }) else null,
                 modifier = modifier.then(card),
@@ -726,6 +730,7 @@ private fun Lists(
     onRemove: (SavedRouter) -> Unit,
     onImport: () -> Unit,
     onExport: () -> Unit,
+    onVersions: (() -> Unit)?,
     beside: Boolean,
     onPlace: (() -> Unit)?,
     modifier: Modifier,
@@ -781,10 +786,14 @@ private fun Lists(
                     }
                     val import = stringResource(Res.string.connect_import)
                     val export = stringResource(Res.string.connect_export)
+                    val versions = stringResource(Res.string.versions_title)
+                    val checkable = onVersions?.takeIf { routers.any { it.protocol.kind == DeviceKind.RouterOs } }
                     if (narrow) {
+                        if (checkable != null) IconButton(Lucide.Package, versions, checkable, Modifier.testTag("versions-open"))
                         IconButton(Lucide.Upload, import, onImport, Modifier.testTag("import"))
                         if (canSeal) IconButton(Lucide.Download, export, onExport, Modifier.testTag("export"))
                     } else {
+                        if (checkable != null) ToolbarButton(versions, Lucide.Package, checkable, Modifier.testTag("versions-open"))
                         ToolbarButton(import, Lucide.Upload, onImport, Modifier.testTag("import"))
                         if (canSeal) ToolbarButton(export, Lucide.Download, onExport, Modifier.testTag("export"))
                     }

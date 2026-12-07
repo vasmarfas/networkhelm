@@ -945,9 +945,9 @@ class RouterTab(
             return
         } ?: return
         val latest = state["latest-version"] ?: return
-        val installed = state["installed-version"]?.let(RouterOsVersion::parse) ?: return
-        routerInstalled = state["installed-version"]
-        routerUpdate = latest.takeIf { RouterOsVersion.parse(it)?.let { version -> version > installed } == true }
+        val installed = state["installed-version"]?.takeIf { RouterOsVersion.parse(it) != null } ?: return
+        routerInstalled = installed
+        routerUpdate = RouterOsVersion.newer(installed, latest)
     }
 
     fun openUpdate() = open(MenuEntry("Check For Updates", update.toString()))
