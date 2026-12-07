@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -329,8 +330,13 @@ fun ConnectScreen(
     LaunchedEffect(picked) {
         val chosen = picked ?: return@LaunchedEffect
         try {
-            state.fill(chosen.router).join()
-            if (chosen.connect && state.problem == null) state.connect(onConnected)
+            if (chosen.typed) {
+                state.fillAddress(chosen.router.address)
+                if (chosen.router.user.isNotEmpty()) state.user.setTextAndPlaceCursorAtEnd(chosen.router.user)
+            } else {
+                state.fill(chosen.router).join()
+                if (chosen.connect && state.problem == null) state.connect(onConnected)
+            }
         } finally {
             onPicked()
         }

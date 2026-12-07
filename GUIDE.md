@@ -144,6 +144,16 @@ If the connection goes over a protocol without encryption (the API on port 8728,
 
 To look at a configuration without a router, press "Open config file" or drop the file onto the connection window. An `/export` of RouterOS, an OpenWrt backup, a UCI file or a Keenetic running-config (the output of `show running-config` or the startup-config file from the web interface) will do. The file opens in the windows of the router read-only.
 
+### A router from the command line
+
+On a computer the program takes a router when it starts:
+
+- `NetworkHelm 192.0.2.1` connects the saved router with this address with its saved login. An address not in the list goes to the connection screen, with the user of `--user admin` if it is given.
+- `NetworkHelm --saved "Office 3"` finds the saved router by its comment as well. `--user` chooses among saved routers with one address.
+- A router whose tab is open is not connected again: its tab comes to the front.
+
+While the program runs, a start with a router hands the router to it and ends. `--new` starts a copy of its own instead. Use it where another program embeds the window of the program it starts, as MobaXterm does. A start without a router opens a copy of its own, as before.
+
 ## Preparing the router
 
 The program reaches a router through services it already has. If the service it needs is off or closed by the firewall, the connection fails, and the program says which port does not answer.
@@ -1158,6 +1168,8 @@ A settings window opens its tables with buttons, as in WinBox. For example, Stat
 
 A group of the left menu opens as a panel to the side of the menu. "Open the groups of the left menu downward" shows its windows as a list under the name, like the Keenetic web interface, and makes the menu 40 dp wider so the names fit. In a narrow window the list is always under the name.
 
+The "One more such window" button in the title of a table or tool window opens a copy of the window with fields of its own: a second Ping goes to another address while the first one runs. The copies are saved with the layout of the windows and come back after a reconnect.
+
 The "Menu and windows as in WinBox" setting is described in the section about [MikroTik](#menu-and-windows-as-in-winbox).
 
 ### Foldable devices
@@ -1184,6 +1196,8 @@ The "Tabs of other routers" setting decides what a router tab that is not in fro
 An open tab costs traffic, load on its router and memory. A browser does not measure memory, and all tabs are kept there.
 
 The transfers of the "Files" window and a terminal session belong to the connection, not to the window. A window that is minimized or covered by others does not stop them. A closed "Files" window lets the transfers go on, and opened again it shows their queue. Only disconnecting from the router stops them.
+
+On a computer a tab can leave the main window for a window of its own on the same connection: drag it off the strip of tabs, or pick "Open in a separate window" in the menu of the right mouse button on it. "Return to the main window" in the same menu of that window, closing that window or dragging its tab back onto the main window puts the tab at the end of the strip. On each move the windows of the router are drawn anew at their places: a running Ping stops, and a form loses what was typed and not applied. The settings, the search and the other dialogs open in the main window.
 
 ### Language of messages
 

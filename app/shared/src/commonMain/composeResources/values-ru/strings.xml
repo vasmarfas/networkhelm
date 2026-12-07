@@ -247,6 +247,7 @@
     <string name="main_windows_hint">Открытые окна роутера и его рабочие пространства</string>
     <string name="main_close_all">Закрыть все</string>
     <string name="main_close_all_windows">Закрыть все окна</string>
+    <string name="main_window_copy">Ещё одно такое окно, со своими полями и запуском</string>
     <string name="workspace_main">Основное пространство</string>
     <string name="workspace_new">Новое пространство…</string>
     <string name="workspace_remove">Удалить пространство %1$s</string>
@@ -299,6 +300,8 @@
     <string name="main_search">Поиск по меню</string>
     <string name="main_connect_another">Подключиться к другому устройству</string>
     <string name="main_connect_another_short">+ Подключение</string>
+    <string name="main_tab_apart">Открыть в отдельном окне</string>
+    <string name="main_tab_rejoin">Вернуть в главное окно</string>
     <string name="search_title">Поиск по роутерам</string>
     <string name="search_hint">Адрес, сеть, диапазон, MAC-адрес или текст. На каждом подключённом роутере читаются адреса, ARP, аренды DHCP, интерфейсы, хосты мостов, правила и списки адресов firewall, статические маршруты, DNS, клиенты PPP и Wi-Fi. Окно открывается по Ctrl+Shift+F.</string>
     <string name="search_placeholder">192.168.88.10, 10.0.0.0/8, B8:69:F4 или комментарий</string>

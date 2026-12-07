@@ -112,8 +112,9 @@ private const val TREE = "connect/tree"
 
 private val INDENT = 16.dp
 
-// a saved router picked in the panel beside the windows: the connection screen takes it into its form and connects it, unless it is to be edited
-class Picked(val router: SavedRouter, val connect: Boolean)
+// a saved router picked in the panel beside the windows: the connection screen takes it into its form and connects it, unless it is to be edited.
+// typed: an address no saved router has, from the command line, which the form takes as if it were typed there
+class Picked(val router: SavedRouter, val connect: Boolean, val typed: Boolean = false)
 
 // a row of the tree: a folder by its path, or a router with the path of its folder
 internal class SavedRow(val depth: Int, val folder: String, val router: SavedRouter? = null, val count: Int = 0, val open: Boolean = false) {

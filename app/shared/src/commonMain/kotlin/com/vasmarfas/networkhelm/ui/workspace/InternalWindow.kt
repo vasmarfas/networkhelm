@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.CopyPlus
 import com.composables.icons.lucide.ExternalLink
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Maximize2
@@ -67,10 +68,14 @@ import com.composables.icons.lucide.X
 import com.composeunstyled.Text
 import com.composeunstyled.UnstyledButton
 import com.composeunstyled.UnstyledIcon
+import com.vasmarfas.networkhelm.ui.kit.Hint
 import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.hand
 import com.vasmarfas.networkhelm.ui.theme.Theme
 import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.stringResource
+import networkhelm.app.shared.generated.resources.Res
+import networkhelm.app.shared.generated.resources.main_window_copy
 
 private val ResizeGrip = 6.dp
 private const val REVEAL_MILLIS = 150L
@@ -84,6 +89,7 @@ internal fun InternalWindow(
     onFocus: (holding: Boolean) -> Unit,
     onMinimize: () -> Unit,
     onDetach: (() -> Unit)?,
+    onCopy: (() -> Unit)?,
     onClose: () -> Unit,
     inTitle: (@Composable (WindowState, Color) -> Unit)?,
     content: @Composable (WindowState) -> Unit,
@@ -185,9 +191,13 @@ internal fun InternalWindow(
                         }
                     }
                     inTitle?.let { Row(Modifier.weight(1f).fillMaxHeight()) { DisableSelection { it(window, titleColor) } } }
+                    onCopy?.let { copy ->
+                        val description = stringResource(Res.string.main_window_copy)
+                        Hint(description) { TitleButton(Lucide.CopyPlus, titleColor, copy, description) }
+                    }
                     onDetach?.let { TitleButton(Lucide.ExternalLink, titleColor, it) }
                     TitleButton(Lucide.Minus, titleColor, onMinimize)
-                    TitleButton(if (window.maximized) Lucide.Minimize2 else Lucide.Maximize2, titleColor) { window.maximized = !window.maximized }
+                    TitleButton(if (window.maximized) Lucide.Minimize2 else Lucide.Maximize2, titleColor, onClick = { window.maximized = !window.maximized })
                     TitleButton(Lucide.X, titleColor, onClose)
                 }
             }
@@ -214,9 +224,9 @@ internal expect fun resizeIcon(x: Int, y: Int): PointerIcon
 private val FramePress = Modifier.pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } }
 
 @Composable
-private fun TitleButton(icon: ImageVector, tint: Color, onClick: () -> Unit) {
+private fun TitleButton(icon: ImageVector, tint: Color, onClick: () -> Unit, description: String? = null) {
     UnstyledButton(onClick = onClick, indication = LocalIndication.current, modifier = Modifier.widthIn(min = 28.dp).fillMaxHeight().hand()) {
-        UnstyledIcon(icon, null, Modifier.size(Theme.metrics.icon), tint = tint)
+        UnstyledIcon(icon, description, Modifier.size(Theme.metrics.icon), tint = tint)
     }
 }
 

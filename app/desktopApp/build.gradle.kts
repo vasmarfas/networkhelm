@@ -192,6 +192,17 @@ val webAppResources = tasks.register<Sync>("webAppResources") {
 tasks.matching { it.name == "prepareAppResources" }.configureEach { mustRunAfter(webAppResources) }
 tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDistributable" }.configureEach { dependsOn(webAppResources) }
 
+// the launcher for Windows starts itself again to put its folder on PATH, and the window belongs to that second process: a program
+// that shows the window of the process it started, MobaXterm among them, finds none. The folder holds no library loaded through PATH
+tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDistributable" }.configureEach {
+    val config = layout.buildDirectory.file("compose/binaries/${if (name == "createDistributable") "main" else "main-release"}/app/NetworkHelm/app/NetworkHelm.cfg")
+    doLast {
+        val file = config.get().asFile
+        if (!System.getProperty("os.name").startsWith("Windows")) return@doLast
+        file.writeText(file.readText().replace("[Application]", "[Application]${System.lineSeparator()}win.norestart=true"))
+    }
+}
+
 val developerIdIdentity = providers.environmentVariable("APPLE_DEVELOPER_ID_IDENTITY").orNull?.takeIf { it.isNotBlank() }
 // -PmacAppStore leaves the image unsigned: tools/release/mac_app_store.py signs it with Apple Distribution, which Compose cannot name
 val macAppStore = providers.gradleProperty("macAppStore").map { it.isEmpty() || it.toBoolean() }.getOrElse(false)

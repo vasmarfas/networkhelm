@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.vasmarfas.networkhelm.app.Access
 import com.vasmarfas.networkhelm.app.AppSettings
+import com.vasmarfas.networkhelm.app.Launch
 import com.vasmarfas.networkhelm.app.SavedRouter
 import com.vasmarfas.networkhelm.app.SavedRouters
 import com.vasmarfas.networkhelm.app.Services
@@ -60,6 +61,9 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
     // the tabs composed behind the front one, whose windows read on, the one used last first
     val live = mutableStateListOf<RouterTab>()
     val detached = mutableStateListOf<Detached>()
+
+    // the routers a desktop shows each in a window of its own, out of the tabs of the main window
+    val apart = mutableStateListOf<RouterTab>()
     private var front by mutableIntStateOf(0)
     var selected: Int
         get() = front
@@ -120,10 +124,30 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
         selected = routers.size - 1
     }
 
-    fun pick(router: SavedRouter, connect: Boolean) {
-        picked = Picked(router, connect)
+    fun pick(router: SavedRouter, connect: Boolean, typed: Boolean = false) {
+        picked = Picked(router, connect, typed)
         connectionsShown = false
         selected = routers.size
+    }
+
+    // a router the command line names: a router whose tab is open shows that tab, which is returned, a saved one connects with its
+    // login, and an address no saved router has fills the connection screen as if it were typed there
+    suspend fun open(launch: Launch): RouterTab? {
+        val target = launch.saved ?: launch.address ?: return null
+        saved.load()
+        val known = saved.routers.value.firstOrNull { router ->
+            (router.address.equals(target, ignoreCase = true) || launch.saved != null && router.comment.equals(target, ignoreCase = true)) &&
+                (launch.user == null || router.user == launch.user)
+        }
+        val address = known?.address ?: target
+        val user = launch.user ?: known?.user
+        val open = (routers + apart).firstOrNull { it.address.equals(address, ignoreCase = true) && (user == null || (it.login?.user ?: user) == user) }
+        if (open != null) {
+            routers.indexOf(open).takeIf { it >= 0 }?.let { selected = it }
+            return open
+        }
+        if (known != null) pick(known, connect = true) else pick(SavedRouter(target, launch.user.orEmpty()), connect = false, typed = true)
+        return null
     }
 
     suspend fun secure(tab: RouterTab) {
@@ -147,6 +171,7 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
 
     fun disconnect(tab: RouterTab) {
         detached.removeAll { it.tab === tab }
+        apart.remove(tab)
         tab.tunnels.closeAll()
         tab.consoles.closeAll()
         tab.transfers.close()
@@ -162,12 +187,12 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
     fun quit(exit: () -> Unit) {
         stay()
         scope.launch {
-            val held = routers.firstOrNull { tab -> tab.session.safeMode?.active?.catch { emit(false) }?.first() == true }
+            val held = (routers + apart).firstOrNull { tab -> tab.session.safeMode?.active?.catch { emit(false) }?.first() == true }
             if (held == null) {
                 exit()
             } else {
                 this@Shell.exit = exit
-                selected = routers.indexOf(held)
+                routers.indexOf(held).takeIf { it >= 0 }?.let { selected = it }
                 leaving = held
             }
         }
@@ -198,6 +223,21 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
         detached += Detached(tab, spec, window.size)
     }
 
+    // the tab of a router leaves the main window for a window of its own with the same session, as a tab leaves the window of a browser
+    fun separate(tab: RouterTab) {
+        val place = routers.indexOf(tab).takeIf { it >= 0 } ?: return
+        routers.removeAt(place)
+        live.remove(tab)
+        apart += tab
+        selected = if (selected > place) selected - 1 else selected.coerceAtMost(maxOf(routers.size - 1, 0))
+    }
+
+    fun rejoin(tab: RouterTab) {
+        if (!apart.remove(tab)) return
+        routers += tab
+        selected = routers.size - 1
+    }
+
     val canGoBack: Boolean
         get() = about || settingsShown || toolsShown || accessShown || syncShown || searchShown || versionsShown || connectionsShown || snippetsShown ||
             routers.getOrNull(selected)?.workspace?.windows?.isNotEmpty() == true
@@ -220,6 +260,6 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
 
     fun attach(window: Detached) {
         detached.remove(window)
-        if (window.tab in routers) window.tab.place(window.spec, DpOffset(24.dp, 24.dp), window.size)
+        if (window.tab in routers || window.tab in apart) window.tab.place(window.spec, DpOffset(24.dp, 24.dp), window.size)
     }
 }

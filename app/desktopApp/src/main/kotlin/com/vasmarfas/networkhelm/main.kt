@@ -4,6 +4,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.requiredHeightIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
@@ -14,13 +15,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.WindowPosition
+import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.vasmarfas.networkhelm.app.ClearTypeLayer
+import com.vasmarfas.networkhelm.app.Launch
 import com.vasmarfas.networkhelm.app.ResizeEdges
 import com.vasmarfas.networkhelm.app.WindowFailures
 import com.vasmarfas.networkhelm.app.WorkspaceBackground
+import com.vasmarfas.networkhelm.app.applicationDirectory
 import com.vasmarfas.networkhelm.app.desktopServices
+import com.vasmarfas.networkhelm.app.launches
 import com.vasmarfas.networkhelm.app.quit
 import com.vasmarfas.networkhelm.app.rememberFrameState
 import com.vasmarfas.networkhelm.app.reportStartupFailure
@@ -28,27 +34,33 @@ import com.vasmarfas.networkhelm.ui.about.appIcon
 import com.vasmarfas.networkhelm.ui.kit.HintHost
 import com.vasmarfas.networkhelm.ui.kit.TextMenus
 import com.vasmarfas.networkhelm.ui.main.PathWindow
+import com.vasmarfas.networkhelm.ui.main.RouterTab
 import com.vasmarfas.networkhelm.ui.settings.BrowserAccessMark
 import com.vasmarfas.networkhelm.ui.terminal.BossTerminal
 import com.vasmarfas.networkhelm.ui.terminal.LocalTerminal
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 import org.jetbrains.jewel.window.DecoratedWindow
 import org.jetbrains.jewel.window.TitleBar
 import org.jetbrains.jewel.window.newFullscreenControls
 import org.jetbrains.jewel.window.utils.clientRegion
+import java.awt.MouseInfo
+import java.io.File
 
-fun main() {
+fun main(args: Array<String>) {
     try {
-        startApplication()
+        val directory = applicationDirectory()
+        val launches = launches(args.toList(), directory) ?: return
+        startApplication(directory, launches)
     } catch (e: Throwable) {
         reportStartupFailure(e)
         throw e
     }
 }
 
-private fun startApplication() = application {
+private fun startApplication(directory: File, launches: ReceiveChannel<Launch>) = application {
     val scope = rememberCoroutineScope()
-    val shell = remember { Shell(desktopServices(), scope, canDetach = true) }
+    val shell = remember { Shell(desktopServices(directory), scope, canDetach = true) }
     if (System.getProperty("networkhelm.appcds") != null) {
         LaunchedEffect(Unit) {
             delay(5000)
@@ -61,17 +73,29 @@ private fun startApplication() = application {
                 val tab = shell.routers.getOrNull(shell.selected)
                 val frame = rememberFrameState(shell.services.storage)
                 val main = remember { mutableStateOf<ComposeWindow?>(null) }
+                // what brings forward the window of a router that left the main window for one of its own
+                val apart = remember { HashMap<RouterTab, () -> Unit>() }
+                fun front() {
+                    frame.isMinimized = false
+                    main.value?.toFront()
+                }
+                LaunchedEffect(shell) {
+                    for (launch in launches) {
+                        val raise = shell.open(launch)?.let { apart[it] }
+                        if (raise != null) raise() else front()
+                    }
+                }
                 DecoratedWindow(
                     onCloseRequest = { shell.quit { quit() } },
                     state = frame,
-                    title = tab?.let { "${it.session.device.identity} (${it.address}) — NetworkHelm" } ?: "NetworkHelm",
+                    title = tab?.let(::frameTitle) ?: "NetworkHelm",
                     icon = appIcon(),
                 ) {
                     SideEffect { main.value = window }
                     ClearTypeLayer()
                     WorkspaceBackground()
                     TitleBar(Modifier.requiredHeightIn(min = 32.dp).newFullscreenControls(), style = titleBarStyle(shell)) {
-                        ShellTheme(shell) { TitleBarContent(shell, Modifier.align(Alignment.Start), Modifier.clientRegion("routers")) }
+                        ShellTheme(shell) { TitleBarContent(shell, Modifier.align(Alignment.Start), Modifier.clientRegion("routers"), shell::separate) }
                         shell.services.browserAccess?.let { access ->
                             ShellTheme(shell) { BrowserAccessMark(access, Modifier.align(Alignment.End).clientRegion("access")) { shell.accessShown = true } }
                         }
@@ -80,14 +104,59 @@ private fun startApplication() = application {
                         ResizeEdges { MenuLook(shell) { App(shell, tabsInTitle = true) } }
                     }
                 }
+                // the dialogs of the app show in the main window, whichever window opened them
+                val dialog = shell.about || shell.settingsShown || shell.toolsShown || shell.searchShown || shell.syncShown || shell.accessShown || shell.snippetsShown
+                LaunchedEffect(dialog) { if (dialog) front() }
+                for (router in shell.apart) {
+                    key(router) {
+                        // the window takes the place where the tab was let go, under the pointer
+                        val state = remember {
+                            val at = MouseInfo.getPointerInfo()?.location
+                            WindowState(position = at?.let { WindowPosition((it.x - 120).dp, (it.y - 16).dp) } ?: WindowPosition.PlatformDefault, size = frame.size * 0.8f)
+                        }
+                        DecoratedWindow(
+                            onCloseRequest = { shell.rejoin(router) },
+                            state = state,
+                            title = frameTitle(router),
+                            icon = appIcon(),
+                        ) {
+                            DisposableEffect(window) {
+                                apart[router] = {
+                                    state.isMinimized = false
+                                    window.toFront()
+                                }
+                                onDispose { apart.remove(router) }
+                            }
+                            val leaves = shell.leaving === router
+                            LaunchedEffect(leaves) { if (leaves) apart[router]?.invoke() }
+                            ClearTypeLayer()
+                            WorkspaceBackground()
+                            TitleBar(Modifier.requiredHeightIn(min = 32.dp).newFullscreenControls(), style = titleBarStyle(shell)) {
+                                ShellTheme(shell) {
+                                    ApartTitleBarContent(shell, router, Modifier.align(Alignment.Start), Modifier.clientRegion("router")) {
+                                        val at = MouseInfo.getPointerInfo()?.location
+                                        if (at != null && main.value?.bounds?.contains(at) == true) shell.rejoin(router)
+                                    }
+                                }
+                            }
+                            CompositionLocalProvider(LocalTerminal provides { channel, modifier -> BossTerminal(channel, modifier) }) {
+                                ResizeEdges { MenuLook(shell) { ApartRouter(shell, router) } }
+                            }
+                        }
+                    }
+                }
                 for (window in shell.detached) {
                     key(window) {
                         val name = "${window.spec.title} — ${window.tab.session.device.identity}"
-                        // what a detached window opens goes to the workspace of the main window, which would stay behind it
+                        // what a detached window opens goes to the workspace of the window of its router, which would stay behind it
                         fun shown() {
-                            shell.routers.indexOf(window.tab).takeIf { it >= 0 }?.let { shell.selected = it }
-                            frame.isMinimized = false
-                            main.value?.toFront()
+                            val raise = apart[window.tab]
+                            if (raise != null) {
+                                raise()
+                            } else {
+                                shell.routers.indexOf(window.tab).takeIf { it >= 0 }?.let { shell.selected = it }
+                                front()
+                            }
                         }
                         DecoratedWindow(
                             onCloseRequest = { shell.attach(window) },
@@ -130,6 +199,8 @@ private fun startApplication() = application {
         }
     }
 }
+
+private fun frameTitle(tab: RouterTab) = "${tab.session.device.identity} (${tab.address}) \u2014 NetworkHelm"
 
 @Composable
 private fun MenuLook(shell: Shell, content: @Composable () -> Unit) {

@@ -23,8 +23,7 @@ import java.nio.file.attribute.FileTime
 import java.time.Instant
 import kotlin.concurrent.thread
 
-fun desktopServices(): Services {
-    val directory = applicationDirectory()
+fun desktopServices(directory: File): Services {
     // Skia picks the way it draws at the first window, before the settings load; a launcher that names it, as the one for Windows 7 does, keeps it
     val renderChoice = System.getProperty("skiko.renderApi") == null
     if (renderChoice && drawsInMemory(File(directory, "settings.json"))) System.setProperty("skiko.renderApi", "SOFTWARE")
@@ -113,7 +112,7 @@ private fun restoreJarTimes(app: File) {
     }
 }
 
-private fun applicationDirectory(): File {
+fun applicationDirectory(): File {
     System.getenv("NETWORKHELM_HOME")?.takeIf { it.isNotBlank() }?.let { return File(it) }
     // the portable archive carries this folder beside the launcher, and nothing then goes to the profile of the user
     System.getProperty("jpackage.app-path")?.let { File(it).parentFile }?.takeIf { File(it, PORTABLE_DATA).isDirectory }?.let { launcher ->

@@ -365,7 +365,7 @@ fun MainScreen(
             } ?: ContainersTitleTabs(tab, window, colour)
         }
         val windows: @Composable (Modifier) -> Unit = { modifier ->
-            Workspace(tab.workspace, modifier, onDetach, detachable = { it.id in tab.specs }, inTitle = titleTabs.takeUnless { Theme.classic }, fitted = LocalTouchScreen.current || fold != null) { window ->
+            Workspace(tab.workspace, modifier, onDetach, detachable = { it.id in tab.specs }, onCopy = tab::copy, copyable = { it.id in tab.specs }, inTitle = titleTabs.takeUnless { Theme.classic }, fitted = LocalTouchScreen.current || fold != null) { window ->
                 content(window)()
             }
         }

@@ -51,6 +51,8 @@ fun Workspace(
     modifier: Modifier = Modifier,
     onDetach: ((WindowState) -> Unit)? = null,
     detachable: (WindowState) -> Boolean = { true },
+    onCopy: ((WindowState) -> Unit)? = null,
+    copyable: (WindowState) -> Boolean = { true },
     inTitle: (@Composable (WindowState, Color) -> Unit)? = null,
     // windows stay inside the area: a finger cannot fetch one from beyond the edge
     fitted: Boolean = false,
@@ -120,6 +122,7 @@ fun Workspace(
                                     },
                                     onMinimize = { state.minimize(window) },
                                     onDetach = onDetach?.takeIf { detachable(window) }?.let { detach -> { detach(window) } },
+                                    onCopy = onCopy?.takeIf { copyable(window) }?.let { copy -> { copy(window) } },
                                     onClose = { state.close(window) },
                                     inTitle = inTitle,
                                     content = content,

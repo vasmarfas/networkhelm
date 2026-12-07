@@ -247,6 +247,7 @@
     <string name="main_windows_hint">The open windows of the router and its workspaces</string>
     <string name="main_close_all">Close all</string>
     <string name="main_close_all_windows">Close all windows</string>
+    <string name="main_window_copy">One more such window, with fields and a run of its own</string>
     <string name="workspace_main">Main workspace</string>
     <string name="workspace_new">New workspace…</string>
     <string name="workspace_remove">Remove workspace %1$s</string>
@@ -299,6 +300,8 @@
     <string name="main_search">Search the menu</string>
     <string name="main_connect_another">Connect to another device</string>
     <string name="main_connect_another_short">+ Connection</string>
+    <string name="main_tab_apart">Open in a separate window</string>
+    <string name="main_tab_rejoin">Return to the main window</string>
     <string name="search_title">Search the routers</string>
     <string name="search_hint">An address, a network, a range, a MAC address or text. Read on every connected router: addresses, ARP, DHCP leases, interfaces, bridge hosts, firewall rules and address lists, static routes, DNS, PPP and Wi-Fi clients. Ctrl+Shift+F opens this window.</string>
     <string name="search_placeholder">192.168.88.10, 10.0.0.0/8, B8:69:F4 or a comment</string>

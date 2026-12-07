@@ -1,6 +1,7 @@
 package com.vasmarfas.networkhelm
 
 import com.vasmarfas.networkhelm.app.Access
+import com.vasmarfas.networkhelm.app.Launch
 import com.vasmarfas.networkhelm.app.MemoryStorage
 import com.vasmarfas.networkhelm.app.SavedRouter
 import com.vasmarfas.networkhelm.app.Services
@@ -27,6 +28,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -187,6 +189,64 @@ class ShellTest {
         shell.disconnect(tab)
         assertTrue(shell.detached.isEmpty())
         assertEquals(0, shell.routers.size)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aTabInAWindowOfItsOwnKeepsItsSessionAndComesBackAsTheLastTab() {
+        val scope = TestScope()
+        val shell = Shell(Services(MemoryStorage(), MemoryTrustStore(), neighbors = null), scope, canDetach = true)
+        shell.add(FakeRouter(id = "rd-test-first"), "192.0.2.1")
+        shell.add(FakeRouter(id = "rd-test-safe", safeMode = Held()), "192.0.2.2")
+        shell.add(FakeRouter(id = "rd-test-third"), "192.0.2.3")
+        val apart = shell.routers[1]
+        val session = apart.session
+        apart.open(MenuEntry("Addresses", "ip/address"))
+        shell.selected = 2
+        shell.separate(apart)
+        assertEquals(listOf("192.0.2.1", "192.0.2.3"), shell.routers.map { it.address })
+        assertEquals(listOf(apart), shell.apart.toList())
+        assertEquals(1, shell.selected, "the tab in front stays there")
+
+        shell.detach(apart, apart.workspace.windows.single())
+        shell.attach(shell.detached.single())
+        assertEquals(1, apart.workspace.windows.size, "a window taken out of it comes back to it")
+
+        var closed = false
+        shell.quit { closed = true }
+        scope.runCurrent()
+        assertSame(apart, shell.leaving, "its Safe Mode holds the close of the app")
+        assertEquals(1, shell.selected)
+        shell.stay()
+
+        shell.rejoin(apart)
+        assertEquals(listOf("192.0.2.1", "192.0.2.3", "192.0.2.2"), shell.routers.map { it.address })
+        assertSame(session, shell.routers.last().session)
+        assertEquals(2, shell.selected)
+        assertTrue(shell.apart.isEmpty())
+
+        shell.separate(apart)
+        shell.disconnect(apart)
+        assertTrue(shell.apart.isEmpty())
+        assertFalse(closed)
+    }
+
+    @Test
+    fun theCommandLineConnectsASavedRouterByItsNameAndShowsATabThatIsOpen() = runBlocking {
+        shell.saved.save(SavedRouter("192.0.2.7", "admin", comment = "Office"))
+        assertEquals(null, shell.open(Launch(saved = "office")))
+        val saved = assertNotNull(shell.picked)
+        assertEquals(Triple("192.0.2.7", true, false), Triple(saved.router.address, saved.connect, saved.typed))
+
+        shell.open(Launch(address = "198.51.100.4", user = "ops"))
+        val typed = assertNotNull(shell.picked)
+        assertEquals(Triple("198.51.100.4", "ops", false), Triple(typed.router.address, typed.router.user, typed.connect))
+        assertTrue(typed.typed, "an address no saved router has is only filled in")
+
+        shell.add(FakeRouter(), "192.0.2.7", RouterOsLogin("192.0.2.7", "admin", "", RouterOsProtocol.ApiSsl, 8729))
+        shell.add(FakeRouter(id = "rd-test-other"), "192.0.2.8")
+        assertSame(shell.routers[0], shell.open(Launch(address = "192.0.2.7")))
+        assertEquals(0, shell.selected)
     }
 
     @Test

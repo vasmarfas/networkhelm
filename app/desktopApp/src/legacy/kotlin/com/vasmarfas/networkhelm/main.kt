@@ -11,9 +11,12 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.vasmarfas.networkhelm.app.ClearTypeLayer
+import com.vasmarfas.networkhelm.app.Launch
 import com.vasmarfas.networkhelm.app.WindowFailures
 import com.vasmarfas.networkhelm.app.WorkspaceBackground
+import com.vasmarfas.networkhelm.app.applicationDirectory
 import com.vasmarfas.networkhelm.app.desktopServices
+import com.vasmarfas.networkhelm.app.launches
 import com.vasmarfas.networkhelm.app.quit
 import com.vasmarfas.networkhelm.app.rememberFrameState
 import com.vasmarfas.networkhelm.app.reportStartupFailure
@@ -23,10 +26,12 @@ import com.vasmarfas.networkhelm.ui.kit.TextMenus
 import com.vasmarfas.networkhelm.ui.main.PathWindow
 import com.vasmarfas.networkhelm.ui.terminal.BossTerminal
 import com.vasmarfas.networkhelm.ui.terminal.LocalTerminal
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 import java.awt.GraphicsEnvironment
+import java.io.File
 
-fun main() {
+fun main(args: Array<String>) {
     try {
         // JBR 17 turns its HiDPI scaling off before Windows 8.1 by os.version but still divides the coordinates by the system dpi
         val version = System.getProperty("os.version")
@@ -35,16 +40,18 @@ fun main() {
             GraphicsEnvironment.getLocalGraphicsEnvironment()
             System.setProperty("os.version", version)
         }
-        startApplication()
+        val directory = applicationDirectory()
+        val launches = launches(args.toList(), directory) ?: return
+        startApplication(directory, launches)
     } catch (e: Throwable) {
         reportStartupFailure(e)
         throw e
     }
 }
 
-private fun startApplication() = application {
+private fun startApplication(directory: File, launches: ReceiveChannel<Launch>) = application {
     val scope = rememberCoroutineScope()
-    val shell = remember { Shell(desktopServices(), scope, canDetach = true) }
+    val shell = remember { Shell(desktopServices(directory), scope, canDetach = true) }
     if (System.getProperty("networkhelm.appcds") != null) {
         LaunchedEffect(Unit) {
             delay(5000)
@@ -53,12 +60,20 @@ private fun startApplication() = application {
     }
     WindowFailures {
         val tab = shell.routers.getOrNull(shell.selected)
+        val frame = rememberFrameState(shell.services.storage)
         Window(
             onCloseRequest = { shell.quit { quit() } },
-            state = rememberFrameState(shell.services.storage),
+            state = frame,
             title = tab?.let { "${it.session.device.identity} (${it.address}) — NetworkHelm" } ?: "NetworkHelm",
             icon = appIcon(),
         ) {
+            LaunchedEffect(shell) {
+                for (launch in launches) {
+                    shell.open(launch)
+                    frame.isMinimized = false
+                    window.toFront()
+                }
+            }
             ClearTypeLayer()
             ShellTheme(shell, relocalize = false) { WorkspaceBackground() }
             CompositionLocalProvider(LocalTerminal provides { channel, modifier -> BossTerminal(channel, modifier) }) {

@@ -66,6 +66,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
@@ -385,6 +386,10 @@ fun TabStrip(
     onAdd: ((Int) -> Unit)? = null,
     titleText: Color? = null,
     under: Color? = null,
+    // what the right button on a tab offers, a label and its action each, nothing for a tab without a menu
+    menu: ((Int) -> List<Pair<String, () -> Unit>>)? = null,
+    // a tab a mouse drags off the strip, up or down, and lets go there, as a tab leaves the window of a browser
+    onDragOut: ((Int) -> Unit)? = null,
 ) {
     val palette = Theme.palette
     val classic = Theme.classic
@@ -394,6 +399,9 @@ fun TabStrip(
     val otherBox = if (titleText != null) palette.surface else palette.line
     var shift by remember { mutableStateOf(false) }
     val select by rememberUpdatedState(onSelect)
+    val tabMenu by rememberUpdatedState(menu)
+    val dragOut by rememberUpdatedState(onDragOut)
+    var menuOf by remember { mutableStateOf<Int?>(null) }
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     // maxValue is Int.MAX_VALUE until the strip is measured
@@ -451,6 +459,38 @@ fun TabStrip(
                                 if (down.type == PointerType.Mouse && currentEvent.buttons.isPrimaryPressed && !(shift && onAdd != null)) select(index)
                             }
                         }
+                        .then(
+                            if (menu == null && onDragOut == null) {
+                                Modifier
+                            } else {
+                                Modifier.pointerInput(index) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val down = event.changes.firstOrNull() ?: continue
+                                            if (event.type != PointerEventType.Press || down.type != PointerType.Mouse) continue
+                                            if (event.buttons.isSecondaryPressed) {
+                                                if (tabMenu?.invoke(index).isNullOrEmpty()) continue
+                                                down.consume()
+                                                menuOf = index
+                                                continue
+                                            }
+                                            val leave = dragOut
+                                            if (leave == null || !event.buttons.isPrimaryPressed) continue
+                                            // the strip is left half its height above or below it, a move along it stays a press on the tab
+                                            val margin = size.height / 2f
+                                            var out = false
+                                            do {
+                                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                                out = change.position.y < -margin || change.position.y > size.height + margin
+                                                if (out) change.consume()
+                                            } while (change.pressed)
+                                            if (out) leave(index)
+                                        }
+                                    }
+                                }
+                            },
+                        )
                         .then(if (classic && !active) Modifier.padding(top = 2.dp) else Modifier)
                         .then(if (boxed) Modifier.padding(top = 4.dp).clip(tabShape).background(if (active) chosenBox else otherBox) else Modifier)
                         .selectable(selected = active, interactionSource = null, indication = LocalIndication.current, role = Role.Tab, onClick = {
@@ -487,6 +527,25 @@ fun TabStrip(
                     }
                     val color = tabTextColor(palette, active, classic, material, boxed, titleText != null, tabGround)
                     DisableSelection { Text(title, style = if (active && !classic) Theme.type.strong else Theme.type.body, color = color) }
+                    if (menuOf == index) {
+                        Box(Modifier.align(Alignment.BottomStart)) {
+                            UnstyledDropdownMenu(
+                                expanded = true,
+                                onExpandedChange = { if (!it) menuOf = null },
+                                panel = {
+                                    MenuPanel {
+                                        for ((label, action) in tabMenu?.invoke(index).orEmpty()) {
+                                            DropdownItem(onClick = {
+                                                menuOf = null
+                                                action()
+                                            }) { Text(label) }
+                                        }
+                                    }
+                                },
+                                anchor = { Box(Modifier.size(1.dp)) },
+                            )
+                        }
+                    }
                 }
             }
         }

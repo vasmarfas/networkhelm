@@ -130,7 +130,7 @@ class ItemSpec(
 }
 
 @Serializable
-class SavedWindow(
+data class SavedWindow(
     val title: String,
     val tabs: List<SavedTab>,
     val selected: Int,
@@ -143,7 +143,7 @@ class SavedWindow(
 )
 
 @Serializable
-class SavedTab(val title: String, val path: String)
+data class SavedTab(val title: String, val path: String)
 
 // workspace names go inside the file; the gateway accepts only ASCII letters in file names
 @Serializable
@@ -605,6 +605,13 @@ class RouterTab(
             it.shown = false
         }
 
+    // a twin of a window of a table or a tool with a state of its own: a second Ping goes to an address of its own and does not start by itself
+    fun copy(window: WindowState) {
+        val spec = specs[window.id] ?: return
+        val tabs = spec.tabs.map { if (it.start) WindowTab(it.title, it.path, it.shown, it.labels, it.form, it.prefill, it.recall) else it }
+        place(WindowSpec(spec.title, tabs, spec.selected, spec.automatic, spec.selector), window.position + DpOffset(24.dp, 24.dp), window.size).sized = window.sized
+    }
+
     suspend fun keepLayout() {
         if (!restored) {
             routerFiles.opened(router)
@@ -699,7 +706,9 @@ class RouterTab(
                 emptyList()
             }
         }
-        for (window in saved) restore(window)
+        // a window still open, as one a close guard kept, stands for one saved window. A window saved twice at one place comes back once
+        val open = workspace.windows.toMutableList()
+        for (window in saved.distinct()) restore(window, open)
     }
 
     private suspend fun workspaces(): SavedWorkspaces = storage.read(workspacesFile)?.let { text ->
@@ -751,13 +760,17 @@ class RouterTab(
         storage.keep(tunnelsFile, json.encodeToString(tunnelsSerializer, tunnels))
     }
 
-    private fun restore(saved: SavedWindow) {
+    private fun restore(saved: SavedWindow, open: MutableList<WindowState>) {
         if (restoreContainers(saved)) return
         val owner = packs.firstOrNull { it.window.title == saved.title }
         val tabs = withoutOwnLinks(saved.tabs.map { windowTab(it.title, it.path, owner) })
         if (tabs.isEmpty()) return
         val paths = tabs.map { it.path }
-        if (workspace.windows.any { window -> specs[window.id]?.let { it.title == saved.title && it.tabs.map(WindowTab::path) == paths } == true }) return
+        val twin = open.firstOrNull { window -> specs[window.id]?.let { it.title == saved.title && it.tabs.map(WindowTab::path) == paths } == true }
+        if (twin != null) {
+            open -= twin
+            return
+        }
         val spec = WindowSpec(saved.title, tabs, saved.selected.coerceIn(tabs.indices), automatic = owner == null, selector = owner?.window?.selector == true)
         val window = place(spec, DpOffset(saved.x.dp, saved.y.dp), DpSize(saved.width.dp, saved.height.dp))
         window.maximized = saved.maximized

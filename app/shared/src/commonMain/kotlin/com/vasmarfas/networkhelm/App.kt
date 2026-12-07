@@ -117,6 +117,8 @@ import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
 import networkhelm.app.shared.generated.resources.main_connect_another
 import networkhelm.app.shared.generated.resources.main_connect_another_short
+import networkhelm.app.shared.generated.resources.main_tab_apart
+import networkhelm.app.shared.generated.resources.main_tab_rejoin
 import networkhelm.app.shared.generated.resources.nardy_title
 import kotlin.time.Duration.Companion.seconds
 
@@ -169,11 +171,23 @@ fun App(shell: Shell, tabsInTitle: Boolean = false) {
     }
 }
 
+// onApart: a tab dragged off the strip or sent by its menu to a window of its own
 @Composable
-fun TitleBarContent(shell: Shell, modifier: Modifier, tabs: Modifier) {
+fun TitleBarContent(shell: Shell, modifier: Modifier, tabs: Modifier, onApart: ((RouterTab) -> Unit)? = null) {
     Row(modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
         Image(appIcon(), null, Modifier.padding(horizontal = 10.dp).size(16.dp))
-        if (shell.routers.isEmpty()) Text("NetworkHelm", style = Theme.type.strong, color = Theme.palette.text, maxLines = 1) else RouterTabs(shell, tabs)
+        if (shell.routers.isEmpty()) Text("NetworkHelm", style = Theme.type.strong, color = Theme.palette.text, maxLines = 1) else RouterTabs(shell, tabs, onApart)
+    }
+}
+
+// the title of a router in a window of its own: its tab goes back to the main window by its menu, or dragged off the strip and let go
+// over that window, which onDragOut checks
+@Composable
+fun ApartTitleBarContent(shell: Shell, tab: RouterTab, modifier: Modifier, tabs: Modifier, onDragOut: () -> Unit) {
+    val rejoin = stringResource(Res.string.main_tab_rejoin)
+    Row(modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+        Image(appIcon(), null, Modifier.padding(horizontal = 10.dp).size(16.dp))
+        TabStrip(listOf(tab.title), 0, {}, tabs, menu = { listOf(rejoin to { shell.rejoin(tab) }) }, onDragOut = { onDragOut() })
     }
 }
 
@@ -183,12 +197,15 @@ fun TitleBarName(name: String, modifier: Modifier) {
 }
 
 @Composable
-private fun RouterTabs(shell: Shell, modifier: Modifier = Modifier) {
+private fun RouterTabs(shell: Shell, modifier: Modifier = Modifier, onApart: ((RouterTab) -> Unit)? = null) {
+    val apart = stringResource(Res.string.main_tab_apart)
     TabStrip(
         shell.routers.map { it.title } + stringResource(if (LocalCompact.current) Res.string.main_connect_another_short else Res.string.main_connect_another),
         shell.selected,
         { shell.selected = it },
         modifier,
+        menu = if (onApart == null) null else { index -> shell.routers.getOrNull(index)?.let { tab -> listOf(apart to { onApart(tab) }) }.orEmpty() },
+        onDragOut = if (onApart == null) null else { index -> shell.routers.getOrNull(index)?.let(onApart) },
     )
 }
 
@@ -290,7 +307,7 @@ private fun RouterArea(shell: Shell, tab: RouterTab?) {
                                 onTools = { shell.toolsShown = true },
                                 onSecure = if (each.login != null) { { shell.secure(each) } } else null,
                                 onSearch = { shell.searchShown = true },
-                                others = shell.routers.filter { it !== each && it.session.device.platform == each.session.device.platform },
+                                others = (shell.routers + shell.apart).filter { it !== each && it.session.device.platform == each.session.device.platform },
                                 release = shell.release,
                                 leaves = shell.leaving === each,
                                 onStay = shell::stay,
@@ -310,6 +327,36 @@ private fun RouterArea(shell: Shell, tab: RouterTab?) {
                 if (listed && compact && shell.connectionsShown) {
                     Box(Modifier.fillMaxSize().scrim(Theme.palette.workspace.copy(alpha = 0.6f), onDismiss = { shell.connectionsShown = false })) {
                         Connections(shell, Modifier.width(300.dp).fillMaxHeight().pointerInput(Unit) { detectTapGestures { } })
+                    }
+                }
+            }
+        }
+    }
+}
+
+// a router in a window of its own on a desktop. The dialogs of the app, the settings and the search among them, show in the main window
+@Composable
+fun ApartRouter(shell: Shell, tab: RouterTab) {
+    ShellTheme(shell) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(Theme.palette.workspace)) {
+            val compact = maxWidth < CompactWidth || maxHeight < CompactHeight
+            CompositionLocalProvider(LocalCompact provides compact) {
+                TouchMetrics(touchTarget) {
+                    HintHost {
+                        MainScreen(
+                            tab,
+                            onDisconnect = { shell.disconnect(tab) },
+                            onDetach = { window -> shell.detach(tab, window) },
+                            onAbout = { shell.about = true },
+                            onSettings = { shell.settingsShown = true },
+                            onTools = { shell.toolsShown = true },
+                            onSecure = if (tab.login != null) { { shell.secure(tab) } } else null,
+                            onSearch = { shell.searchShown = true },
+                            others = (shell.routers + shell.apart).filter { it !== tab && it.session.device.platform == tab.session.device.platform },
+                            release = shell.release,
+                            leaves = shell.leaving === tab,
+                            onStay = shell::stay,
+                        )
                     }
                 }
             }
@@ -358,7 +405,7 @@ private fun Connections(shell: Shell, modifier: Modifier) {
                 onOpen = { shell.pick(it, connect = true) },
                 onEdit = { shell.pick(it, connect = false) },
                 modifier = Modifier.weight(1f),
-                opened = { router -> shell.routers.any { it.address == router.address && (it.login?.user ?: router.user) == router.user } },
+                opened = { router -> (shell.routers + shell.apart).any { it.address == router.address && (it.login?.user ?: router.user) == router.user } },
             )
         } else {
             ConnectionSnippets(shell, Modifier.weight(1f).fillMaxWidth())
@@ -393,7 +440,7 @@ private fun ConnectionSnippets(shell: Shell, modifier: Modifier) {
         )
         SnippetPanel(shell.snippets, { snippet ->
             when {
-                everywhere -> for (console in shell.routers.flatMap { it.consoles.open }) shell.scope.launch { typeSnippet(console, snippet.text, snippet.keys) }
+                everywhere -> for (console in (shell.routers + shell.apart).flatMap { it.consoles.open }) shell.scope.launch { typeSnippet(console, snippet.text, snippet.keys) }
                 tab != null && runs -> {
                     tab.runSnippet(snippet)
                     shell.connectionsShown = false
