@@ -42,4 +42,14 @@ class SavedRoutersTest {
         assertFailsWith<IllegalStateException> { routers.save(SavedRouter("192.0.2.1", "admin")) }
         assertEquals("[{\"address\": ", storage.read("routers.json"))
     }
+
+    @Test
+    fun onlyARouterBehindARoMonAgentWritesTheFlag() = runTest {
+        val storage = MemoryStorage()
+        val routers = SavedRouters(storage)
+        routers.save(SavedRouter("192.0.2.31", "admin", Access.Tcp8291))
+        routers.save(SavedRouter("00:00:5E:00:53:A3", "admin", Access.Tcp8291, via = "192.0.2.31", romon = true))
+        assertEquals(1, Regex("\"romon\"").findAll(storage.read("routers.json").orEmpty()).count())
+        assertEquals(mapOf("192.0.2.31" to false, "00:00:5E:00:53:A3" to true), SavedRouters(storage).also { it.load() }.routers.value.associate { it.address to it.romon })
+    }
 }

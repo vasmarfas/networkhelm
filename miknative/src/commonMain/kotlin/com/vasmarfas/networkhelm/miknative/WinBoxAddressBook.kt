@@ -49,7 +49,8 @@ object WinBoxAddressBook {
     }
 
     // Export in the Tools menu of WinBox 3 (.wbx), plain even under a master password: fields of a 2-byte length, a byte of
-    // name length, the name and the value, an empty field after each session
+    // name length, the name and the value, an empty field after each session. A session of type romon takes its agent from
+    // romon-agent, the name the command line of WinBox 3 gives the agent
     private fun export(bytes: ByteArray): List<WinBoxSession> {
         val sessions = ArrayList<WinBoxSession>()
         val fields = HashMap<String, ByteArray>()
@@ -61,7 +62,8 @@ object WinBoxAddressBook {
             if (length == 0) {
                 fun text(name: String) = fields[name]?.let(ApiEncoding.Utf8::decode).orEmpty()
                 val address = text("host").trim()
-                if (address.isNotEmpty()) sessions += WinBoxSession(address, text("login"), text("pwd"), text("group"), text("note"), "")
+                val agent = if (text("type") == "romon") text("romon-agent").trim() else ""
+                if (address.isNotEmpty()) sessions += WinBoxSession(address, text("login"), text("pwd"), text("group"), text("note"), "", agent)
                 fields.clear()
                 continue
             }

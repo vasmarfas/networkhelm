@@ -206,6 +206,21 @@ class WinBoxAddressBookTest {
         assertEquals("Стойка", session.comment)
         assertEquals("", session.user)
         assertEquals("", session.password)
+        assertEquals("", session.agent)
+    }
+
+    @Test
+    fun aSessionOfRoMonKeepsItsAgentAndAnAddressSessionHasNone() {
+        val romon = exported("02:00:00:00:00:0B", "rd-test", "s3cret-A1", "Lab", "behind CHR").map { if (it.first == "type") "type" to ansi("romon") else it }
+        val sessions = read(
+            export(
+                romon + ("romon-agent" to ansi(" 192.0.2.31:8292 ")),
+                exported("192.0.2.40", "admin", null, "", "") + ("romon-agent" to ansi("192.0.2.31")),
+            ),
+        )
+        assertEquals(listOf("02:00:00:00:00:0B", "192.0.2.40"), sessions.map { it.address })
+        assertEquals(listOf("192.0.2.31:8292", ""), sessions.map { it.agent })
+        assertEquals("s3cret-A1", sessions.first().password)
     }
 
     @Test

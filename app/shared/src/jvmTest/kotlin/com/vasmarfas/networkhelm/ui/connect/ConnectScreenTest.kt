@@ -908,7 +908,7 @@ class ConnectScreenTest {
         setContent { NetworkHelmTheme(dark = true) { ConnectScreen(services, saved, rememberCoroutineScope(), TableLayouts(services.storage)) { _, _, _ -> } } }
         onNodeWithTag("address").performTextInput("192.0.2.60")
         onNodeWithTag("via").performClick()
-        onAllNodes(hasText("192.0.2.1")).onLast().performClick()
+        onNodeWithText("192.0.2.1, ProxyJump (ssh -J)").performClick()
         onNodeWithText("Save").performClick()
         waitUntil(timeoutMillis = 5_000) { saved.routers.value.any { it.address == "192.0.2.60" } }
         assertEquals("192.0.2.1", saved.routers.value.single { it.address == "192.0.2.60" }.via)

@@ -183,7 +183,8 @@
     <string name="prepare_reconnect">Connect over API-SSL</string>
     <string name="connect_import">Import</string>
     <string name="connect_imported">Imported: %1$d, skipped: %2$d</string>
-    <string name="connect_import_hint">Import takes a CSV file, a book exported from here, or the address book of WinBox with its saved passwords: Addresses.cdb or an export of WinBox 3 (.wbx).</string>
+    <string name="connect_import_hint">Import takes a CSV file, a book exported from here, or the address book of WinBox with its saved passwords: Addresses.cdb or an export of WinBox 3 (.wbx). The button beside it takes the Host entries of an OpenSSH config, ~/.ssh/config.</string>
+    <string name="connect_import_ssh">Import %1$s: each Host becomes a saved SSH host, its ProxyJump the Via router</string>
     <string name="winbox_title">Import from WinBox</string>
     <string name="winbox_intro">Sessions in the address book: %1$d. Tick the ones that come in. Routers already in the list start unticked; ticking one updates its group, comment and, if passwords come in, its password.</string>
     <string name="winbox_known">In the list</string>
@@ -216,6 +217,7 @@
     <string name="connect_file_too_big">it is larger than %1$s</string>
     <string name="error_through_missing">%1$s, the router to go through, is not in the saved list</string>
     <string name="error_through_circle">The routers to go through lead back to one of them</string>
+    <string name="error_romon_find_six">Find needs RouterOS 7 on the agent: the console of RouterOS 6 does not list the routers RoMON reaches. Type the RoMON ID of the router, /tool romon print on it shows the ID as current-id.</string>
     <string name="error_no_snmp">No SNMP answer from %1$s: the community is wrong or is not allowed to read, the agent is off or UDP 161 is closed</string>
     <string name="error_no_snmp3">No SNMPv3 answer from %1$s: the agent is off, takes only v1 and v2c, or UDP 161 is closed</string>
     <string name="error_snmp_through">SNMP goes over UDP, which the SSH tunnels through other routers do not carry</string>
@@ -238,9 +240,12 @@
     <string name="connect_snmp3_user">The user and password are those of an SNMPv3 user; with no password the agent is asked without authentication. In RouterOS the user is the name of an /snmp community, the passwords its authentication-password and encryption-password. Changing an interface or the name, contact and location of the system needs a user that may write; there is no rollback like Safe Mode.</string>
     <string name="connect_snmp3_plain">Without a privacy password every value travels unencrypted; the password itself is never sent.</string>
     <string name="connect_upnp_port">Port 1900 finds the description of the device by SSDP; another port is that of the description, as 49000 of a FRITZ!Box. The user and password are those of TR-064 where the device asks for them. Nothing is written.</string>
-    <string name="connect_via">Via router</string>
+    <string name="connect_via">Via (ProxyJump)</string>
     <string name="connect_via_direct">directly</string>
-    <string name="connect_via_hint">Directly, or through the SSH of a saved router when this one cannot be reached from here, as ssh -J does.</string>
+    <string name="connect_via_ssh">%1$s, ProxyJump (ssh -J)</string>
+    <string name="connect_via_romon">%1$s, RoMON agent</string>
+    <string name="connect_via_hint">ProxyJump, as ssh -J does: the connection goes through SSH of a saved router when this one cannot be reached from here.</string>
+    <string name="connect_romon_hint">RoMON: the agent logs in to the router behind it by its RoMON ID, written in the address as aa:bb:cc:dd:ee:ff, over port 8291 of the agent. The user and password are those of that router. Find lists the routers the agent reaches.</string>
     <string name="connect_keenetic_ssh">SSH</string>
     <string name="connect_keenetic_ssh_hint">Address and port of SSH of the router for its command line, as from the home network or a port forwarded to it, with the same user and password. KeenDNS and CrazeDNS carry HTTPS only; without SSH the command line goes over the web interface.</string>
     <string name="connect_encoding">Encoding</string>

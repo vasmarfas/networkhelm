@@ -3,6 +3,7 @@ package com.vasmarfas.networkhelm.app
 import com.vasmarfas.networkhelm.discovery.Found
 import com.vasmarfas.networkhelm.discovery.MndpSighting
 import com.vasmarfas.networkhelm.discovery.scan as sweep
+import com.vasmarfas.networkhelm.miknative.RomonTarget
 import com.vasmarfas.networkhelm.miknative.WinBoxAddressBook
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
@@ -49,6 +50,8 @@ class Services(
     val browserAccess: BrowserAccess? = null,
     val scan: ((List<String>) -> Flow<Found>)? = { sweep(it) },
     val sshAgent: Boolean = false,
+    // where the import of ssh_config takes ~/.ssh/config without a dialog and follows its Include and IdentityFile
+    val sshHome: SshHome? = null,
     // the app draws through the graphics card and can draw in memory from the next start instead
     val renderChoice: Boolean = false,
     val connectOpenWrt: suspend (OpenWrtLogin, TrustPolicy) -> DeviceSession = { login, trust ->
@@ -62,6 +65,8 @@ class Services(
     // iOS does not tell apps the MAC of the device, and the router sends its answers of MAC-Telnet to the MAC the client names
     val typedMac: Boolean = false,
     val connectTcp8291: (suspend (host: String, port: Int, user: String, pass: String, encoding: ApiEncoding, radius: Boolean, scope: CoroutineScope) -> DeviceSession)? = null,
+    // the agent at host and port logs in with user and pass, the session is that of the target behind it
+    val connectRomon: (suspend (host: String, port: Int, user: String, pass: String, target: RomonTarget, encoding: ApiEncoding, scope: CoroutineScope) -> DeviceSession)? = null,
     val readWinBoxBook: (ByteArray) -> List<WinBoxSession>? = WinBoxAddressBook::read,
     val releases: (suspend () -> String?)? = null,
     val changelog: (suspend (version: String) -> String?)? = null,

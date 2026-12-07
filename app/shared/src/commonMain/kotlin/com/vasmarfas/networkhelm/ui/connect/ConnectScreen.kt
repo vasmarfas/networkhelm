@@ -57,6 +57,7 @@ import com.composables.icons.lucide.Package
 import com.composables.icons.lucide.PanelBottom
 import com.composables.icons.lucide.PanelRight
 import com.composables.icons.lucide.Settings
+import com.composables.icons.lucide.SquareTerminal
 import com.composables.icons.lucide.Upload
 import com.composables.icons.lucide.Wrench
 import com.composables.icons.lucide.X
@@ -146,6 +147,7 @@ import networkhelm.app.shared.generated.resources.connect_group
 import networkhelm.app.shared.generated.resources.connect_group_hint
 import networkhelm.app.shared.generated.resources.connect_import
 import networkhelm.app.shared.generated.resources.connect_import_hint
+import networkhelm.app.shared.generated.resources.connect_import_ssh
 import networkhelm.app.shared.generated.resources.connect_imported
 import networkhelm.app.shared.generated.resources.connect_in_groups
 import networkhelm.app.shared.generated.resources.connect_tree
@@ -180,6 +182,9 @@ import networkhelm.app.shared.generated.resources.scan_ports
 import networkhelm.app.shared.generated.resources.scan_running
 import networkhelm.app.shared.generated.resources.scan_start
 import networkhelm.app.shared.generated.resources.scan_stop
+import networkhelm.app.shared.generated.resources.search_find
+import networkhelm.app.shared.generated.resources.search_nothing
+import networkhelm.app.shared.generated.resources.search_running
 import networkhelm.app.shared.generated.resources.connect_browser_shut
 import networkhelm.app.shared.generated.resources.connect_community
 import networkhelm.app.shared.generated.resources.connect_open_file
@@ -197,6 +202,7 @@ import networkhelm.app.shared.generated.resources.connect_radius
 import networkhelm.app.shared.generated.resources.connect_remember
 import networkhelm.app.shared.generated.resources.connect_remember_community
 import networkhelm.app.shared.generated.resources.connect_remove
+import networkhelm.app.shared.generated.resources.connect_romon_hint
 import networkhelm.app.shared.generated.resources.connect_save
 import networkhelm.app.shared.generated.resources.connect_saved
 import networkhelm.app.shared.generated.resources.connect_snmp3_auth
@@ -218,6 +224,8 @@ import networkhelm.app.shared.generated.resources.connect_keenetic_ssh_hint
 import networkhelm.app.shared.generated.resources.connect_via
 import networkhelm.app.shared.generated.resources.connect_via_direct
 import networkhelm.app.shared.generated.resources.connect_via_hint
+import networkhelm.app.shared.generated.resources.connect_via_romon
+import networkhelm.app.shared.generated.resources.connect_via_ssh
 import networkhelm.app.shared.generated.resources.connect_vyos_key
 import networkhelm.app.shared.generated.resources.encoding_cp1251
 import networkhelm.app.shared.generated.resources.encoding_utf8
@@ -240,6 +248,7 @@ import networkhelm.app.shared.generated.resources.error_not_config
 import networkhelm.app.shared.generated.resources.error_other
 import networkhelm.app.shared.generated.resources.error_own_mac
 import networkhelm.app.shared.generated.resources.error_port
+import networkhelm.app.shared.generated.resources.error_romon_find_six
 import networkhelm.app.shared.generated.resources.error_through_circle
 import networkhelm.app.shared.generated.resources.error_through_missing
 import networkhelm.app.shared.generated.resources.error_refused
@@ -368,11 +377,12 @@ fun ConnectScreen(
             CompositionLocalProvider(LocalSubmit provides { if (state.connecting == null) state.connect(onConnected) }) {
                 Form(
                     state,
-                    saved.routers.collectAsState().value.map { it.address }.distinct(),
+                    saved.routers.collectAsState().value,
                     onConnect = { state.connect(onConnected) },
                     onSave = { ui.launch { state.save() } },
                     onOpenFile = { ui.launch { state.openFiles(exchange.pick(), onConnected) } },
                     onKey = { ui.launch { exchange.pick().firstOrNull()?.let { state.takeKey(it) } } },
+                    onFind = { ui.launch { state.findRomon() } },
                     modifier = modifier,
                     fill = fill,
                 )
@@ -387,6 +397,7 @@ fun ConnectScreen(
                 onConnect = { state.connect(onConnected) },
                 onRemove = { router -> ui.launch { state.remove(router) } },
                 onImport = { ui.launch { state.import(exchange.pick()) } },
+                onImportSsh = { ui.launch { state.importSsh(exchange) } },
                 onExport = { state.sealing = Sealing.Export },
                 onVersions = onVersions,
                 beside = beside,
@@ -521,11 +532,12 @@ private fun Status(state: ConnectState) {
 @Composable
 private fun Form(
     state: ConnectState,
-    saved: List<String>,
+    saved: List<SavedRouter>,
     onConnect: () -> Unit,
     onSave: () -> Unit,
     onOpenFile: () -> Unit,
     onKey: () -> Unit,
+    onFind: () -> Unit,
     modifier: Modifier,
     fill: Boolean,
 ) {
@@ -535,7 +547,7 @@ private fun Form(
     val field = if (fill) Modifier.fillMaxWidth() else Modifier.width(300.dp)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Labeled(stringResource(Res.string.connect_address)) {
-            TextField(state.address, field.testTag("address"), placeholder = stringResource(Res.string.connect_address_hint))
+            TextField(state.address, field.testTag("address"), placeholder = if (state.romon) "aa:bb:cc:dd:ee:ff" else stringResource(Res.string.connect_address_hint))
         }
         Labeled(stringResource(Res.string.connect_platform)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -556,7 +568,7 @@ private fun Form(
         if (unverified != null) Labeled("") {
             Text(stringResource(Res.string.connect_unverified, unverified), Modifier.testTag("platform-unverified"), color = palette.muted, style = Theme.type.small)
         }
-        if (state.protocol != Access.MacTelnet) {
+        if (state.protocol != Access.MacTelnet && !state.romon) {
             Labeled(stringResource(Res.string.connect_port)) {
                 TextField(
                     state.port,
@@ -589,7 +601,7 @@ private fun Form(
                 Text(stringResource(if (community) Res.string.connect_remember_community else Res.string.connect_remember), Modifier.clickable { state.remember = !state.remember }.hand(), color = palette.muted)
             }
         }
-        if (state.protocol == Access.Tcp8291 || state.protocol == Access.MacTelnet) {
+        if ((state.protocol == Access.Tcp8291 && !state.romon) || state.protocol == Access.MacTelnet) {
             Labeled("") {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Checkbox(state.radius, { state.radius = it }, Modifier.testTag("radius"))
@@ -623,14 +635,28 @@ private fun Form(
         if (state.keyEncrypted) {
             Labeled(stringResource(Res.string.connect_ssh_passphrase)) { SecretField(state.passphrase, field.testTag("ssh-passphrase")) }
         }
-        val through = saved.filter { it != state.fullAddress() }
+        // a router saved by its MAC address or RoMON id is reached neither over SSH nor over RoMON
+        val through = saved.filter { it.address != state.fullAddress() && it.protocol != Access.MacTelnet && !it.romon }
+        val agents = if (state.romonAvailable) through.filter { it.protocol.kind == DeviceKind.RouterOs } else emptyList()
         if (tcpListening && state.protocol != Access.Snmp && state.protocol != Access.Snmp3 && (through.isNotEmpty() || state.via.isNotEmpty())) {
             Labeled(stringResource(Res.string.connect_via)) {
-                val direct = stringResource(Res.string.connect_via_direct)
-                val choices = listOf("") + through
-                Select(state.via, choices, { it.ifEmpty { direct } }, { state.via = it }, field.testTag("via"))
+                val choices = (listOf("" to false) + through.map { it.address to false } + agents.map { it.address to true }).distinct()
+                Select(
+                    state.via to state.romon,
+                    choices,
+                    { (address, romon) ->
+                        when {
+                            address.isEmpty() -> stringResource(Res.string.connect_via_direct)
+                            romon -> stringResource(Res.string.connect_via_romon, address)
+                            else -> stringResource(Res.string.connect_via_ssh, address)
+                        }
+                    },
+                    { (address, romon) -> state.pickVia(address, romon) },
+                    field.testTag("via"),
+                )
             }
-            Labeled("") { Text(stringResource(Res.string.connect_via_hint), color = palette.muted, style = Theme.type.small) }
+            Labeled("") { Text(stringResource(if (state.romon) Res.string.connect_romon_hint else Res.string.connect_via_hint), color = palette.muted, style = Theme.type.small) }
+            if (state.romon) RomonFound(state, onFind)
         }
         if (state.kind == DeviceKind.Keenetic && state.protocol != Access.KeeneticSsh) {
             Labeled(stringResource(Res.string.connect_keenetic_ssh)) { TextField(state.sshAddress, field.testTag("keenetic-ssh"), placeholder = "192.0.2.1:22", mono = true) }
@@ -702,6 +728,35 @@ private fun Form(
     }
 }
 
+// a found router puts its RoMON id into the address
+@Composable
+private fun RomonFound(state: ConnectState, onFind: () -> Unit) {
+    val palette = Theme.palette
+    val found = state.romonFound
+    Labeled("") {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(stringResource(Res.string.search_find), onFind, Modifier.testTag("romon-find"), enabled = !state.romonFinding)
+                when {
+                    state.romonFinding -> Text(stringResource(Res.string.search_running, found?.size ?: 0), color = palette.muted, style = Theme.type.small)
+                    found?.isEmpty() == true -> Text(stringResource(Res.string.search_nothing), color = palette.muted, style = Theme.type.small)
+                }
+            }
+            for (item in found.orEmpty()) {
+                val id = item["address"].orEmpty()
+                Row(
+                    Modifier.clickable { state.address.setTextAndPlaceCursorAtEnd(id) }.hand().testTag("romon-found"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(id, style = Theme.type.mono)
+                    Text(listOf("identity", "version", "board").mapNotNull { item[it]?.takeIf(String::isNotEmpty) }.joinToString(", "), color = palette.muted, singleLine = true)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Header(onAbout: () -> Unit, onSettings: () -> Unit, onTools: () -> Unit, modifier: Modifier = Modifier, icons: Boolean = false) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -735,6 +790,7 @@ private fun Lists(
     onConnect: () -> Unit,
     onRemove: (SavedRouter) -> Unit,
     onImport: () -> Unit,
+    onImportSsh: () -> Unit,
     onExport: () -> Unit,
     onVersions: (() -> Unit)?,
     beside: Boolean,
@@ -756,7 +812,7 @@ private fun Lists(
     Column(modifier) {
         BoxWithConstraints {
             // a narrow list beside the form has no room for the words of its buttons next to the tabs
-            val narrow = compact || maxWidth < 560.dp
+            val narrow = compact || maxWidth < 600.dp
             Row(Modifier.padding(start = 4.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 val tabs = listOf(stringResource(Res.string.connect_saved), stringResource(Res.string.connect_neighbors)) +
                     listOfNotNull(stringResource(Res.string.connect_scan).takeIf { services.scan != null })
@@ -791,16 +847,19 @@ private fun Lists(
                         }
                     }
                     val import = stringResource(Res.string.connect_import)
+                    val importSsh = stringResource(Res.string.connect_import_ssh, if (services.sshHome != null) "~/.ssh/config" else "ssh_config")
                     val export = stringResource(Res.string.connect_export)
                     val versions = stringResource(Res.string.versions_title)
                     val checkable = onVersions?.takeIf { routers.any { it.protocol.kind == DeviceKind.RouterOs } }
                     if (narrow) {
                         if (checkable != null) IconButton(Lucide.Package, versions, checkable, Modifier.testTag("versions-open"))
                         IconButton(Lucide.Upload, import, onImport, Modifier.testTag("import"))
+                        IconButton(Lucide.SquareTerminal, importSsh, onImportSsh, Modifier.testTag("import-ssh"))
                         if (canSeal) IconButton(Lucide.Download, export, onExport, Modifier.testTag("export"))
                     } else {
                         if (checkable != null) ToolbarButton(versions, Lucide.Package, checkable, Modifier.testTag("versions-open"))
                         ToolbarButton(import, Lucide.Upload, onImport, Modifier.testTag("import"))
+                        ToolbarButton(importSsh, Lucide.SquareTerminal, onImportSsh, Modifier.testTag("import-ssh"), iconOnly = true)
                         if (canSeal) ToolbarButton(export, Lucide.Download, onExport, Modifier.testTag("export"))
                     }
                 }
@@ -1178,6 +1237,7 @@ internal fun problemText(problem: Problem): String = when (problem) {
     is Problem.Unreadable -> stringResource(Res.string.error_unreadable, problem.file, problem.message)
     is Problem.ThroughMissing -> stringResource(Res.string.error_through_missing, problem.address)
     Problem.ThroughCircle -> stringResource(Res.string.error_through_circle)
+    Problem.RomonFindSix -> stringResource(Res.string.error_romon_find_six)
     is Problem.NoSnmp -> stringResource(if (problem.v3) Res.string.error_no_snmp3 else Res.string.error_no_snmp, problem.host)
     Problem.SnmpThrough -> stringResource(Res.string.error_snmp_through)
     is Problem.NoUpnp -> stringResource(Res.string.error_no_upnp, problem.host)

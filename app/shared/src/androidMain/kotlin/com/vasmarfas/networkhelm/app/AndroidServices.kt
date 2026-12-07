@@ -32,6 +32,7 @@ fun androidServices(context: Context): Services {
         connectOpenWrt = ::connectOpenWrtWithForms,
         connect = { login, trust, scope -> connectWithSsh(login, trust, scope, schemas, login.nativeSide(scope)) },
         connectTcp8291 = { host, port, user, pass, encoding, radius, scope -> connectNativeHost(host, port, user, pass, encoding, scope, radius, schemas, storage) },
+        connectRomon = { host, port, user, pass, target, encoding, scope -> connectNativeHost(host, port, user, pass, encoding, scope, schemaCache = schemas, via = target) },
         releases = ::fetchReleases,
         changelog = ::fetchChangelog,
         localNetwork = { localNetworkAllowed(context) },

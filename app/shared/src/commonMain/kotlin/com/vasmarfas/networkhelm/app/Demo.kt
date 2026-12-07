@@ -5,13 +5,14 @@ import com.vasmarfas.networkhelm.demo.demoRouter
 import com.vasmarfas.networkhelm.model.Platform
 
 fun Services.withDemo(): Services = Services(
-    storage, trust, neighbors, secrets, refreshNeighbors, localNetwork, browserAccess, scan, sshAgent,
+    storage, trust, neighbors, secrets, refreshNeighbors, localNetwork, browserAccess, scan, sshAgent, sshHome,
     connectOpenWrt = { login, trust -> demoRouter(login.host) ?: connectOpenWrt(login, trust) },
     connectLogin = { login, trust -> demoRouter(login.host) ?: connectLogin(login, trust) },
     networkInterfaces = networkInterfaces,
     connectMacTelnet = connectMacTelnet,
     typedMac = typedMac,
     connectTcp8291 = connectTcp8291,
+    connectRomon = connectRomon,
     readWinBoxBook = readWinBoxBook,
     connect = { login, trust, scope -> demoRouter(login.host) ?: connect(login, trust, scope) },
     standalone = standalone,

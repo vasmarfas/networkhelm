@@ -26,7 +26,8 @@ import com.vasmarfas.networkhelm.uidefs.WebAccess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-// known is where the device of a login over the console waits for the next login
+// known is where the device of a login over the console waits for the next login. With via the host is the RoMON agent,
+// and the session is that of the router behind it
 suspend fun connectNativeHost(
     host: String,
     port: Int,
@@ -37,16 +38,17 @@ suspend fun connectNativeHost(
     radius: Boolean = false,
     schemaCache: SchemaCache = MemorySchemaCache(),
     known: TextStore? = null,
+    via: RomonTarget? = null,
 ): DeviceSession {
     stage(Stage.LoggingIn)
-    val native = connectNative(host, user, password, scope, port, radius = radius)
+    val native = connectNative(host, user, password, scope, port, via, radius)
     val side = native.side(port)
-    val web = WebAccess(host) { webPort -> openTcp(host, webPort) }.takeIf { host != Jump.LOOPBACK }
+    val web = WebAccess(host) { webPort -> openTcp(host, webPort) }.takeIf { host != Jump.LOOPBACK && via == null }
     // one console for an account of RADIUS, so that it takes two sessions of the server with the login of the windows
     val consoles = if (radius) 1 else CONSOLES
     val name = knownName(host, port, user)
     // a router behind another one comes at a port of the tunnel that changes with every login
-    val kept = known?.takeIf { host != Jump.LOOPBACK }
+    val kept = known?.takeIf { host != Jump.LOOPBACK && via == null }
     if (kept != null) {
         val session = try {
             connectRouterOsKnown(native, kept, name, side, port, scope, schemaCache, encoding, web, consoles)
@@ -63,7 +65,7 @@ suspend fun connectNativeHost(
         }
         if (session != null) return session
     }
-    val session = consoleHost(native, user, encoding, scope, DeviceInfo(Platform.Ssh, "RouterOS", "TCP 8291", "", "", emptySet(), setOf("read", "write")), schemaCache, web, side, consoles)
+    val session = consoleHost(native, via?.user ?: user, encoding, scope, DeviceInfo(Platform.Ssh, "RouterOS", "TCP 8291", "", "", emptySet(), setOf("read", "write")), schemaCache, web, side, consoles)
     if (kept != null && session is RouterOsSession) scope.launch { rememberRouterOs(session, kept, name, side, port) }
     return session
 }

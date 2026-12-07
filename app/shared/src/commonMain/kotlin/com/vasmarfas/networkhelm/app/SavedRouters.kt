@@ -31,6 +31,8 @@ data class SavedRouter(
     val encoding: ApiEncoding = ApiEncoding.Utf8,
     val agent: Boolean = false,
     val via: String = "",
+    // via is the RoMON agent, and the address is the RoMON id of the router behind it. Left out while off, as radius
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val romon: Boolean = false,
     val snmpAuth: AuthProtocol = AuthProtocol.Sha1,
     val snmpPriv: PrivProtocol = PrivProtocol.Aes,
     // the address and port of SSH of a Keenetic, for its command line

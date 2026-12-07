@@ -183,7 +183,8 @@
     <string name="prepare_reconnect">Подключиться по API-SSL</string>
     <string name="connect_import">Импорт</string>
     <string name="connect_imported">Импортировано: %1$d, пропущено: %2$d</string>
-    <string name="connect_import_hint">Импорт принимает файл CSV, книгу, экспортированную отсюда, или адресную книгу WinBox вместе с сохранёнными паролями: Addresses.cdb или экспорт WinBox 3 (.wbx).</string>
+    <string name="connect_import_hint">Импорт принимает файл CSV, книгу, экспортированную отсюда, или адресную книгу WinBox вместе с сохранёнными паролями: Addresses.cdb или экспорт WinBox 3 (.wbx). Кнопка рядом берёт записи Host из конфигурации OpenSSH, ~/.ssh/config.</string>
+    <string name="connect_import_ssh">Импорт %1$s: каждый Host становится сохранённым хостом SSH, его ProxyJump идёт в поле Через</string>
     <string name="winbox_title">Импорт из WinBox</string>
     <string name="winbox_intro">Записей в адресной книге: %1$d. Отметьте те, которые нужно импортировать. Роутеры, которые уже есть в списке, изначально не отмечены; если отметить такой, обновятся его группа, комментарий и, если импортируются пароли, пароль.</string>
     <string name="winbox_known">Уже в списке</string>
@@ -216,6 +217,7 @@
     <string name="connect_file_too_big">размер больше %1$s</string>
     <string name="error_through_missing">Роутера %1$s, через который нужно пройти, нет в сохранённых</string>
     <string name="error_through_circle">Роутеры, через которые нужно пройти, ведут по кругу</string>
+    <string name="error_romon_find_six">Поиску нужна RouterOS 7 на агенте: консоль RouterOS 6 не перечисляет роутеры, до которых достаёт RoMON. Введите RoMON ID роутера, /tool romon print на нём показывает его в поле current-id.</string>
     <string name="error_no_snmp">%1$s не ответил по SNMP: неверная community или у неё нет права чтения, агент выключен или закрыт UDP 161</string>
     <string name="error_no_snmp3">%1$s не ответил по SNMPv3: агент выключен, понимает только v1 и v2c или закрыт UDP 161</string>
     <string name="error_snmp_through">SNMP идёт по UDP, а туннели SSH через другие роутеры его не пропускают</string>
@@ -238,9 +240,12 @@
     <string name="connect_snmp3_user">Пользователь и пароль — учётные данные пользователя SNMPv3; без пароля агент опрашивается без аутентификации. В RouterOS пользователь — имя записи /snmp community, пароли — её authentication-password и encryption-password. Чтобы менять интерфейс или имя, контакт и место системы, нужен пользователь с правом записи; отката, как у Safe Mode, нет.</string>
     <string name="connect_snmp3_plain">Без пароля шифрования все значения идут по сети открытым текстом; сам пароль по сети не передаётся.</string>
     <string name="connect_upnp_port">На порту 1900 описание устройства ищется через SSDP; другой порт — это порт самого описания, у FRITZ!Box 49000. Пользователь и пароль — для TR-064, если устройство их спрашивает. Ничего не записывается.</string>
-    <string name="connect_via">Через роутер</string>
+    <string name="connect_via">Через (ProxyJump)</string>
     <string name="connect_via_direct">напрямую</string>
-    <string name="connect_via_hint">Напрямую или через SSH сохранённого роутера, как делает ssh -J, — когда до нужного роутера отсюда не добраться.</string>
+    <string name="connect_via_ssh">%1$s, ProxyJump (ssh -J)</string>
+    <string name="connect_via_romon">%1$s, агент RoMON</string>
+    <string name="connect_via_hint">ProxyJump, как ssh -J: подключение идёт через SSH сохранённого роутера, когда до этого роутера отсюда не добраться.</string>
+    <string name="connect_romon_hint">RoMON: агент входит на роутер за ним по его RoMON ID, в адресе он пишется как aa:bb:cc:dd:ee:ff, через порт 8291 агента. Пользователь и пароль от этого роутера. Кнопка Найти показывает роутеры, до которых достаёт агент.</string>
     <string name="connect_keenetic_ssh">SSH</string>
     <string name="connect_keenetic_ssh_hint">Адрес и порт SSH роутера для командной строки — из домашней сети или проброшенный порт, с тем же пользователем и паролем. KeenDNS и CrazeDNS пропускают только HTTPS; без SSH командная строка работает через веб-интерфейс.</string>
     <string name="connect_encoding">Кодировка</string>

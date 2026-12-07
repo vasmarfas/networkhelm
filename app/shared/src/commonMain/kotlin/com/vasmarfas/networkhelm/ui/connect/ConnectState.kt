@@ -19,6 +19,7 @@ import com.vasmarfas.networkhelm.app.SavedRouters
 import com.vasmarfas.networkhelm.app.SealedBook
 import com.vasmarfas.networkhelm.app.Secrets
 import com.vasmarfas.networkhelm.app.Services
+import com.vasmarfas.networkhelm.app.SshConfig
 import com.vasmarfas.networkhelm.app.folderOf
 import com.vasmarfas.networkhelm.app.formatAddress
 import com.vasmarfas.networkhelm.app.isMacAddress
@@ -28,16 +29,21 @@ import com.vasmarfas.networkhelm.app.passwordKey
 import com.vasmarfas.networkhelm.app.savedRouterOf
 import com.vasmarfas.networkhelm.app.seal
 import com.vasmarfas.networkhelm.app.snmpPrivacyKey
+import com.vasmarfas.networkhelm.app.sshImport
 import com.vasmarfas.networkhelm.app.sshKeyKey
 import com.vasmarfas.networkhelm.app.sshPassphraseKey
 import com.vasmarfas.networkhelm.app.unseal
 import com.vasmarfas.networkhelm.demo.demoHosts
+import com.vasmarfas.networkhelm.miknative.RomonTarget
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
+import com.vasmarfas.networkhelm.model.Item
+import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.offline.openConfig
 import com.vasmarfas.networkhelm.openwrt.OpenWrtLogin
 import com.vasmarfas.networkhelm.routeros.LoginTimeoutException
 import com.vasmarfas.networkhelm.routeros.RouterOsLogin
+import com.vasmarfas.networkhelm.routeros.RouterOsVersion
 import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
 import com.vasmarfas.networkhelm.routeros.api.ApiTrapException
 import com.vasmarfas.networkhelm.session.DeviceSession
@@ -141,6 +147,8 @@ sealed interface Problem {
     class ThroughMissing(val address: String) : Problem
 
     data object ThroughCircle : Problem
+
+    data object RomonFindSix : Problem
 
     class NotConfig(val file: String) : Problem
 
@@ -263,6 +271,15 @@ class ConnectState(
     var agent by mutableStateOf(false)
     var radius by mutableStateOf(false)
     var via by mutableStateOf("")
+    // via is the RoMON agent, and the address is the RoMON id of the router behind it
+    var romon by mutableStateOf(false)
+        private set
+    val romonAvailable: Boolean get() = services.connectRomon != null
+    // the routers the agent found over RoMON by their RoMON id, null before a search
+    var romonFound by mutableStateOf<List<Item>?>(null)
+        private set
+    var romonFinding by mutableStateOf(false)
+        private set
     val sshAddress = TextFieldState()
     val agentAvailable: Boolean get() = services.sshAgent
     var snmpAuth by mutableStateOf(AuthProtocol.Sha1)
@@ -295,7 +312,7 @@ class ConnectState(
             launch {
                 snapshotFlow { address.text.toString() }.collect { text ->
                     val isMac = isMacAddress(text.trim())
-                    if (isMac && services.connectMacTelnet != null) {
+                    if (isMac && services.connectMacTelnet != null && !romon) {
                         kind = DeviceKind.RouterOs
                         protocol = Access.MacTelnet
                     } else if (protocol == Access.MacTelnet && !isMac) {
@@ -335,6 +352,8 @@ class ConnectState(
         agent = router.agent
         radius = router.radius
         via = router.via
+        romon = router.romon
+        romonFound = null
         sshAddress.setTextAndPlaceCursorAtEnd(router.ssh)
         snmpAuth = router.snmpAuth
         snmpPriv = router.snmpPriv
@@ -374,7 +393,26 @@ class ConnectState(
             kind = DeviceKind.RouterOs
             protocol = Access.MacTelnet
         }
+        leaveRomon()
         problem = null
+    }
+
+    // RoMON reaches the router over port 8291 of the agent, with the RoMON id of the router in the address
+    fun pickVia(address: String, romon: Boolean) {
+        via = address
+        this.romon = romon && address.isNotEmpty()
+        romonFound = null
+        if (this.romon) {
+            kindPicked = true
+            protocolPicked = true
+            kind = DeviceKind.RouterOs
+            protocol = Access.Tcp8291
+            port.setTextAndPlaceCursorAtEnd("")
+        }
+    }
+
+    private fun leaveRomon() {
+        if (romon && protocol != Access.Tcp8291) pickVia("", false)
     }
 
     fun pick(kind: DeviceKind) {
@@ -385,6 +423,7 @@ class ConnectState(
             protocol = firstOpen(kind)
             port.setTextAndPlaceCursorAtEnd("")
         }
+        leaveRomon()
     }
 
     fun pick(protocol: Access) {
@@ -393,6 +432,7 @@ class ConnectState(
         kind = protocol.kind
         if (protocol != this.protocol) port.setTextAndPlaceCursorAtEnd("")
         this.protocol = protocol
+        leaveRomon()
     }
 
     // MAC-Telnet is not probed and takes a MAC address, so it is never the answer for an address that gave none
@@ -458,7 +498,7 @@ class ConnectState(
             return
         }
         val access = protocol
-        if (access == Access.MacTelnet && !isMac) {
+        if ((access == Access.MacTelnet || romon) && !isMac) {
             problem = Problem.Address
             return
         }
@@ -474,7 +514,7 @@ class ConnectState(
             problem = Problem.MacTelnetNoInterface
             return
         }
-        if (access == Access.Tcp8291 && services.connectTcp8291 == null) {
+        if (access == Access.Tcp8291 && (if (romon) services.connectRomon else services.connectTcp8291) == null) {
             problem = Problem.Tcp8291Unsupported
             return
         }
@@ -483,15 +523,22 @@ class ConnectState(
             problem = Problem.Unsupported("a page in a browser can send HTTP requests only")
             return
         }
-        val host = target?.host ?: typed
-        val port = target?.port ?: access.defaultPort
+        // RoMON goes to port 8291 of the agent, through the via of the agent
+        val romonAgent = if (romon) saved.routers.value.firstOrNull { it.address == via } else null
+        if (romon && romonAgent == null) {
+            problem = Problem.ThroughMissing(via)
+            return
+        }
+        val reached = romonAgent?.let { parseAddress(it.address) }
+        val host = reached?.host ?: target?.host ?: typed
+        val port = (if (romonAgent == null) target?.port else reached?.port?.takeIf { romonAgent.protocol == Access.Tcp8291 }) ?: access.defaultPort
         val name = user.text.toString()
         val secret = password.text.toString()
         val chosen = key
         val phrase = passphrase.text.toString().takeIf { keyEncrypted }
         val byAgent = agent && services.sshAgent
         val asRadius = radius
-        val through = via
+        val through = romonAgent?.via ?: via
         val hidden = snmpPrivacy
         val snmp = SnmpUser(name, snmpAuth.takeIf { secret.isNotEmpty() }, secret, snmpPriv.takeIf { hidden != null }, hidden.orEmpty())
         problem = null
@@ -509,6 +556,8 @@ class ConnectState(
                 if ((access == Access.Snmp || access == Access.Snmp3) && through.isNotEmpty()) throw ThroughFailure(Problem.SnmpThrough)
                 if (access == Access.Upnp && port == Access.Upnp.defaultPort && through.isNotEmpty()) throw ThroughFailure(Problem.UpnpThrough)
                 val trust = TrustPolicy(services.trust, ::ask)
+                var agentPassword = ""
+                if (romonAgent != null) secretly { secrets -> agentPassword = secrets.get(passwordKey(romonAgent.address, romonAgent.user)).orEmpty() }
                 jump = if (through.isEmpty()) null else Jump.open(hops(through), trust, scope + Dispatchers.Default)
                 val reach = jump?.let { trust.through(it.leads) } ?: trust
                 val toHost = if (jump == null) host else Jump.LOOPBACK
@@ -527,6 +576,11 @@ class ConnectState(
                             val connector = services.connectMacTelnet
                                 ?: throw DeviceException(ErrorCategory.Unsupported, "MAC-Telnet")
                             connector(typed, name, password, if (services.typedMac) ownMac.text.toString().trim() else selectedInterface.ifEmpty { null }, encoding, asRadius, scope + Dispatchers.Default)
+                        }
+                        romonAgent != null -> {
+                            val connector = services.connectRomon
+                                ?: throw DeviceException(ErrorCategory.Unsupported, "RoMON")
+                            connector(toHost, toPort, romonAgent.user, agentPassword, RomonTarget(romonId(typed), name, password), encoding, scope + Dispatchers.Default)
                         }
                         access == Access.Tcp8291 -> {
                             val connector = services.connectTcp8291
@@ -657,7 +711,7 @@ class ConnectState(
             return
         }
         val ssh = if (protocol.kind == DeviceKind.Keenetic) sshAddress.text.toString().trim() else ""
-        val router = SavedRouter(fullAddress(), user.text.toString(), protocol, folderOf(group.text.toString()), comment.text.toString().trim(), encoding, agent, via, snmpAuth, snmpPriv, ssh, radius)
+        val router = SavedRouter(fullAddress(), user.text.toString(), protocol, folderOf(group.text.toString()), comment.text.toString().trim(), encoding, agent, via, romon, snmpAuth, snmpPriv, ssh, radius)
         if (parseAddress(router.address) == null && !isMacAddress(router.address)) {
             problem = Problem.Address
             return
@@ -782,6 +836,77 @@ class ConnectState(
             if (taken + skipped == 0) return
         }
         imported = taken to skipped
+    }
+
+    // ~/.ssh/config where the app sees the files of the computer, with its Include and IdentityFile, or a file the user picks
+    suspend fun importSsh(exchange: FileExchange) {
+        val home = services.sshHome
+        val file = home?.files?.invoke(SSH_CONFIG)?.firstOrNull() ?: exchange.pick().firstOrNull() ?: return
+        val text = contents(file)?.decodeToString() ?: return
+        suspend fun files(path: String) = home?.files?.invoke(path).orEmpty()
+        val found = sshImport(SshConfig.read(text) { path -> files(path).mapNotNull { contents(it)?.decodeToString() } }, home?.user.orEmpty())
+        var taken = 0
+        keeping {
+            for (router in found.routers) {
+                val known = saved.routers.value.firstOrNull { it.address == router.address && it.user == router.user }
+                saved.save(known?.copy(via = known.via.ifEmpty { router.via }, comment = known.comment.ifEmpty { router.comment }) ?: router)
+                taken++
+                val identity = found.identities[router.address to router.user]?.let { files(it).firstOrNull() } ?: continue
+                val bytes = contents(identity) ?: continue
+                val key = sshKeyKey(router.address, router.user)
+                // a key the user chose for the router stays
+                secretly { secrets -> if (secrets.get(key) == null) secrets.put(key, identity.name + ":" + Base64.encode(bytes)) }
+            }
+        }
+        imported = taken to found.skipped
+    }
+
+    // the agent in via lists the routers it reaches over RoMON for five seconds, as the Discovery of RouterOS does
+    suspend fun findRomon() {
+        val romonAgent = saved.routers.value.firstOrNull { it.address == via }
+        if (romonAgent == null) {
+            problem = Problem.ThroughMissing(via)
+            return
+        }
+        val connector = services.connectTcp8291 ?: return
+        val reached = parseAddress(romonAgent.address) ?: return
+        val port = reached.port?.takeIf { romonAgent.protocol == Access.Tcp8291 } ?: Access.Tcp8291.defaultPort
+        var password = ""
+        secretly { secrets -> password = secrets.get(passwordKey(romonAgent.address, romonAgent.user)).orEmpty() }
+        problem = null
+        romonFinding = true
+        val found = LinkedHashMap<String, Item>()
+        romonFound = emptyList()
+        var jump: Jump? = null
+        try {
+            jump = if (romonAgent.via.isEmpty()) null else Jump.open(hops(romonAgent.via), TrustPolicy(services.trust, ::ask), scope + Dispatchers.Default)
+            val toHost = if (jump == null) reached.host else Jump.LOOPBACK
+            val session = connector(toHost, jump?.tunnel(reached.host, port) ?: port, romonAgent.user, password, romonAgent.encoding, romonAgent.radius, scope + Dispatchers.Default)
+            try {
+                // the console of RouterOS 6 lists no RoMON neighbours, neither as rows nor as text
+                if ((RouterOsVersion.parse(session.device.version)?.major ?: 7) < 7) {
+                    romonFound = null
+                    problem = Problem.RomonFindSix
+                    return
+                }
+                session.run(MenuPath.parse("tool/romon"), "discover", mapOf("duration" to "5s")).collect { item ->
+                    val id = item["address"] ?: return@collect
+                    found[id] = item
+                    romonFound = found.values.toList()
+                }
+            } finally {
+                session.close()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ThroughFailure) {
+            problem = e.problem
+        } catch (e: Exception) {
+            problem = problemOf(e, Access.Tcp8291, reached.host, port)
+        } finally {
+            jump?.close()
+            romonFinding = false
+        }
     }
 
     private fun winBoxBook(sessions: List<WinBoxSession>): WinBoxBook {
@@ -949,3 +1074,8 @@ internal fun keptLink(labels: List<String>, kept: String): String? =
 private const val FILE_LIMIT = 32L * 1024 * 1024
 
 private val BROWSER_SHUT = setOf(8728, 8729, 8291, 20561, 22, 161, 1900)
+
+private const val SSH_CONFIG = "~/.ssh/config"
+
+// the RoMON id in the form RoMON takes it, two digits between colons
+private fun romonId(mac: String) = mac.trim().split(':', '-', '.').joinToString(":") { it.padStart(2, '0') }

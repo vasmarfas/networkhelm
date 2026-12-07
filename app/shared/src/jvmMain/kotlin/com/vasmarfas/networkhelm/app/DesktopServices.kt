@@ -9,11 +9,15 @@ import com.vasmarfas.networkhelm.miknative.nativeSide
 import com.vasmarfas.networkhelm.routeros.schema.FileSchemaCache
 import com.vasmarfas.networkhelm.session.connectWithSsh
 import com.vasmarfas.networkhelm.transport.FileTrustStore
+import com.vasmarfas.networkhelm.ui.files.LocalFile
 import com.vasmarfas.networkhelm.ui.sync.bookmarkedFolder
 import com.vasmarfas.networkhelm.ui.sync.syncLock
 import eu.anifantakis.lib.ksafe.KSafe
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.nio.file.FileSystems
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.Path
@@ -42,6 +46,7 @@ fun desktopServices(directory: File): Services {
         secrets,
         refreshNeighbors = ::requestMndpRefresh,
         sshAgent = true,
+        sshHome = sshHome(File(System.getProperty("user.home")), System.getProperty("user.name")),
         renderChoice = renderChoice,
         connectOpenWrt = ::connectOpenWrtWithForms,
         connect = { login, trust, scope -> connectWithSsh(login, trust, scope, schemas, login.nativeSide(scope)) },
@@ -49,12 +54,29 @@ fun desktopServices(directory: File): Services {
         networkInterfaces = ::macTelnetInterfaces,
         connectMacTelnet = { mac, user, pass, iface, encoding, radius, scope -> connectMacTelnetOnInterface(mac, user, pass, iface, encoding, scope, schemas, radius, storage) },
         connectTcp8291 = { host, port, user, pass, encoding, radius, scope -> connectNativeHost(host, port, user, pass, encoding, scope, radius, schemas, storage) },
+        connectRomon = { host, port, user, pass, target, encoding, scope -> connectNativeHost(host, port, user, pass, encoding, scope, schemaCache = schemas, via = target) },
         // only a Mac App Store build runs in the sandbox, and the store updates it itself
         releases = if (System.getenv("APP_SANDBOX_CONTAINER_ID") == null) ::fetchReleases else null,
         changelog = ::fetchChangelog,
         syncLock = syncLock(directory),
         syncFolder = ::bookmarkedFolder,
     )
+}
+
+// a mask is taken in the name of the file only, as config.d/*
+internal fun sshHome(home: File, user: String) = SshHome(user) { path ->
+    val wanted = when {
+        path.startsWith("~/") -> File(home, path.drop(2))
+        File(path).isAbsolute -> File(path)
+        else -> File(File(home, ".ssh"), path)
+    }
+    val found = if (wanted.name.none { it in "*?[" }) {
+        listOf(wanted).filter { it.isFile }
+    } else {
+        val mask = FileSystems.getDefault().getPathMatcher("glob:" + wanted.name)
+        wanted.parentFile?.listFiles().orEmpty().filter { it.isFile && mask.matches(it.toPath().fileName) }.sortedBy { it.name }
+    }
+    found.map { file -> LocalFile(file.name, file.length()) { withContext(Dispatchers.IO) { file.readBytes() } } }
 }
 
 private fun webApp(): File? = System.getProperty("compose.application.resources.dir")?.let { File(it, "web") }?.takeIf { File(it, "index.html").isFile }
