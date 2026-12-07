@@ -72,7 +72,7 @@ private val interfacesClients = mapOf(
 )
 
 internal fun DemoBuilder.interfacesDemo() {
-    list("interface", live = { row, tick -> interfaceRates(row["name"].orEmpty(), row["comment"] == "WAN", row["running"] != "false", tick) }) {
+    list("interface", live = { row, tick -> interfaceRates(row["name"].orEmpty(), row["comment"] == "WAN", row["running"] != "false", tick) + interfaceCounters(row, row["comment"] == "WAN", tick) }) {
         row(
             "name=ether1", "default-name=ether1", "type=ether", "mtu=1500", "actual-mtu=1500", "l2mtu=1584", "mac-address=00:00:5E:00:53:01", "running=true", "disabled=false", "slave=false", "comment=WAN",
             *interfacesStatus("2026-10-31 09:14:53", 6_912_008_334, 48_201_334_118, 21_908_114, 38_114_902, "2026-10-31 09:14:41", 1),
@@ -253,8 +253,10 @@ internal fun DemoBuilder.interfacesDemo() {
     list(
         "queue/simple",
         live = { row, tick ->
-            row["rate"]?.split('/')?.mapNotNull { it.toLongOrNull() }?.takeIf { it.size == 2 }
-                ?.let { (up, down) -> mapOf("rate" to "${wander(up, tick, row.id.hashCode())}/${wander(down, tick, row.id.hashCode() + 1)}") }.orEmpty()
+            row["rate"]?.split('/')?.mapNotNull { it.toLongOrNull() }?.takeIf { it.size == 2 }?.let { (up, down) ->
+                mapOf("rate" to "${wander(up, tick, row.id.hashCode())}/${wander(down, tick, row.id.hashCode() + 1)}") +
+                    listOfNotNull(halvesGrowing(row, "bytes", tick, up / 8, down / 8), halvesGrowing(row, "packets", tick, up / 9_600, down / 9_600))
+            }.orEmpty()
         },
     ) {
         row(

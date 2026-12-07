@@ -120,12 +120,15 @@ import com.vasmarfas.networkhelm.session.onTheSecond
 import com.vasmarfas.networkhelm.session.rows
 import com.vasmarfas.networkhelm.session.watchSettings
 import com.vasmarfas.networkhelm.ui.chart.Chart
+import com.vasmarfas.networkhelm.ui.chart.ChartButton
 import com.vasmarfas.networkhelm.ui.chart.Legend
+import com.vasmarfas.networkhelm.ui.chart.Probe
 import com.vasmarfas.networkhelm.ui.chart.Ring
 import com.vasmarfas.networkhelm.ui.chart.Series
 import com.vasmarfas.networkhelm.ui.chart.bitRate
 import com.vasmarfas.networkhelm.ui.chart.bits
 import com.vasmarfas.networkhelm.ui.chart.display
+import com.vasmarfas.networkhelm.ui.chart.formProbe
 import com.vasmarfas.networkhelm.ui.chart.halves
 import com.vasmarfas.networkhelm.ui.chart.limit
 import com.vasmarfas.networkhelm.ui.form.FieldEditor
@@ -649,6 +652,8 @@ fun ItemForm(
                                 fun live(field: String) = (reported[field] ?: owner.value(field))?.let { value ->
                                     if (field in spec.shown?.bits.orEmpty()) halves(value) { it.toDoubleOrNull()?.let(::bitRate) } else display(field, value)
                                 }
+                                fun probe(field: String, value: String?, title: String = labels[field] ?: label(field), half: Int? = null, bits: Boolean = false) =
+                                    listOfNotNull(formProbe(tab.path ?: spec.path.toString(), field, title, value, if (source == null) id else source.id, name, spec.shown, tab.monitor, half, bits))
                                 val gates = spec.form?.gates { described?.argument(it) != null || owner.value(it) != null }.orEmpty()
                                 // a described window shows a pair of rates or counters in one line, Tx/Rx Rate of an interface, as WinBox does
                                 val lines = when {
@@ -674,7 +679,7 @@ fun ItemForm(
                                         if (above && line) GroupLine()
                                         above = true
                                         line = false
-                                        ReadOnlyRow(field, labels, rates[field]?.let { if (rate.bits) bits(it) else stepRate(it, rate.postfix) })
+                                        ReadOnlyRow(field, labels, rates[field]?.let { if (rate.bits) bits(it) else stepRate(it, rate.postfix) }, chart = probe(rate.of, owner.value(rate.of), labels[field] ?: label(field), bits = rate.bits))
                                         continue
                                     }
                                     val argument = described?.argument(field)
@@ -696,9 +701,10 @@ fun ItemForm(
                                         rx != null -> {
                                             val tx = labels[field] ?: label(field)
                                             val values = listOf(live(field), live(rx))
-                                            ReadOnlyRow(field, labels, values.takeIf { it.any { value -> value != null } }?.joinToString(" / ") { it.orEmpty() }, title = tx.replaceFirst(Regex("\\bTx\\b"), "Tx/Rx"))
+                                            val both = probe(field, reported[field] ?: owner.value(field)) + probe(rx, reported[rx] ?: owner.value(rx))
+                                            ReadOnlyRow(field, labels, values.takeIf { it.any { value -> value != null } }?.joinToString(" / ") { it.orEmpty() }, title = tx.replaceFirst(Regex("\\bTx\\b"), "Tx/Rx"), chart = both)
                                         }
-                                        tab.monitor != null -> ReadOnlyRow(field, labels, live(field))
+                                        tab.monitor != null -> ReadOnlyRow(field, labels, live(field), chart = probe(field, reported[field]))
                                         editable -> {
                                             val limit = field in spec.shown?.limits.orEmpty()
                                             val waits = waitsFor(gates, field, owner::value, labels)
@@ -714,9 +720,11 @@ fun ItemForm(
                                         }
                                         owner.value(field) != null -> if (halves != null) {
                                             val values = owner.value(field).orEmpty().split('/')
-                                            ReadOnlyPairRow(field, halves, labels, halves.mapIndexed { index, half -> formatted(spec.shown, half, values[index]) })
+                                            ReadOnlyPairRow(field, halves, labels, halves.mapIndexed { index, half -> formatted(spec.shown, half, values[index]) }) { index ->
+                                                probe(field, owner.value(field), labels[halves[index]] ?: label(halves[index]), index)
+                                            }
                                         } else {
-                                            ReadOnlyRow(field, labels, owner.value(field)?.let { formatted(spec.shown, field, it) }, argument?.type, extra = besideOf(field, editable = false))
+                                            ReadOnlyRow(field, labels, owner.value(field)?.let { formatted(spec.shown, field, it) }, argument?.type, extra = besideOf(field, editable = false), chart = probe(field, owner.value(field)))
                                         }
                                     }
                                     below(field)
@@ -1288,8 +1296,9 @@ private fun txRx(fields: List<String>, pairable: (String) -> Boolean = { true })
 }
 
 @Composable
-internal fun ReadOnlyRow(name: String, labels: Map<String, String>, value: String?, type: ValueType? = null, title: String = labels[name] ?: label(name), extra: (@Composable () -> Unit)? = null) {
+internal fun ReadOnlyRow(name: String, labels: Map<String, String>, value: String?, type: ValueType? = null, title: String = labels[name] ?: label(name), extra: (@Composable () -> Unit)? = null, chart: List<Probe> = emptyList()) {
     val shown = if (!value.isNullOrEmpty() && LocalSettings.current.hidePasswords && sensitive(name, type)) HiddenValue else value
+    val charted = if (shown == value) chart else emptyList()
     val flag = shown == "true" || shown == "false"
     val beside = flag && Theme.classic && !LocalCompact.current
     FieldLine(if (beside) "" else title, false, false) {
@@ -1337,10 +1346,10 @@ internal fun ReadOnlyRow(name: String, labels: Map<String, String>, value: Strin
             when {
                 elements != null -> ValueList(elements.map { it to readable(it, labels) })
                 placed != null -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ValueBox(shown, Modifier.weight(1f))
+                    ValueBox(shown, Modifier.weight(1f), chart = charted)
                     placed()
                 }
-                else -> ValueBox(shown, Modifier.fillMaxWidth())
+                else -> ValueBox(shown, Modifier.fillMaxWidth(), chart = charted)
             }
         }
     }
@@ -1372,16 +1381,16 @@ private fun ValueList(elements: List<Pair<String, String>>) {
 }
 
 @Composable
-private fun ReadOnlyPairRow(name: String, halves: List<String>, labels: Map<String, String>, values: List<String>) {
+private fun ReadOnlyPairRow(name: String, halves: List<String>, labels: Map<String, String>, values: List<String>, chart: (Int) -> List<Probe>) {
     FieldLine(labels[name] ?: label(name), false, false) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((index, half) in halves.withIndex()) ValueBox(values[index], Modifier.weight(1f), tag = "value-$half")
+            for ((index, half) in halves.withIndex()) ValueBox(values[index], Modifier.weight(1f), tag = "value-$half", chart = chart(index))
         }
     }
 }
 
 @Composable
-private fun ValueBox(shown: String?, modifier: Modifier, tag: String? = null, copied: String? = shown, list: String? = null) {
+private fun ValueBox(shown: String?, modifier: Modifier, tag: String? = null, copied: String? = shown, list: String? = null, chart: List<Probe> = emptyList()) {
     val state = remember(shown) { TextFieldState(shown.orEmpty()) }
     val over = remember { MutableInteractionSource() }
     val hovered by over.collectIsHoveredAsState()
@@ -1392,6 +1401,7 @@ private fun ValueBox(shown: String?, modifier: Modifier, tag: String? = null, co
         Row(Modifier.align(Alignment.CenterEnd).padding(end = 2.dp)) {
             if (list != null) IconButton(Lucide.Files, stringResource(Res.string.copy_list), { copier.copy(list) })
             if (hovered && !copied.isNullOrEmpty()) IconButton(Lucide.Copy, stringResource(Res.string.copy_value), { copier.copy(copied) })
+            if (chart.isNotEmpty()) ChartButton(chart, hovered || LocalTouchScreen.current)
         }
     }
 }

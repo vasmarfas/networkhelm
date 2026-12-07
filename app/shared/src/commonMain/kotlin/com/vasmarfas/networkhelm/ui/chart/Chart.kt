@@ -163,10 +163,12 @@ private val MICROSECONDS = mapOf("us" to 1.0, "ms" to 1_000.0, "s" to 1e6, "m" t
 
 // a time of the router, as 1ms396us, in milliseconds with three decimals, as the answers of a ping stand in WinBox
 fun inMilliseconds(value: String): String {
-    if (!TIME_WHOLE.matches(value)) return value
-    val micro = TIME_PARTS.findAll(value).sumOf { it.groupValues[1].toDouble() * MICROSECONDS.getValue(it.groupValues[2]) }.roundToLong()
+    val micro = microseconds(value) ?: return value
     return "${micro / 1000}.${(micro % 1000).toString().padStart(3, '0')}"
 }
+
+internal fun microseconds(value: String): Long? =
+    if (TIME_WHOLE.matches(value)) TIME_PARTS.findAll(value).sumOf { it.groupValues[1].toDouble() * MICROSECONDS.getValue(it.groupValues[2]) }.roundToLong() else null
 
 private val NUMBER = Regex("(-?)(\\d+)(\\.\\d+)?")
 
@@ -176,7 +178,7 @@ fun grouped(value: String): String {
     return parts[1] + parts[2].reversed().chunked(3).joinToString(" ").reversed() + parts[3]
 }
 
-private val BIT_UNITS = listOf("bps", "kbps", "Mbps", "Gbps", "Tbps")
+internal val BIT_UNITS = listOf("bps", "kbps", "Mbps", "Gbps", "Tbps")
 
 private const val WHOLE_BITS = 2000L
 
@@ -199,7 +201,7 @@ fun limit(value: Long): String {
     return "${value / step}$unit"
 }
 
-private val SIZE_UNITS = listOf("B", "KiB", "MiB", "GiB", "TiB")
+internal val SIZE_UNITS = listOf("B", "KiB", "MiB", "GiB", "TiB")
 
 internal const val WHOLE_BYTES = 5 * 1024.0
 

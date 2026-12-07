@@ -118,7 +118,7 @@ private fun DemoBuilder.systemSettingsDemo() {
         "email=true", "zerotier=false", "container=true", "install-any-version=false", "partitions=false", "routerboard=false", "attempt-count=0",
         writable = false,
     )
-    list("system/health", writable = false) {
+    list("system/health", writable = false, live = { row, tick -> row["value"]?.toDoubleOrNull()?.let { mapOf("value" to "${((it * 10).roundToLong() + (tick * 7 + row.id.hashCode()).mod(11) - 5) / 10.0}") }.orEmpty() }) {
         row("name=voltage", "value=24.1", "type=V")
         row("name=temperature", "value=47", "type=C")
         row("name=cpu-temperature", "value=58", "type=C")

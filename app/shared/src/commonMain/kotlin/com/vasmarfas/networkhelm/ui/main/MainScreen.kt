@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.AppWindow
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Box
+import com.composables.icons.lucide.ChartLine
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Download
@@ -115,6 +116,8 @@ import com.vasmarfas.networkhelm.routeros.schema.label
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.SafeMode
 import com.vasmarfas.networkhelm.transport.tcpListening
+import com.vasmarfas.networkhelm.ui.chart.ChartPanelView
+import com.vasmarfas.networkhelm.ui.chart.LocalCharts
 import com.vasmarfas.networkhelm.ui.files.FileWindow
 import com.vasmarfas.networkhelm.ui.files.LocalFileExchange
 import com.vasmarfas.networkhelm.ui.files.LocalTransfers
@@ -164,6 +167,8 @@ import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
 import networkhelm.app.shared.generated.resources.apply_held
+import networkhelm.app.shared.generated.resources.chart_panels
+import networkhelm.app.shared.generated.resources.chart_panels_hint
 import networkhelm.app.shared.generated.resources.compare_file
 import networkhelm.app.shared.generated.resources.compare_hint
 import networkhelm.app.shared.generated.resources.compare_platforms
@@ -335,7 +340,7 @@ fun MainScreen(
         // a window keeps what it shows while the layout of a phone and the wide one take turns, as when a foldable folds
         val secure by rememberUpdatedState(onSecure)
         val shown = remember(tab) { HashMap<Long, @Composable () -> Unit>() }
-        val content: (WindowState) -> @Composable () -> Unit = { window -> shown.getOrPut(window.id) { movableContentOf { WindowContent(tab, window, secure) } } }
+        val content: (WindowState) -> @Composable () -> Unit = { window -> shown.getOrPut(window.id) { movableContentOf { CompositionLocalProvider(LocalCharts provides tab.charts) { WindowContent(tab, window, secure) } } } }
         SideEffect { shown.keys.retainAll(tab.workspace.windows.mapTo(HashSet<Long>()) { it.id }) }
         val bar = LocalSettings.current.resourceBar
         val barAbove = LocalSettings.current.barAbove
@@ -462,6 +467,7 @@ private fun WindowContent(tab: RouterTab, window: WindowState, onSecure: (suspen
     tab.files[window.id]?.let { FileWindow(tab.session, it, window, close) }
     tab.logEntries[window.id]?.let { LogEntryView(it, window, tab.logWindows) }
     if (window.id == tab.journalWindow) JournalView(tab.journal, tab.session.device.platform, tab::nativeTitle)
+    tab.charts.panels[window.id]?.let { ChartPanelView(tab.charts, it) }
     if (window.id == tab.tunnelsWindow) TunnelsView(tab)
     if (window.id == tab.dashboardWindow) {
         when (tab.session.device.platform) {
@@ -690,10 +696,12 @@ private fun Toolbar(
             }
         }
         val journal = stringResource(Res.string.main_journal)
+        val chartsTitle = stringResource(Res.string.chart_panels)
         val compare = stringResource(Res.string.compare_title)
         val file = stringResource(Res.string.compare_file)
         if (!compact) {
             Hint(stringResource(Res.string.main_journal_hint)) { ToolbarButton(journal, Lucide.History, { tab.openJournal(journal) }) }
+            Hint(stringResource(Res.string.chart_panels_hint)) { ToolbarButton(chartsTitle, Lucide.ChartLine, { tab.charts.openPanel(chartsTitle) }, Modifier.testTag("charts")) }
             if (tab.session.capabilities.export) {
                 Hint(stringResource(Res.string.compare_hint)) { ActionsMenu(compare, Lucide.GitCompare, others + null, { true }, { it?.title ?: file }, Modifier.testTag("compare"), onRun = onCompare) }
             }
@@ -742,6 +750,7 @@ private fun Toolbar(
             val more = buildList<Pair<String, () -> Unit>> {
                 onConnections?.let { add(connectionsTitle to it) }
                 add(journal to { tab.openJournal(journal) })
+                add(chartsTitle to { tab.charts.openPanel(chartsTitle) })
                 if (tab.session.capabilities.export) for (other in others + null) add("$compare: ${other?.title ?: file}" to { onCompare(other) })
                 if (reloads) add(reload to { act { tab.reloadStructure() } })
                 add(search to onSearch)

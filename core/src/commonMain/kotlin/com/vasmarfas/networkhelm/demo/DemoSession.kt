@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlin.time.TimeSource
 
 typealias Live = (row: Item, tick: Int) -> Map<String, String>
 
@@ -65,6 +66,7 @@ class DemoSession internal constructor(
     private val held = MutableStateFlow(false)
     private val edits = MutableStateFlow(0)
     private var saved: Map<MenuPath, List<Item>> = emptyMap()
+    private val born = TimeSource.Monotonic.markNow()
 
     override val safeMode: SafeMode? = if (capabilities.safeMode == SafeModeKind.None) null else Hold()
     override val ssh: SshSession? = null
@@ -96,11 +98,10 @@ class DemoSession internal constructor(
         val menu = menu(path)
         val live = menu.live
         if (live != null) {
-            var tick = 0
             while (true) {
+                val tick = tick()
                 val rows = lists.value[path].orEmpty().let { all -> if (menu.kind == NodeKind.Settings) all.take(1) else all.filter { filter?.matches(it) != false } }
                 emit(ListEvent.Snapshot(rows.map { Item(it.id, it.values + live(it, tick)) }))
-                tick++
                 delay(1000)
             }
         }
@@ -108,8 +109,9 @@ class DemoSession internal constructor(
     }
 
     override suspend fun get(path: MenuPath, id: String?, properties: List<String>?): Item? {
-        menu(path)
-        return lists.value[path].orEmpty().firstOrNull { id == null || it.id == id }
+        val live = menu(path).live
+        val row = lists.value[path].orEmpty().firstOrNull { id == null || it.id == id } ?: return null
+        return if (live == null) row else Item(row.id, row.values + live(row, tick()))
     }
 
     override suspend fun count(path: MenuPath, filter: Filter?): Int {
@@ -179,15 +181,17 @@ class DemoSession internal constructor(
     override fun counters(path: MenuPath, properties: List<String>, filter: Filter?): Flow<Map<String, Map<String, String>>> {
         val live = menus[path]?.live ?: return emptyFlow()
         return flow {
-            var tick = 0
             while (true) {
+                val tick = tick()
                 val rows = lists.value[path].orEmpty().filter { filter?.matches(it) != false }
-                emit(rows.associate { row -> row.id to live(row, tick).filterKeys { it in properties } })
-                tick++
+                emit(rows.associate { row -> row.id to (row.values + live(row, tick)).filterKeys { it in properties } })
                 delay(1000)
             }
         }
     }
+
+    // the seconds since the session began, one count for every read: a counter grows alike in a table, a form and a chart
+    private fun tick() = born.elapsedNow().inWholeSeconds.toInt()
 
     override fun close() {}
 

@@ -138,6 +138,7 @@ import com.vasmarfas.networkhelm.session.onTheSecond
 import com.vasmarfas.networkhelm.session.rounds
 import com.vasmarfas.networkhelm.session.rows
 import com.vasmarfas.networkhelm.session.rowsSoFar
+import com.vasmarfas.networkhelm.ui.chart.ChartLines
 import com.vasmarfas.networkhelm.ui.chart.bitRate
 import com.vasmarfas.networkhelm.ui.chart.byteCount
 import com.vasmarfas.networkhelm.ui.chart.display
@@ -146,6 +147,7 @@ import com.vasmarfas.networkhelm.ui.chart.halves
 import com.vasmarfas.networkhelm.ui.chart.inMilliseconds
 import com.vasmarfas.networkhelm.ui.chart.kibiCount
 import com.vasmarfas.networkhelm.ui.chart.limit
+import com.vasmarfas.networkhelm.ui.chart.tableProbes
 import com.vasmarfas.networkhelm.ui.files.FilesView
 import com.vasmarfas.networkhelm.ui.kit.AgainOnReturn
 import com.vasmarfas.networkhelm.ui.kit.Button
@@ -1031,6 +1033,7 @@ private fun ListView(
                     }
                     MenuLine(stringResource(Res.string.copy_csv), "") { pick { copyRows(::rowsAsCsv) } }
                     MenuLine(stringResource(Res.string.copy_json), "") { pick { copyRows(::rowsAsJson) } }
+                    pointed?.let { (_, column) -> ChartLines(tableProbes(path, pack, shown.filter { it.id in state.selected }, column, named(column), rows, live, monitored), close, separated = true) }
                     val pastes = canAdd && session.device.platform == Platform.RouterOs
                     if (pastes || canSwitch || canComment || canRemove && removable || actions.any(::available)) MenuSeparator()
                     if (pastes) MenuLine(stringResource(Res.string.list_paste), "Ctrl+V") { pick(::paste) }

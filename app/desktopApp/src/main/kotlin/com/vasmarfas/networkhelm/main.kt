@@ -31,6 +31,7 @@ import com.vasmarfas.networkhelm.app.quit
 import com.vasmarfas.networkhelm.app.rememberFrameState
 import com.vasmarfas.networkhelm.app.reportStartupFailure
 import com.vasmarfas.networkhelm.ui.about.appIcon
+import com.vasmarfas.networkhelm.ui.chart.LocalCharts
 import com.vasmarfas.networkhelm.ui.kit.HintHost
 import com.vasmarfas.networkhelm.ui.kit.TextMenus
 import com.vasmarfas.networkhelm.ui.main.PathWindow
@@ -173,20 +174,22 @@ private fun startApplication(directory: File, launches: ReceiveChannel<Launch>) 
                                 MenuLook(shell) {
                                     ResizeEdges {
                                         HintHost {
-                                            PathWindow(
-                                                window.tab.session,
-                                                window.spec,
-                                                shell.tables,
-                                                { title, path, id, named, prefill, order, listed ->
-                                                    window.tab.openItem(title, path, id, named, prefill, order, listed)
-                                                    shown()
-                                                },
-                                                { entry ->
-                                                    window.tab.open(entry)
-                                                    shown()
-                                                },
-                                            ) {
-                                                shell.detached.remove(window)
+                                            CompositionLocalProvider(LocalCharts provides window.tab.charts) {
+                                                PathWindow(
+                                                    window.tab.session,
+                                                    window.spec,
+                                                    shell.tables,
+                                                    { title, path, id, named, prefill, order, listed ->
+                                                        window.tab.openItem(title, path, id, named, prefill, order, listed)
+                                                        shown()
+                                                    },
+                                                    { entry ->
+                                                        window.tab.open(entry)
+                                                        shown()
+                                                    },
+                                                ) {
+                                                    shell.detached.remove(window)
+                                                }
                                             }
                                         }
                                     }

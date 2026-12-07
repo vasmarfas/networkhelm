@@ -174,6 +174,7 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
         apart.remove(tab)
         tab.tunnels.closeAll()
         tab.consoles.closeAll()
+        tab.charts.closeAll()
         tab.transfers.close()
         tab.session.close()
         routers.remove(tab)

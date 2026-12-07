@@ -28,10 +28,17 @@ internal fun clock(): Map<String, String> {
 
 private fun two(value: Long) = value.toString().padStart(2, '0')
 
+// the mean rates of an interface in bits a second, down and up
+private fun meanRates(name: String, uplink: Boolean): Pair<Long, Long> {
+    val salt = name.hashCode()
+    return if (uplink) 21_400_000L to 3_100_000L else 180_000L + salt.mod(7) * 310_000L to 90_000L + salt.mod(5) * 120_000L
+}
+
 internal fun interfaceRates(name: String, uplink: Boolean, running: Boolean, tick: Int): Map<String, String> {
     val salt = name.hashCode()
-    val down = if (!running) 0L else if (uplink) wander(21_400_000, tick, salt) else wander(180_000L + salt.mod(7) * 310_000L, tick, salt)
-    val up = if (!running) 0L else if (uplink) wander(3_100_000, tick, salt + 1) else wander(90_000L + salt.mod(5) * 120_000L, tick, salt + 1)
+    val (downMean, upMean) = meanRates(name, uplink)
+    val down = if (!running) 0L else wander(downMean, tick, salt)
+    val up = if (!running) 0L else wander(upMean, tick, salt + 1)
     return mapOf(
         "rx-bits-per-second" to "$down",
         "tx-bits-per-second" to "$up",
@@ -43,6 +50,18 @@ internal fun interfaceRates(name: String, uplink: Boolean, running: Boolean, tic
         "fp-tx-packets-per-second" to "${up / 9_600}",
     )
 }
+
+// the counters of a running interface go on from the values of its row at its mean rates
+internal fun interfaceCounters(row: Item, uplink: Boolean, tick: Int): Map<String, String> {
+    if (row["running"] == "false") return emptyMap()
+    val (down, up) = meanRates(row["name"].orEmpty(), uplink)
+    return listOf("rx-byte" to down / 8, "tx-byte" to up / 8, "rx-packet" to down / 9_600, "tx-packet" to up / 9_600)
+        .mapNotNull { (key, rate) -> row[key]?.toLongOrNull()?.let { key to "${it + tick * rate}" } }.toMap()
+}
+
+// a counter of two halves, upload/download of a queue, goes on from the value of its row
+internal fun halvesGrowing(row: Item, key: String, tick: Int, up: Long, down: Long): Pair<String, String>? =
+    row[key]?.split('/')?.mapNotNull { it.toLongOrNull() }?.takeIf { it.size == 2 }?.let { (first, second) -> key to "${first + tick * up}/${second + tick * down}" }
 
 internal fun counting(bytes: String = "bytes", packets: String = "packets"): Live = { row, tick ->
     val salt = row.id.hashCode().mod(900) + 100

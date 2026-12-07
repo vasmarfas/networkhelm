@@ -48,6 +48,7 @@ import com.vasmarfas.networkhelm.session.Stages
 import com.vasmarfas.networkhelm.session.keep
 import com.vasmarfas.networkhelm.session.stage as reportStage
 import com.vasmarfas.networkhelm.session.watchSettings
+import com.vasmarfas.networkhelm.ui.chart.ChartWindows
 import com.vasmarfas.networkhelm.ui.files.FILE_WINDOW
 import com.vasmarfas.networkhelm.ui.files.FileSpec
 import com.vasmarfas.networkhelm.ui.files.TransferQueues
@@ -199,7 +200,9 @@ class RouterTab(
         proxies -= id
         vpns -= id
         consoles.close(id)
+        charts.close(id)
     }
+    val charts: ChartWindows = ChartWindows(workspace, storage) { session }
     val specs = mutableStateMapOf<Long, WindowSpec>()
     val items = mutableStateMapOf<Long, ItemSpec>()
     val files = mutableStateMapOf<Long, FileSpec>()
