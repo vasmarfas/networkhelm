@@ -118,7 +118,7 @@ The archive appears in `server/build/gateway/`: `NetworkHelm-gateway-<version>-<
 
 ## As a jar
 
-You need Java 17 or newer, on x86 17.0.21.1, 21.0.13.1, 25.0.5.1 or later: earlier builds have CVE-2026-114938 in the Base64 decoder, the gateway warns about it at the start, and on such a Java it runs as `java -XX:-UseBASE64Intrinsics -jar networkhelm-gateway.jar`. The jar with the page inside is on the releases page (`NetworkHelm-gateway-<version>.jar`, about 55 MB), or build it from source:
+You need Java 17 or newer, on x86 17.0.21.1, 21.0.13.1, 25.0.5.1 or later: earlier builds have CVE-2026-114938 in the Base64 decoder, the gateway warns about it at the start, and on such a Java it runs as `java -XX:-UseBASE64Intrinsics -jar networkhelm-gateway.jar`. The jar with the page inside is on the releases page (`NetworkHelm-gateway-<version>.jar`, about 59 MB), or build it from source:
 
 ```bash
 ./gradlew :server:buildFatJar

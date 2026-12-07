@@ -36,6 +36,10 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+        // no phone or tablet with Android 8 has these processors: armeabi and mips come with JNA alone, x86 with the 32-bit emulators
+        jniLibs {
+            excludes += listOf("lib/armeabi/**", "lib/mips/**", "lib/mips64/**", "lib/x86/**")
+        }
     }
     signingConfigs {
         create("release") {

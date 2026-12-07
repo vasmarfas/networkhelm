@@ -27,7 +27,11 @@ kotlin {
     }
 }
 
-val bundleExcludes = arrayOf("*.map", "composeResources/com.composables.composeunstyled_platformtheme.generated.resources/**")
+// both builds carry skiko inside them and fetch its wasm by the hashed name, so its plain copies from the JavaScript build are never asked for
+val bundleExcludes = arrayOf(
+    "*.map", "composeResources/com.composables.composeunstyled_platformtheme.generated.resources/**",
+    "skiko.wasm", "skiko.mjs", "skikod8.mjs", "js-reexport-symbols.mjs",
+)
 
 // both builds side by side: WebAssembly where the browser has WebAssembly GC, JavaScript where it has not
 tasks.register<Sync>("webAppBundle") {
