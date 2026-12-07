@@ -294,7 +294,8 @@ internal class MenuMirrors(
         val mirror = windows.mirror(path)?.let { MenuMirror(it, classic) } ?: return null
         if (properties != null && !mirror.names.containsAll(properties - ".id")) return null
         if (filter != null && !mirror.names.containsAll(filter.properties() - ".id")) return null
-        if (filter != null && properties == null && mirror.spec.partial) return null
+        // the window of a row shows every field the console prints, and the window of the WinBox port may lack some of them, as the scripts of netwatch
+        if (filter != null && properties == null) return null
         val known = agreement(menu, mirror)
         if (known == null) {
             if (console == null || filter != null || properties != null) return null

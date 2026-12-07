@@ -197,9 +197,20 @@ class MenuMirrorTest {
         assertEquals(1, printed)
         // the agreement holds for the next session of the same build
         val second = mirrors(window, kept)
-        assertEquals(listOf(row("*1", "name" to "a", "disabled" to "false", "mode" to "rsa")), second.rows(PEERS, Filter.Equals(".id", "*1"), null, null) { null })
+        assertEquals(listOf(row("*1", "name" to "a", "disabled" to "false", "mode" to "rsa")), second.rows(PEERS, null, null, null) { null })
         assertEquals(1, printed)
-        assertEquals(listOf(row("*1", "name" to "a")), second.rows(PEERS, null, listOf("name"), null) { null })
+        assertEquals(listOf(row("*1", "name" to "a")), second.rows(PEERS, Filter.Equals(".id", "*1"), listOf("name"), null) { null })
+    }
+
+    @Test
+    fun theWindowOfARowIsLeftToTheConsoleWhichPrintsFieldsTheWindowLacks() = runTest {
+        val window = Window(listOf(Item("*1", mapOf("name" to "a", "disabled" to "false"))))
+        val kept = HashMap<String, List<Map<String, String>>>()
+        val mirrors = mirrors(window, kept)
+        val console = listOf(row("*1", "name" to "a", "up-script" to ":log info up"))
+        assertEquals(console, mirrors.rows(PEERS, null, null, { console }) { null })
+        assertEquals(listOf(row("*1", "name" to "a", "disabled" to "false")), mirrors.rows(PEERS, null, null, null) { null })
+        assertNull(mirrors.rows(PEERS, Filter.Equals(".id", "*1"), null, null) { null })
     }
 
     @Test
