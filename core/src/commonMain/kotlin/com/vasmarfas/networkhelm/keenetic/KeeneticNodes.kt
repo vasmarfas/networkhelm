@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.keenetic
 
+import com.vasmarfas.networkhelm.journal.EditKind
 import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
@@ -13,6 +14,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlin.concurrent.Volatile
 import kotlin.math.roundToInt
 
 internal val NO = JsonObject(mapOf("no" to JsonPrimitive(true)))
@@ -36,6 +38,12 @@ internal abstract class Node(path: String, val kind: NodeKind = NodeKind.List) {
 
     open suspend fun move(ids: List<String>, before: String?): Unit = throw DeviceException(ErrorCategory.Unsupported, "Keenetic keeps no order of $path")
 
+    // the commands of RCI an edit sends, for the command a window copies, or null where the edit reads the router to know them
+    open fun sent(kind: EditKind, ids: List<String>, values: Map<String, String?>): List<JsonObject>? = null
+
+    // the context of the CLI whose lines the commands of sent are, as running-config shows them
+    open fun context(ids: List<String>): List<String>? = null
+
     fun readOnly() = DeviceException(ErrorCategory.Unsupported, "$path of Keenetic is only shown")
 }
 
@@ -54,9 +62,13 @@ internal class Listed(
 ) : Node(path) {
     override val commands = if (changes) listOf("print", "add", "set", "remove") else listOf("print", "add", "remove")
 
+    // the rows read last, for the command of a change of one
+    @Volatile
+    private var known: List<Item> = emptyList()
+
     override suspend fun arguments() = api.withInterfaces(fields)
 
-    override suspend fun read(): List<Item> = rows(api.show("show/rc/$path")).map { row -> Item(row["index"] ?: identity(row.values), row.values) }
+    override suspend fun read(): List<Item> = rows(api.show("show/rc/$path")).map { row -> Item(row["index"] ?: identity(row.values), row.values) }.also { known = it }
 
     override suspend fun add(values: Map<String, String>): String {
         api.post(listOf(nested(path.segments, element(values))))
@@ -66,7 +78,7 @@ internal class Listed(
 
     override suspend fun set(id: String?, changes: Map<String, String?>) {
         val old = read().firstOrNull { it.id == id } ?: throw DeviceException(ErrorCategory.MissingItem, "$path has no $id")
-        val merged = fields.associate { it.name to old[it.name].orEmpty() }.filterValues { it.isNotEmpty() } + changes.mapValues { it.value.orEmpty() }
+        val merged = merged(old, changes)
         api.post(listOf(nested(path.segments, element(merged))))
         // a new key makes a new element, so the old one goes only once the new one is in; the router may have taken the
         // new one for the old, as a route by a gateway on the interface the old one named
@@ -77,6 +89,18 @@ internal class Listed(
         val items = read().associateBy { it.id }
         api.post(ids.map { id -> removal(items[id] ?: throw DeviceException(ErrorCategory.MissingItem, "$path has no $id")) })
     }
+
+    // a change that keeps the key is the element sent anew. One with a new key removes the old element only if the router kept it
+    override fun sent(kind: EditKind, ids: List<String>, values: Map<String, String?>): List<JsonObject>? = when (kind) {
+        EditKind.Add -> listOf(nested(path.segments, element(values.mapValues { it.value.orEmpty() })))
+        EditKind.Set -> known.firstOrNull { it.id == ids.singleOrNull() }?.let { old ->
+            merged(old, values).takeIf { merged -> key.all { merged[it].orEmpty() == old[it].orEmpty() } }
+        }?.let { listOf(nested(path.segments, element(it))) }
+        else -> null
+    }
+
+    private fun merged(old: Item, changes: Map<String, String?>) =
+        fields.associate { it.name to old[it.name].orEmpty() }.filterValues { it.isNotEmpty() } + changes.mapValues { it.value.orEmpty() }
 
     private fun identity(values: Map<String, String>) = key.mapNotNull { values[it]?.ifEmpty { null } }.joinToString(" ")
 
@@ -267,8 +291,12 @@ internal class Interfaces(private val api: KeeneticCall) : Node("interface") {
     override suspend fun set(id: String?, changes: Map<String, String?>) {
         val name = id ?: throw DeviceException(ErrorCategory.MissingItem, "interface holds elements, not settings")
         if (interfaces(api.show("show/interface"), JsonObject(emptyMap())).none { it.id == name }) throw DeviceException(ErrorCategory.MissingItem, "interface has no $name")
-        api.send(listOfNotNull(interfaceChange(name, changes)))
+        api.sendBridged(name, listOfNotNull(interfaceChange(name, changes)))
     }
+
+    override fun sent(kind: EditKind, ids: List<String>, values: Map<String, String?>) = if (kind == EditKind.Set) ids.mapNotNull { interfaceChange(it, values) } else null
+
+    override fun context(ids: List<String>) = ids.singleOrNull()?.let { listOf("interface", it) }
 }
 
 internal fun interfaces(shown: JsonElement, config: JsonElement): List<Item> = (shown as? JsonObject).orEmpty().values.mapNotNull { row ->
@@ -307,15 +335,57 @@ internal class Identity(private val api: KeeneticCall) : Node("system", NodeKind
     }
 
     override suspend fun set(id: String?, changes: Map<String, String?>) {
-        val parts = listOf("hostname", "domainname").mapNotNull { name -> changes[name]?.let { name to JsonPrimitive(it) } }
+        val parts = parts(changes)
         if (parts.any { it.second.content.isEmpty() }) throw DeviceException(ErrorCategory.ArgumentValue, "Keenetic needs a host name and a domain name")
-        if (parts.isNotEmpty()) api.post(listOf(JsonObject(mapOf("system" to JsonObject(parts.toMap())))))
+        if (parts.isNotEmpty()) api.post(listOf(change(parts)))
     }
+
+    override fun sent(kind: EditKind, ids: List<String>, values: Map<String, String?>) =
+        parts(values).takeIf { parts -> kind == EditKind.Set && parts.isNotEmpty() && parts.none { it.second.content.isEmpty() } }?.let { listOf(change(it)) }
+
+    override fun context(ids: List<String>) = listOf("system")
+
+    private fun parts(changes: Map<String, String?>) = listOf("hostname", "domainname").mapNotNull { name -> changes[name]?.let { name to JsonPrimitive(it) } }
+
+    private fun change(parts: List<Pair<String, JsonPrimitive>>) = JsonObject(mapOf("system" to JsonObject(parts.toMap())))
 }
 
 internal suspend fun KeeneticCall.send(commands: List<JsonObject>) {
     if (commands.isNotEmpty()) post(commands)
 }
+
+// a change of a port that a bridge includes, as one built by hand in the CLI: where the router refuses it, the port leaves its
+// bridges for the change and comes back in the same request. A member a bridge lost on the way is put back, and one the router
+// would not take back is named with the line of the CLI that returns it
+internal suspend fun KeeneticCall.sendBridged(port: String, commands: List<JsonObject>) {
+    try {
+        send(commands)
+    } catch (e: DeviceException) {
+        if (e.category != ErrorCategory.ArgumentValue) throw e
+        val bridges = includes(show("show/rc/interface")).filterValues { port in it }
+        if (bridges.isEmpty()) throw e
+        val answers = post(bridges.keys.map { include(it, port, false) } + commands + bridges.keys.map { include(it, port, true) }, raising = false)
+        suspend fun missing() = includes(show("show/rc/interface")).let { now -> bridges.flatMap { (bridge, members) -> (members - now[bridge].orEmpty().toSet()).map { bridge to it } } }
+        val lost = missing().ifEmpty { null }?.let { gone ->
+            post(gone.map { (bridge, member) -> include(bridge, member, true) }, raising = false)
+            missing()
+        }.orEmpty()
+        if (lost.isNotEmpty()) {
+            throw DeviceException(ErrorCategory.ArgumentValue, "the router did not take back into the bridge what the CLI returns with " + lost.joinToString(", ") { (bridge, member) -> "interface $bridge include $member" })
+        }
+        failure(JsonArray(answers.drop(bridges.size).take(commands.size)))?.let { throw DeviceException(ErrorCategory.ArgumentValue, it) }
+    }
+}
+
+// the members of each bridge, as show rc keeps them
+internal fun includes(config: JsonElement): Map<String, List<String>> = (config as? JsonObject).orEmpty().mapValues { (_, face) ->
+    ((face as? JsonObject)?.get("include") as? JsonArray).orEmpty().mapNotNull { ((it as? JsonObject)?.get("interface") as? JsonPrimitive)?.contentOrNull }
+}
+
+// a port into a bridge or out of it by the argument show rc names: RCI drops a name it does not know, and no include left with
+// none empties the bridge
+private fun include(bridge: String, port: String, back: Boolean) =
+    nested(listOf("interface", bridge, "include"), JsonObject((if (back) emptyMap() else mapOf("no" to JsonPrimitive(true))) + ("interface" to JsonPrimitive(port))))
 
 // the names of RouterOS, date as yyyy-MM-dd: the log window reads the clock of the router from them
 internal fun clockOf(date: JsonElement): Map<String, String> {

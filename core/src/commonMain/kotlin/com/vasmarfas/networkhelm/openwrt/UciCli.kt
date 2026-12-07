@@ -26,4 +26,4 @@ fun uciCli(path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String
 }
 
 private const val NAME = ".name"
-private val outside = setOf("status", "tool")
+private val outside = setOf("status", "tool", "mixomo")

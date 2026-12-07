@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onCompletion
+import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
@@ -59,12 +60,23 @@ class SshHostSession(
     private val files = HostFiles(ssh)
     private val changed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
+    // the rows a table that shows its commands gave last, for the command of an edit of one of them
+    @Volatile
+    private var seen: Map<String, List<Item>> = emptyMap()
+
     private suspend fun table(path: MenuPath): HostTable? = if (linux) host.tables[path.toString()]?.takeIf { it.present() } else null
 
     override val structure: Flow<Unit> get() = if (linux) host.toolsChanged else emptyFlow()
 
-    override fun hostCommand(path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String, String?>): String? =
-        if (linux) host.tables[path.toString()]?.shown?.invoke(kind, ids, values) else null
+    override fun hostCommand(path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String, String?>): String? {
+        val shown = (if (linux) host.tables[path.toString()]?.shown else null) ?: return null
+        // a value the host would refuse, as a form half filled in has, makes no command yet
+        return try {
+            shown(kind, ids, values, seen[path.toString()].orEmpty().filter { it.id in ids })
+        } catch (e: DeviceException) {
+            null
+        }
+    }
 
     override suspend fun describe(path: MenuPath): MenuSchema = schema(path, full = true)
 
@@ -109,7 +121,11 @@ class SshHostSession(
     override suspend fun count(path: MenuPath, filter: Filter?): Int =
         if (linux || path == FILES) calls { read(path).count { filter?.matches(it) != false } } else 0
 
-    private suspend fun read(path: MenuPath) = if (path == FILES) files.read() else (table(path) ?: throw DeviceException(ErrorCategory.MissingItem, "$path is not on this host")).read()
+    private suspend fun read(path: MenuPath): List<Item> {
+        if (path == FILES) return files.read()
+        val table = table(path) ?: throw DeviceException(ErrorCategory.MissingItem, "$path is not on this host")
+        return table.read().also { rows -> if (table.shown != null) seen = seen + (path.toString() to rows) }
+    }
 
     override suspend fun add(path: MenuPath, values: Map<String, String>): String = changing { (writable(path).add ?: throw readOnly(path))(values) }
 

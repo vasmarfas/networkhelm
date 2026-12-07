@@ -1,12 +1,16 @@
 package com.vasmarfas.networkhelm.opnsense
 
 import com.vasmarfas.networkhelm.journal.EditKind
+import com.vasmarfas.networkhelm.journal.addScript
+import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.DeviceInfo
 import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.Filter
+import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.ListEvent
 import com.vasmarfas.networkhelm.model.MenuPath
+import com.vasmarfas.networkhelm.model.MenuSchema
 import com.vasmarfas.networkhelm.model.NodeKind
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.ValueType
@@ -159,6 +163,23 @@ class OpnsenseSessionTest {
         assertEquals(
             "POST /api/firewall/alias/set_item/u1 alias[description]=rd-test&alias[enabled]=1",
             opnsenseCall(MenuPath.parse("firewall/alias"), EditKind.Set, listOf("u1"), mapOf("disabled" to "false", "description" to "rd-test")),
+        )
+    }
+
+    @Test
+    fun anEditIsCopiedAsCurlWithTheKeyFromTheEnvironmentAndTheScriptAppliesIt() {
+        val session = OpnsenseSession(Api(emptyMap()), device, address = "https://192.0.2.1")
+        val aliases = MenuPath.parse("firewall/alias")
+        val key = "curl -sS -u \"\$OPNSENSE_KEY:\$OPNSENSE_SECRET\" -H 'Content-Type: application/json'"
+        val added = "$key -d '{\"alias\":{\"name\":\"rd_test\",\"content\":\"192.0.2.7\"}}' 'https://192.0.2.1/api/firewall/alias/add_item'"
+        assertEquals(added, session.hostCommand(aliases, EditKind.Add, emptyList(), mapOf("name" to "rd_test", "content" to "192.0.2.7")))
+        assertEquals("$key -d '{\"alias\":{\"enabled\":\"0\"}}' 'https://192.0.2.1/api/firewall/alias/set_item/u1'", session.hostCommand(aliases, EditKind.Set, listOf("u1"), mapOf("disabled" to "yes")))
+        assertEquals("$key -d '{}' 'https://192.0.2.1/api/firewall/alias/del_item/u1'", session.hostCommand(aliases, EditKind.Remove, listOf("u1"), emptyMap()))
+        assertNull(session.hostCommand(MenuPath.parse("interfaces/overview"), EditKind.Set, listOf("lan"), mapOf("device" to "rd0")))
+        val schema = MenuSchema(aliases, NodeKind.List, emptyList(), listOf("add", "print"), listOf(Argument("name", ValueType.Text()), Argument("content", ValueType.Text())))
+        assertEquals(
+            "#!/bin/sh\nset -e\n$added\n$key -d '{}' 'https://192.0.2.1/api/firewall/alias/reconfigure'",
+            addScript(Platform.Opnsense, aliases, schema, listOf(Item("u2", mapOf("name" to "rd_test", "content" to "192.0.2.7"))), session::hostCommand, session::hostApply),
         )
     }
 

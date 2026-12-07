@@ -15,7 +15,7 @@ internal class LinuxPackages(private val ssh: SshSession, private val root: Root
     val tables: Map<String, HostTable> = mapOf(
         "system/package" to HostTable(
             INSTALLED, ::installed, slow = true, arguments = { listOf(Argument("name", ValueType.Text())) }, add = ::install, remove = ::uninstall,
-            commands = listOf("refresh"), run = ::command, present = { manager() != null }, shown = ::shown,
+            commands = listOf("refresh"), run = ::command, present = { manager() != null }, shown = { kind, ids, values, _ -> shown(kind, ids, values) },
         ),
         "system/package/update" to HostTable(UPDATE, ::updates, slow = true, commands = listOf("upgrade", "upgrade-all", "refresh"), run = ::command, present = { manager() != null }),
     )
@@ -88,17 +88,12 @@ internal class LinuxPackages(private val ssh: SshSession, private val root: Root
         Manager.Apk -> "apk del ${names.joined()}"
     }
 
-    // a name the manager refuses is no command at all, and the form falls back to the line of its own
     private fun shown(kind: EditKind, ids: List<String>, values: Map<String, String?>): String? {
         val manager = known ?: return null
-        return try {
-            when (kind) {
-                EditKind.Add -> installing(manager, names(values["name"].orEmpty()))
-                EditKind.Remove -> removing(manager, names(ids.joinToString(" ")))
-                else -> null
-            }
-        } catch (e: DeviceException) {
-            null
+        return when (kind) {
+            EditKind.Add -> installing(manager, names(values["name"].orEmpty()))
+            EditKind.Remove -> removing(manager, names(ids.joinToString(" ")))
+            else -> null
         }
     }
 

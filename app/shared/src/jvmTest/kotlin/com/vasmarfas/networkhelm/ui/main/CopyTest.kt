@@ -38,6 +38,7 @@ import com.vasmarfas.networkhelm.FakeClipboard
 import com.vasmarfas.networkhelm.FakeRouter
 import com.vasmarfas.networkhelm.app.MemoryStorage
 import com.vasmarfas.networkhelm.journal.EditKind
+import com.vasmarfas.networkhelm.keenetic.keeneticCommand
 import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.MenuPath
@@ -45,8 +46,10 @@ import com.vasmarfas.networkhelm.model.MenuSchema
 import com.vasmarfas.networkhelm.model.NodeKind
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.ValueType
+import com.vasmarfas.networkhelm.opnsense.opnsenseCurl
 import com.vasmarfas.networkhelm.packs.MenuEntry
 import com.vasmarfas.networkhelm.packs.bundledPacks
+import com.vasmarfas.networkhelm.pfsense.pfsenseCurl
 import com.vasmarfas.networkhelm.ui.kit.Copier
 import com.vasmarfas.networkhelm.ui.kit.HintHost
 import com.vasmarfas.networkhelm.ui.kit.TextMenus
@@ -56,6 +59,8 @@ import com.vasmarfas.networkhelm.ui.kit.rememberCopier
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
 import java.util.Locale
 import javax.imageio.ImageIO
@@ -333,12 +338,14 @@ class CopyTest {
         onNodeWithText(cellText).performMouseInput { rightClick() }
         if (expectedPrefix != null) {
             waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Copy as command")).fetchSemanticsNodes().isNotEmpty() }
-            assertTrue(onAllNodes(hasText("Copy as script")).fetchSemanticsNodes().isEmpty(), "$platform must not offer Copy as script")
+            assertTrue(onAllNodes(hasText("Copy as script")).fetchSemanticsNodes().isNotEmpty(), "$platform must offer Copy as script")
             onNodeWithText("Copy as command").performClick()
             waitUntil(timeoutMillis = 5_000) { clip.entry != null }
             val text = runBlocking { clip.readText() }.orEmpty()
             assertTrue(text.startsWith(expectedPrefix), "$platform copied: $text")
             assertTrue(!text.startsWith("/"), "$platform emitted RouterOS syntax: $text")
+            val script = copiedBy(clip, "Copy as script", over = cellText)
+            assertTrue(text in script && !script.startsWith("/"), "$platform copied the script: $script")
         } else {
             waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Copy")).fetchSemanticsNodes().isNotEmpty() }
             assertTrue(onAllNodes(hasText("Copy as command")).fetchSemanticsNodes().isEmpty(), "$platform without apply command must hide Copy as command")
@@ -371,20 +378,27 @@ class CopyTest {
             Platform.Vyos, "nat/source/rule", Item("100", mapOf(".name" to "100", "description" to "wan")),
             listOf(Argument(".name", ValueType.Text()), Argument("description", ValueType.Text())), "wan", "set nat source rule 100",
         )
+        val address = "https://192.0.2.1"
+        val opnsense: (MenuPath, EditKind, List<String>, Map<String, String?>) -> String? = { p, kind, ids, values -> opnsenseCurl(address, p, kind, ids, values) }
         checkPlatformCopy(
             Platform.Opnsense, "firewall/alias", Item("u1", mapOf("name" to "lan_hosts", "type" to "host")),
-            listOf(Argument("name", ValueType.Text()), Argument("type", ValueType.Text())), "lan_hosts", "POST /api/firewall/alias/add_item ",
+            listOf(Argument("name", ValueType.Text()), Argument("type", ValueType.Text())), "lan_hosts", "curl -sS -u \"\$OPNSENSE_KEY:\$OPNSENSE_SECRET\" ", opnsense,
         )
-        checkPlatformCopy(Platform.Opnsense, "interfaces/overview", Item("i1", mapOf("device" to "wan0")), listOf(Argument("device", ValueType.Text())), "wan0", null)
+        checkPlatformCopy(Platform.Opnsense, "interfaces/overview", Item("i1", mapOf("device" to "wan0")), listOf(Argument("device", ValueType.Text())), "wan0", null, opnsense)
+        val pfsense: (MenuPath, EditKind, List<String>, Map<String, String?>) -> String? = { p, kind, ids, values -> pfsenseCurl(address, p, kind, ids, values) }
         checkPlatformCopy(
             Platform.Pfsense, "firewall/alias", Item("1", mapOf("name" to "lan_hosts", "type" to "host")),
-            listOf(Argument("name", ValueType.Text()), Argument("type", ValueType.Text())), "lan_hosts", "POST /api/v2/firewall/alias ",
+            listOf(Argument("name", ValueType.Text()), Argument("type", ValueType.Text())), "lan_hosts", "curl -sS -X POST -H \"X-API-Key: \$PFSENSE_API_KEY\" ", pfsense,
         )
-        checkPlatformCopy(Platform.Pfsense, "interfaces/overview", Item("i1", mapOf("name" to "wan0")), nameArg, "wan0", null)
+        checkPlatformCopy(Platform.Pfsense, "interfaces/overview", Item("i1", mapOf("name" to "wan0")), nameArg, "wan0", null, pfsense)
+        val rci: (MenuPath, EditKind, List<String>, Map<String, String?>) -> String? = { p, _, _, values ->
+            if (p.toString() == "ip/route") keeneticCommand(address, listOf(JsonObject(mapOf("ip" to JsonObject(mapOf("route" to JsonObject(values.mapValues { JsonPrimitive(it.value) })))))), null) else null
+        }
         checkPlatformCopy(
             Platform.Keenetic, "ip/route", Item("r1", mapOf("network" to "192.0.2.0", "comment" to "lab")),
-            listOf(Argument("network", ValueType.Text()), Argument("comment", ValueType.Text())), "192.0.2.0", """{"ip":{"route":""",
+            listOf(Argument("network", ValueType.Text()), Argument("comment", ValueType.Text())), "192.0.2.0", "curl -sS -H \"X-Ndma-Tkn: \$KEENETIC_TOKEN\" ", rci,
         )
+        checkPlatformCopy(Platform.Keenetic, "user", Item("rd_test", mapOf("name" to "rd_test")), nameArg, "rd_test", null, rci)
         checkPlatformCopy(Platform.Snmp, "ip/address", Item("1", mapOf("address" to "192.0.2.1/24")), listOf(Argument("address", ValueType.Text())), "192.0.2.1/24", null)
         checkPlatformCopy(
             Platform.Upnp, "ip/firewall/nat", Item("1", mapOf("chain" to "dstnat", "action" to "dst-nat", "dst-port" to "8080")),

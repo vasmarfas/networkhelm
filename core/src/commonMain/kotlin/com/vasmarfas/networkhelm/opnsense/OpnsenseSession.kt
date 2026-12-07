@@ -1,6 +1,7 @@
 package com.vasmarfas.networkhelm.opnsense
 
 import com.vasmarfas.networkhelm.journal.EditKind
+import com.vasmarfas.networkhelm.journal.apiAddress
 import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.Capabilities
 import com.vasmarfas.networkhelm.model.DeviceException
@@ -16,6 +17,7 @@ import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.SafeModeKind
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.model.matches
+import com.vasmarfas.networkhelm.openwrt.quote
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.SafeMode
 import com.vasmarfas.networkhelm.session.Stage
@@ -154,6 +156,8 @@ class OpnsenseSession(
     override val device: DeviceInfo,
     private val pollInterval: Duration = 3.seconds,
     private val configInterval: Duration = 10.seconds,
+    // where curl reaches the API, for the commands a window copies
+    private val address: String = "",
 ) : DeviceSession {
     override val capabilities = Capabilities(
         subscriptions = false,
@@ -293,6 +297,10 @@ class OpnsenseSession(
     }
 
     private fun sequence(rule: Item) = rule["sequence"]?.toIntOrNull() ?: throw DeviceException(ErrorCategory.Api, "the rule ${rule.id} of OPNsense has no sequence")
+
+    override fun hostCommand(path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String, String?>): String? = opnsenseCurl(address, path, kind, ids, values)
+
+    override fun hostApply(path: MenuPath): String? = grids.firstOrNull { it.path == path }?.apply?.let { curl(address, it, JsonObject(emptyMap())) }
 
     override fun run(path: MenuPath, command: String, arguments: Map<String, String>): Flow<Item> = emptyFlow()
 
@@ -574,8 +582,22 @@ suspend fun connectOpnsense(login: OpnsenseLogin, trust: TrustPolicy): OpnsenseS
         emptySet(),
         setOf("read", "write"),
     )
-    return OpnsenseSession(api, device)
+    return OpnsenseSession(api, device, address = apiAddress(true, login.host, login.port))
 }
+
+// an edit as curl sends it to the API, with JSON the API takes as well as a form, and the key and its secret from the environment
+fun opnsenseCurl(address: String, path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String, String?>): String? {
+    val grid = grids.firstOrNull { it.path == path && it.writable } ?: return null
+    return when (kind) {
+        EditKind.Add -> curl(address, grid.action("add"), body(grid, values))
+        EditKind.Set -> ids.joinToString("\n") { curl(address, "${grid.action("set")}/$it", body(grid, values)) }
+        EditKind.Remove -> ids.joinToString("\n") { curl(address, "${grid.action("del")}/$it", JsonObject(emptyMap())) }
+        EditKind.Move -> null
+    }
+}
+
+private fun curl(address: String, action: String, body: JsonObject) =
+    "curl -sS -u \"\$OPNSENSE_KEY:\$OPNSENSE_SECRET\" -H 'Content-Type: application/json' -d ${quote(body.toString())} ${quote("$address/api/$action")}"
 
 fun opnsenseCall(path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String, String?>, moveBefore: String? = null): String {
     val grid = grids.firstOrNull { it.path == path && it.writable } ?: return "# $path ${kind.name.lowercase()} " + ids.joinToString(",")

@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.openwrt
 
+import com.vasmarfas.networkhelm.journal.EditKind
 import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
@@ -831,6 +832,10 @@ class RouterOsLayer(private val base: DeviceSession) : DeviceSession by base {
 
     override suspend fun export(path: MenuPath): String =
         base.export(faces[path]?.let { MenuPath.parse(it.sources.first().substringBefore('/')) } ?: aliases[path] ?: path)
+
+    // a window of the layer has no lines of uci to copy: its paths are those of RouterOS
+    override fun hostCommand(path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String, String?>): String? =
+        if (path in faces || path in aliases) "" else base.hostCommand(path, kind, ids, values)
 
     override suspend fun packs(store: TextStore?): List<Pack> = emptyList()
 

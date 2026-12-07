@@ -20,6 +20,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LinuxAdminTest {
@@ -331,6 +332,66 @@ class LinuxAdminTest {
         assertEquals("pacman --noconfirm -R 'nano'", session.hostCommand(packages, EditKind.Remove, listOf("nano"), emptyMap()))
         assertEquals(null, session.hostCommand(packages, EditKind.Add, emptyList(), mapOf("name" to "rd;rm")))
         assertEquals(null, session.hostCommand(MenuPath.parse("system/service"), EditKind.Add, emptyList(), wireguard))
+    }
+
+    // nft -a list ruleset of nftables 1.0.9 with sets of each kind: timeouts on the elements, ranges that go on over a line, a set
+    // filled by the rules, a map and a comment with a comma in an element
+    private val ruleset = "table inet filter { # handle 1\n" +
+        "\tset blackhole { # handle 3\n\t\ttype ipv4_addr\n\t\tflags timeout\n\t\ttimeout 1h\n" +
+        "\t\telements = { 192.0.2.7 timeout 1h expires 59m48s, 198.51.100.9 timeout 1h expires 31m2s }\n\t}\n\n" +
+        "\tset ports { # handle 4\n\t\ttype inet_service\n\t\tflags interval\n\t\telements = { 22, 80, 443,\n\t\t\t     8000-8100 }\n\t}\n\n" +
+        "\tset dynamic_hosts { # handle 5\n\t\ttypeof ip saddr\n\t\tsize 65535\n\t\tflags dynamic,timeout\n\t\ttimeout 5m\n\t}\n\n" +
+        "\tmap redirects { # handle 6\n\t\ttype inet_service : ipv4_addr\n\t\telements = { 80 : 192.0.2.10, 443 : 192.0.2.11 }\n\t}\n\n" +
+        "\tchain input { # handle 7\n\t\ttype filter hook input priority filter; policy drop;\n" +
+        "\t\tip saddr @blackhole drop # handle 8\n\t\ttcp dport @ports accept # handle 9\n\t}\n}\n" +
+        "table ip rdnat { # handle 2\n\tset guests { # handle 1\n\t\ttype ipv4_addr\n\t\telements = { 192.0.2.20 comment \"rd, test\" }\n\t}\n}\n"
+
+    @Test
+    fun theSetsOfNftablesComeWithTheirKeysAndTheRulesetKeepsItsChains() {
+        val sets = parseNftSets(ruleset)
+        assertEquals(listOf("inet/filter/blackhole", "inet/filter/ports", "inet/filter/dynamic_hosts", "ip/rdnat/guests"), sets.map { it.id })
+        val columns = listOf("family", "table", "name", "type", "flags", "timeout", "count", "elements")
+        assertEquals(listOf("inet", "filter", "blackhole", "ipv4_addr", "timeout", "1h", "2", "192.0.2.7, 198.51.100.9"), columns.map { sets[0][it] })
+        assertEquals(listOf("inet_service", "interval", "", "4", "22, 80, 443, 8000-8100"), columns.drop(3).map { sets[1][it] })
+        assertEquals(listOf("typeof ip saddr", "dynamic,timeout", "5m", "0", ""), columns.drop(3).map { sets[2][it] })
+        assertEquals(listOf("1", "192.0.2.20"), listOf("count", "elements").map { sets[3][it] })
+        val (chains, rules) = parseNftRuleset(ruleset)
+        assertEquals(listOf("inet/filter/input"), chains.map { it.id })
+        assertEquals(listOf("inet/filter/input/8", "inet/filter/input/9"), rules.map { it.id })
+    }
+
+    @Test
+    fun theFormOfAnEditShowsTheCommandsTheHostRunsForIt() = runTest {
+        val host = Host(
+            listOf(
+                "for t in" to ok("nft\nsystemctl\n"), "id -u" to ok("0\n"), "ip -j link show lo" to ok("[]\n"),
+                "ip -j -4 addr show" to ok("""[{"ifname":"eth0","addr_info":[{"family":"inet","local":"192.0.2.5","prefixlen":24,"scope":"global"}]}]"""),
+                "nft -a list ruleset" to ok(ruleset),
+            ),
+        )
+        val session = SshHostSession(host, device, linux = true)
+        val addresses = MenuPath.parse("ip/address")
+        assertEquals("ip -4 addr add 198.51.100.7/24 dev 'eth0'", session.hostCommand(addresses, EditKind.Add, emptyList(), mapOf("address" to "198.51.100.7/24", "interface" to "eth0")))
+        assertNull(session.hostCommand(addresses, EditKind.Add, emptyList(), mapOf("address" to "198.51.100.7")), "a form half filled in has no command yet")
+        assertEquals(listOf("eth0/192.0.2.5/24"), session.rows("ip/address").map { it.id })
+        assertEquals(
+            "ip -4 addr add 192.0.2.6/24 dev 'eth0' && ip addr del 192.0.2.5/24 dev 'eth0'",
+            session.hostCommand(addresses, EditKind.Set, listOf("eth0/192.0.2.5/24"), mapOf("address" to "192.0.2.6/24")),
+        )
+
+        val sets = MenuPath.parse("firewall/nftables/set")
+        assertEquals(
+            "nft add set inet filter rdtest '{ type ipv4_addr; flags interval; }' && nft add element inet filter rdtest '{ 192.0.2.1, 198.51.100.0/24 }'",
+            session.hostCommand(sets, EditKind.Add, emptyList(), mapOf("table" to "filter", "name" to "rdtest", "type" to "ipv4_addr", "flags" to "interval", "elements" to "192.0.2.1, 198.51.100.0/24")),
+        )
+        assertEquals(4, session.rows("firewall/nftables/set").size)
+        val blackhole = listOf("inet/filter/blackhole")
+        assertEquals(
+            "nft delete element inet filter blackhole '{ 192.0.2.7 }' && nft add element inet filter blackhole '{ 203.0.113.5 }'",
+            session.hostCommand(sets, EditKind.Set, blackhole, mapOf("elements" to "198.51.100.9, 203.0.113.5")),
+        )
+        assertNull(session.hostCommand(sets, EditKind.Set, blackhole, mapOf("type" to "ipv6_addr")), "a set keeps its type")
+        assertNull(session.hostCommand(sets, EditKind.Add, emptyList(), mapOf("table" to "filter", "name" to "rdtest", "type" to "ipv4_addr", "elements" to "192.0.2.1; flush ruleset")))
     }
 
     @Test

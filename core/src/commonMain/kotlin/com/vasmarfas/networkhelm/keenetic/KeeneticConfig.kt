@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.keenetic
 
+import com.vasmarfas.networkhelm.journal.EditKind
 import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.MenuPath
@@ -12,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlin.concurrent.Volatile
 
 internal const val CONFIG = "rc"
 
@@ -119,7 +121,12 @@ private fun topLevel(hint: String): String {
 internal class Settings(private val api: KeeneticCall, private val context: List<String>) : Node(configPath(context), NodeKind.Settings) {
     override val commands = listOf("print", "set")
 
+    @Volatile
     private var known: List<Field>? = null
+
+    // the values read last, for the command of a change
+    @Volatile
+    private var last: Map<String, String> = emptyMap()
 
     override suspend fun arguments(): List<Argument> = fields().flatMap { it.arguments() }
 
@@ -128,13 +135,22 @@ internal class Settings(private val api: KeeneticCall, private val context: List
         val words = listOf(CONFIG) + context
         val answer = api.post(listOf(JsonObject(mapOf("show" to nested(words, JsonObject(emptyMap()))))), raising = false).firstOrNull()
         val config = answer?.takeIf { failure(it) == null }?.let { words.fold((it as? JsonObject)?.get("show")) { at, word -> (at as? JsonObject)?.get(word) } }
-        return listOf(Item("", fields().flatMap { it.values(config) }.toMap(LinkedHashMap())))
+        return listOf(Item("", fields().flatMap { it.values(config) }.toMap(LinkedHashMap()).also { last = it }))
     }
 
+    // a port of a bridge built by hand may take a change only out of the bridge
     override suspend fun set(id: String?, changes: Map<String, String?>) {
-        val old = read().first().values
-        api.send(fields().mapNotNull { field -> field.change(changes, old)?.let { leaf -> nested(context + field.words.dropLast(1), JsonObject(mapOf(field.words.last() to leaf))) } })
+        val sent = commands(fields(), changes, read().first().values)
+        val port = context.takeIf { it.size == 2 && it.first() == "interface" }?.last()
+        if (port == null) api.send(sent) else api.sendBridged(port, sent)
     }
+
+    override fun sent(kind: EditKind, ids: List<String>, values: Map<String, String?>) = known?.takeIf { kind == EditKind.Set }?.let { commands(it, values, last) }
+
+    override fun context(ids: List<String>) = context
+
+    private fun commands(fields: List<Field>, changes: Map<String, String?>, old: Map<String, String>) =
+        fields.mapNotNull { field -> field.change(changes, old)?.let { leaf -> nested(context + field.words.dropLast(1), JsonObject(mapOf(field.words.last() to leaf))) } }
 
     private suspend fun fields(): List<Field> = known ?: helped().also { known = it }
 

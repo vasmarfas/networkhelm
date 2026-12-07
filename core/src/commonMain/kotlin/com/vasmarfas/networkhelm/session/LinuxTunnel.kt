@@ -51,12 +51,19 @@ private val KERNEL_TUNNELS = setOf("gre0", "gretap0", "erspan0", "tunl0", "sit0"
 // route gives
 internal suspend fun linkTunnel(kind: String, values: Map<String, String>, route: suspend (String) -> String): LinkTunnel {
     val remote = values["remote"].orEmpty()
+    val local = values["local"].orEmpty().ifEmpty { if (kind == "geneve" || Ipv4.parse(remote) == null) "" else route(remote) }
+    return linkTunnel(kind, values + ("local" to local))
+}
+
+// a tunnel with its local address given, as a row of the table has it
+internal fun linkTunnel(kind: String, values: Map<String, String>): LinkTunnel {
+    val remote = values["remote"].orEmpty()
     val id = values["tunnel-id"].orEmpty()
     val port = values["port"].orEmpty()
+    val local = values["local"].orEmpty()
     val vni = kind == "vxlan" || kind == "geneve"
     if (Ipv4.parse(remote) == null) throw DeviceException(ErrorCategory.ArgumentValue, "remote: $remote is not a value it takes")
     if (vni && id.isEmpty()) throw DeviceException(ErrorCategory.ArgumentValue, "tunnel-id: a value is needed")
-    val local = values["local"].orEmpty().ifEmpty { if (kind == "geneve") "" else route(remote) }
     val bad = when {
         kind != "geneve" && Ipv4.parse(local) == null -> "local" to local
         vni && id.toLongOrNull() !in 0L..16_777_215L -> "tunnel-id" to id

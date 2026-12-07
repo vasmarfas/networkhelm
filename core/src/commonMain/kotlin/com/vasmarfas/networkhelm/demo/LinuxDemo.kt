@@ -388,6 +388,10 @@ private fun DemoBuilder.linuxFirewallDemo() {
         row(".id=ip/guests/forward", "family=ip", "table=guests", "chain=forward", "type=filter", "hook=forward", "priority=0", "policy=accept", "rules=2")
         row(".id=ip/guests/postrouting", "family=ip", "table=guests", "chain=postrouting", "type=nat", "hook=postrouting", "priority=srcnat", "policy=accept", "rules=1")
     }
+    list("firewall/nftables/set") {
+        row(".id=ip/guests/blocked", "family=ip", "table=guests", "name=blocked", "type=ipv4_addr", "flags=interval,timeout", "timeout=1h", "count=3", "elements=198.51.100.0/24, 203.0.113.66, 203.0.113.70")
+        row(".id=ip/guests/web", "family=ip", "table=guests", "name=web", "type=inet_service", "flags=", "timeout=", "count=2", "elements=80, 443")
+    }
 }
 
 private fun DemoBuilder.linuxLogDemo() {

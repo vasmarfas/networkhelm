@@ -22,6 +22,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PfsenseSessionTest {
@@ -172,6 +173,30 @@ class PfsenseSessionTest {
     fun theJournalWritesTheCallOfTheApi() {
         assertEquals("POST /api/v2/firewall/alias {\"name\":\"rd_test\"}", pfsenseCall(MenuPath.parse("firewall/alias"), EditKind.Add, emptyList(), mapOf("name" to "rd_test")))
         assertEquals("DELETE /api/v2/firewall/alias?id=3", pfsenseCall(MenuPath.parse("firewall/alias"), EditKind.Remove, listOf("3"), emptyMap()))
+    }
+
+    @Test
+    fun anEditIsCopiedAsCurlWithTheTypesOfTheModelAndTheKeyFromTheEnvironment() = runTest {
+        val session = PfsenseSession(Api(mapOf("GET schema/openapi" to openapi, "GET firewall/rules" to rules)), device, address = "https://192.0.2.1")
+        val firewall = MenuPath.parse("firewall/rule")
+        val key = "-H \"X-API-Key: \$PFSENSE_API_KEY\""
+        val changes = mapOf("disabled" to "no", "interface" to "wan,lan")
+        assertEquals(
+            "curl -sS -X PATCH $key -H 'Content-Type: application/json' -d '{\"id\":1,\"disabled\":\"no\",\"interface\":\"wan,lan\"}' 'https://192.0.2.1/api/v2/firewall/rule'",
+            session.hostCommand(firewall, EditKind.Set, listOf("1"), changes),
+            "the model is not read yet",
+        )
+        session.describe(firewall)
+        assertEquals(
+            "curl -sS -X PATCH $key -H 'Content-Type: application/json' -d '{\"id\":1,\"disabled\":false,\"interface\":[\"wan\",\"lan\"]}' 'https://192.0.2.1/api/v2/firewall/rule'",
+            session.hostCommand(firewall, EditKind.Set, listOf("1"), changes),
+        )
+        assertEquals(
+            "curl -sS -X DELETE $key 'https://192.0.2.1/api/v2/firewall/rule?id=1'\ncurl -sS -X DELETE $key 'https://192.0.2.1/api/v2/firewall/rule?id=0'",
+            session.hostCommand(firewall, EditKind.Remove, listOf("0", "1"), emptyMap()),
+        )
+        assertEquals("curl -sS -X POST $key -H 'Content-Type: application/json' -d '{}' 'https://192.0.2.1/api/v2/firewall/apply'", session.hostApply(firewall))
+        assertNull(session.hostCommand(MenuPath.parse("routing/gateway-status"), EditKind.Set, listOf("0"), mapOf("name" to "rd-test")))
     }
 
     private class Silent : ByteStream {

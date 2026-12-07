@@ -1,10 +1,12 @@
 package com.vasmarfas.networkhelm.session
 
+import com.vasmarfas.networkhelm.journal.EditKind
 import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.ValueType
+import com.vasmarfas.networkhelm.openwrt.present
 import com.vasmarfas.networkhelm.openwrt.quote
 import com.vasmarfas.networkhelm.ssh.SshSession
 
@@ -21,25 +23,33 @@ internal class LinuxFirewall(
         "firewall" to HostTable(OVERVIEW, { listOf(Item("", overview())) }, settings = true, slow = true, present = { tools().any { it in KNOWN } }),
         "firewall/ufw" to HostTable(
             UFW, ::ufwRules, slow = true, arguments = { UFW_ARGUMENTS }, add = ::addUfw, set = ::changeUfwRule, remove = ::removeUfw, move = ::moveUfw,
-            present = { "ufw" in tools() },
+            present = { "ufw" in tools() }, shown = { kind, _, values, _ -> values.present().takeIf { kind == EditKind.Add }?.let { ufwRule(it, it["position"].orEmpty()) } },
         ),
         "firewall/ufw/settings" to HostTable(
             UFW_SETTINGS, { listOf(Item("", ufwSettings())) }, settings = true, slow = true, arguments = { UFW_SETTINGS_ARGUMENTS },
             set = { _, changes -> setUfw(changes) }, present = { "ufw" in tools() },
+            shown = { kind, _, changes, _ -> if (kind == EditKind.Set) ufwSteps(changes).joinToString(" && ") else null },
         ),
         "firewall/firewalld" to HostTable(
             FIREWALLD, ::firewalldRules, slow = true, arguments = ::firewalldArguments, add = ::addFirewalld, set = ::changeFirewalld, remove = ::removeFirewalld,
             commands = listOf("reload", "runtime-to-permanent"), run = ::firewalldCommand, present = { "firewall-cmd" in tools() },
+            shown = { kind, ids, values, _ -> firewalldShown(kind, ids, values) },
         ),
         "firewall/firewalld/zone" to HostTable(
             ZONE, ::zoneRows, slow = true, arguments = { ZONE_ARGUMENTS }, set = ::setZone, commands = listOf("set-default"), run = ::setDefaultZone,
-            present = { "firewall-cmd" in tools() },
+            present = { "firewall-cmd" in tools() }, shown = { kind, ids, changes, _ -> ids.singleOrNull()?.takeIf { kind == EditKind.Set }?.let { zoneSteps(it, changes).joinToString(" && ") } },
         ),
         "firewall/nftables" to HostTable(
             NFT_RULE, { nft().second }, slow = true, arguments = { NFT_ARGUMENTS }, add = ::addNft, set = ::changeNft, remove = ::removeNft, move = ::moveNft,
             commands = listOf("save"), run = { _, _ -> saveNft() }, present = { "nft" in tools() },
+            shown = { kind, _, values, rows -> if (kind == EditKind.Add) nftAdding(values.present()) else rows.singleOrNull()?.takeIf { kind == EditKind.Set }?.let { nftChange(it, values) } },
         ),
         "firewall/nftables/chain" to HostTable(NFT_CHAIN, { nft().first }, slow = true, present = { "nft" in tools() }),
+        "firewall/nftables/set" to HostTable(
+            NFT_SET, ::nftSets, slow = true, arguments = { NFT_SET_ARGUMENTS }, add = ::addNftSet, set = ::changeNftSet, remove = ::removeNftSets,
+            commands = listOf("save"), run = { _, _ -> saveNft() }, present = { "nft" in tools() },
+            shown = { kind, _, values, rows -> if (kind == EditKind.Add) nftSetAdding(values.present()) else rows.singleOrNull()?.takeIf { kind == EditKind.Set }?.let { nftSetChange(it, values) } },
+        ),
         "firewall/iptables" to rules(Family.Four),
         "firewall/iptables/chain" to chains(Family.Four),
         "firewall/ip6tables" to rules(Family.Six),
@@ -159,16 +169,18 @@ internal class LinuxFirewall(
     }
 
     private suspend fun setUfw(changes: Map<String, String?>) {
-        val steps = buildList {
-            for ((key, chain) in listOf("default-incoming" to "incoming", "default-outgoing" to "outgoing", "default-routed" to "routed")) {
-                changes[key]?.ifEmpty { null }?.let { require(it in listOf("allow", "deny", "reject"), key, it); add("ufw default $it $chain") }
-            }
-            changes["logging"]?.ifEmpty { null }?.let { require(it in listOf("off", "low", "medium", "high", "full"), "logging", it); add("ufw logging $it") }
-            changes["enabled"]?.let { if (it in ValueType.Flag.on) add("ufw --force enable") else add("ufw disable") }
-        }
+        val steps = ufwSteps(changes)
         if (steps.isEmpty()) return
         if (changes["enabled"] in ValueType.Flag.on) sshAllowedByUfw()
         guard.guarded(UFW_BACKUP) { root.output(steps.joinToString(" && ")) }
+    }
+
+    private fun ufwSteps(changes: Map<String, String?>): List<String> = buildList {
+        for ((key, chain) in listOf("default-incoming" to "incoming", "default-outgoing" to "outgoing", "default-routed" to "routed")) {
+            changes[key]?.ifEmpty { null }?.let { require(it in listOf("allow", "deny", "reject"), key, it); add("ufw default $it $chain") }
+        }
+        changes["logging"]?.ifEmpty { null }?.let { require(it in listOf("off", "low", "medium", "high", "full"), "logging", it); add("ufw logging $it") }
+        changes["enabled"]?.let { if (it in ValueType.Flag.on) add("ufw --force enable") else add("ufw disable") }
     }
 
     // ufw on keeps the session it runs in and drops a new one, so it does not go on without a rule for the port of the session
@@ -213,33 +225,51 @@ internal class LinuxFirewall(
     }
 
     private suspend fun addFirewalld(values: Map<String, String>): String {
+        val line = firewalldAdding(values)
+        guard.guarded(FIREWALLD_BACKUP) { root.output(line) }
+        return listOf("zone", "kind", "value").joinToString("|") { values[it].orEmpty() }
+    }
+
+    private fun firewalldAdding(values: Map<String, String>): String {
         val zone = values["zone"].orEmpty().also { require(NAME.matches(it), "zone", it) }
         val kind = values["kind"].orEmpty().also { require(it in KINDS.values, "kind", it) }
         val value = values["value"].orEmpty().also { require(it.isNotEmpty() && '\n' !in it, "value", it) }
         val option = quote(if (kind == "interface") "--change-interface=$value" else "--add-$kind=$value")
-        guard.guarded(FIREWALLD_BACKUP) { root.output("firewall-cmd --zone=$zone $option && firewall-cmd --permanent --zone=$zone $option") }
-        return "$zone|$kind|$value"
+        return "firewall-cmd --zone=$zone $option && firewall-cmd --permanent --zone=$zone $option"
     }
 
     private suspend fun removeFirewalld(ids: List<String>) {
-        val steps = ids.map { id ->
-            val (zone, kind, value) = id.split('|', limit = 3).takeIf { it.size == 3 } ?: throw DeviceException(ErrorCategory.MissingItem, "firewalld has no $id")
-            require(NAME.matches(zone) && kind in KINDS.values, "rule", id)
-            val option = quote("--remove-$kind=$value")
-            // what the runtime has the permanent configuration may lack
-            "firewall-cmd --zone=$zone $option && { firewall-cmd --permanent --zone=$zone $option >/dev/null 2>&1; true; }"
-        }
+        val steps = ids.map(::firewalldRemoval)
         guard.guarded(FIREWALLD_BACKUP) { root.output(steps.joinToString(" && ")) }
     }
 
+    private fun firewalldRemoval(id: String): String {
+        val (zone, kind, value) = firewalldEntry(id)
+        require(NAME.matches(zone) && kind in KINDS.values, "rule", id)
+        val option = quote("--remove-$kind=$value")
+        // what the runtime has the permanent configuration may lack
+        return "firewall-cmd --zone=$zone $option && { firewall-cmd --permanent --zone=$zone $option >/dev/null 2>&1; true; }"
+    }
+
+    private fun firewalldEntry(id: String) = id.split('|', limit = 3).takeIf { it.size == 3 } ?: throw DeviceException(ErrorCategory.MissingItem, "firewalld has no $id")
+
     // firewalld keeps no order: the new entry goes in, then the old one out
     private suspend fun changeFirewalld(id: String?, changes: Map<String, String?>) {
-        val (zone, kind, value) = id?.split('|', limit = 3)?.takeIf { it.size == 3 } ?: throw DeviceException(ErrorCategory.MissingItem, "firewalld has no $id")
-        val was = mapOf("zone" to zone, "kind" to kind, "value" to value)
+        val was = listOf("zone", "kind", "value").zip(firewalldEntry(id.orEmpty())).toMap()
         val values = was.mapValues { (name, old) -> changes[name]?.ifEmpty { null } ?: old }
         if (values == was) return
         addFirewalld(values)
-        removeFirewalld(listOf(id))
+        removeFirewalld(listOf(id.orEmpty()))
+    }
+
+    private fun firewalldShown(kind: EditKind, ids: List<String>, values: Map<String, String?>): String? = when (kind) {
+        EditKind.Add -> firewalldAdding(values.present())
+        EditKind.Set -> ids.singleOrNull()?.let { id ->
+            val was = listOf("zone", "kind", "value").zip(firewalldEntry(id)).toMap()
+            val now = was.mapValues { (name, old) -> values[name]?.ifEmpty { null } ?: old }
+            if (now == was) "" else "${firewalldAdding(now)} && ${firewalldRemoval(id)}"
+        }
+        else -> null
     }
 
     private suspend fun firewalldCommand(command: String, arguments: Map<String, String>): List<Item> {
@@ -252,8 +282,13 @@ internal class LinuxFirewall(
     }
 
     private suspend fun setZone(id: String?, changes: Map<String, String?>) {
-        val zone = id?.takeIf { NAME.matches(it) } ?: throw DeviceException(ErrorCategory.MissingItem, "firewalld has no zone $id")
-        val steps = buildList {
+        val steps = zoneSteps(id.orEmpty(), changes)
+        if (steps.isNotEmpty()) guard.guarded(FIREWALLD_BACKUP) { root.output(steps.joinToString(" && ")) }
+    }
+
+    private fun zoneSteps(id: String, changes: Map<String, String?>): List<String> {
+        val zone = id.takeIf { NAME.matches(it) } ?: throw DeviceException(ErrorCategory.MissingItem, "firewalld has no zone $id")
+        return buildList {
             changes["masquerade"]?.let {
                 val option = if (it in ValueType.Flag.on) "--add-masquerade" else "--remove-masquerade"
                 add("firewall-cmd --zone=$zone $option && firewall-cmd --permanent --zone=$zone $option")
@@ -261,7 +296,6 @@ internal class LinuxFirewall(
             // the target is a setting of the permanent configuration only, and comes into force with a reload
             changes["target"]?.ifEmpty { null }?.let { require(it in TARGETS, "target", it); add("firewall-cmd --permanent --zone=$zone --set-target=${quote(it)} && firewall-cmd --reload") }
         }
-        if (steps.isNotEmpty()) guard.guarded(FIREWALLD_BACKUP) { root.output(steps.joinToString(" && ")) }
     }
 
     private suspend fun setDefaultZone(command: String, arguments: Map<String, String>): List<Item> {
@@ -273,12 +307,17 @@ internal class LinuxFirewall(
     private suspend fun nft() = parseNftRuleset(root.output("nft -a list ruleset"))
 
     private suspend fun addNft(values: Map<String, String>): String {
+        val line = nftAdding(values)
+        guard.guarded(NFT_BACKUP) { root.output(line) }
+        return ""
+    }
+
+    private fun nftAdding(values: Map<String, String>): String {
         val family = values["family"].orEmpty().ifEmpty { "inet" }.also { require(it in NFT_FAMILIES, "family", it) }
         val table = values["table"].orEmpty().also { require(NAME.matches(it), "table", it) }
         val chain = values["chain"].orEmpty().also { require(NAME.matches(it), "chain", it) }
         val rule = values["rule"].orEmpty().trim().also { require(it.isNotEmpty() && '\n' !in it, "rule", it) }
-        guard.guarded(NFT_BACKUP) { root.output("nft add rule $family $table $chain ${quote(rule)}") }
-        return ""
+        return "nft add rule $family $table $chain ${quote(rule)}"
     }
 
     private suspend fun removeNft(ids: List<String>) {
@@ -298,13 +337,18 @@ internal class LinuxFirewall(
     private fun nftText(rule: String, comment: String) = rule.trim() + if (comment.isEmpty() || " comment " in " $rule ") "" else " comment \"${comment.replace("\"", "")}\""
 
     private suspend fun changeNft(id: String?, changes: Map<String, String?>) {
-        val (family, table, chain, handle) = nftRule(id.orEmpty())
         val old = nft().second.firstOrNull { it.id == id } ?: throw DeviceException(ErrorCategory.MissingItem, "nftables has no rule $id")
+        val line = nftChange(old, changes).ifEmpty { return }
+        guard.guarded(NFT_BACKUP) { root.output(line) }
+    }
+
+    private fun nftChange(old: Item, changes: Map<String, String?>): String {
+        val (family, table, chain, handle) = nftRule(old.id)
         val rule = changes["rule"] ?: old["rule"].orEmpty()
         val comment = changes["comment"] ?: old["comment"].orEmpty()
-        if (rule == old["rule"] && comment == old["comment"]) return
+        if (rule == old["rule"] && comment == old["comment"]) return ""
         require(rule.isNotBlank() && '\n' !in rule, "rule", rule)
-        guard.guarded(NFT_BACKUP) { root.output("nft replace rule $family $table $chain handle $handle ${quote(nftText(rule, comment))}") }
+        return "nft replace rule $family $table $chain handle $handle ${quote(nftText(rule, comment))}"
     }
 
     // a rule of nftables cannot move: it goes and comes back before the rule it is put above, in the same chain
@@ -321,6 +365,61 @@ internal class LinuxFirewall(
         }
         guard.guarded(NFT_BACKUP) { root.output(steps.joinToString(" && ")) }
     }
+
+    private suspend fun nftSets() = parseNftSets(root.output("nft -a list ruleset"))
+
+    private suspend fun addNftSet(values: Map<String, String>): String {
+        val line = nftSetAdding(values)
+        guard.guarded(NFT_BACKUP) { root.output(line) }
+        return ""
+    }
+
+    // nft add set inet filter blocklist '{ type ipv4_addr; flags interval; }' and its elements after it
+    private fun nftSetAdding(values: Map<String, String>): String {
+        val family = values["family"].orEmpty().ifEmpty { "inet" }.also { require(it in NFT_FAMILIES, "family", it) }
+        val table = values["table"].orEmpty().also { require(NAME.matches(it), "table", it) }
+        val name = values["name"].orEmpty().also { require(NAME.matches(it), "name", it) }
+        val type = values["type"].orEmpty().trim().also { require(SET_TYPE.matches(it), "type", it) }
+        val flags = values["flags"].orEmpty().also { require(it.isEmpty() || SET_FLAGS.matches(it), "flags", it) }
+        val timeout = values["timeout"].orEmpty().also { require(it.isEmpty() || SET_TIMEOUT.matches(it), "timeout", it) }
+        val spec = listOfNotNull(if (type.startsWith("typeof ")) type else "type $type", flags.ifEmpty { null }?.let { "flags $it" }, timeout.ifEmpty { null }?.let { "timeout $it" })
+        val elements = setElements(values["elements"].orEmpty())
+        return "nft add set $family $table $name ${quote(spec.joinToString("; ", "{ ", "; }"))}" + if (elements.isEmpty()) "" else " && " + elementLine("add", listOf(family, table, name), elements)
+    }
+
+    // nft changes no type, flags or timeout of a set in place: the form changes its elements, those gone first
+    private fun nftSetChange(old: Item, changes: Map<String, String?>): String {
+        listOf("family", "table", "name", "type", "flags", "timeout").firstOrNull { changes[it] != null && changes[it] != old[it].orEmpty() }?.let {
+            throw DeviceException(ErrorCategory.ArgumentValue, "$it: a set keeps it, and is removed and added again for another")
+        }
+        val set = nftSetId(old.id)
+        val was = setElements(old["elements"].orEmpty())
+        if ("elements" !in changes) return ""
+        val now = setElements(changes["elements"].orEmpty())
+        return listOfNotNull(
+            (was - now.toSet()).ifEmpty { null }?.let { elementLine("delete", set, it) },
+            (now - was.toSet()).ifEmpty { null }?.let { elementLine("add", set, it) },
+        ).joinToString(" && ")
+    }
+
+    private suspend fun changeNftSet(id: String?, changes: Map<String, String?>) {
+        val old = nftSets().firstOrNull { it.id == id } ?: throw DeviceException(ErrorCategory.MissingItem, "nftables has no set $id")
+        val line = nftSetChange(old, changes).ifEmpty { return }
+        guard.guarded(NFT_BACKUP) { root.output(line) }
+    }
+
+    private suspend fun removeNftSets(ids: List<String>) {
+        val steps = ids.map { id -> "nft delete set ${nftSetId(id).joinToString(" ")}" }
+        guard.guarded(NFT_BACKUP) { root.output(steps.joinToString(" && ")) }
+    }
+
+    private fun nftSetId(id: String): List<String> =
+        id.split('/').takeIf { it.size == 3 && it[0] in NFT_FAMILIES && NAME.matches(it[1]) && NAME.matches(it[2]) } ?: throw DeviceException(ErrorCategory.MissingItem, "nftables has no set $id")
+
+    private fun setElements(text: String): List<String> =
+        text.split(',').map { it.trim() }.filter { it.isNotEmpty() }.onEach { element -> require(element.none { it in "{};\n" }, "elements", element) }
+
+    private fun elementLine(verb: String, set: List<String>, elements: List<String>) = "nft $verb element ${set.joinToString(" ")} ${quote(elements.joinToString(", ", "{ ", " }"))}"
 
     // the file the nftables service loads at boot; ufw and firewalld write the ruleset again when they start
     private suspend fun saveNft(): List<Item> {
@@ -344,21 +443,28 @@ internal class LinuxFirewall(
         add = { values -> addRule(family, values) }, set = { id, changes -> changeRule(family, id, changes) }, remove = { ids -> removeRules(family, ids) },
         move = { ids, before -> moveRules(family, ids, before) },
         commands = listOf("save"), run = { _, _ -> saveIptables(family) }, present = { "${family.tool}-save" in tools() },
+        shown = { kind, _, values, rows -> if (kind == EditKind.Add) ruleAdding(family, values.present()) else rows.singleOrNull()?.takeIf { kind == EditKind.Set }?.let { ruleChange(family, it, values) } },
     )
 
     private fun chains(family: Family) = HostTable(
         IPT_CHAIN, { iptables(family).first }, slow = true, arguments = { IPT_CHAIN_ARGUMENTS },
         add = { values -> addChain(family, values) }, set = { id, changes -> setPolicy(family, id, changes) }, remove = { ids -> removeChains(family, ids) },
         present = { "${family.tool}-save" in tools() },
+        shown = { kind, ids, values, _ -> if (kind == EditKind.Add) chainAdding(family, values.present()) else ids.singleOrNull()?.takeIf { kind == EditKind.Set }?.let { policyLine(family, it, values) } },
     )
 
     private suspend fun addRule(family: Family, values: Map<String, String>): String {
+        val line = ruleAdding(family, values)
+        guard.guarded(backup(family)) { root.output(line) }
+        return ""
+    }
+
+    private fun ruleAdding(family: Family, values: Map<String, String>): String {
         val table = values["table"].orEmpty().ifEmpty { "filter" }.also { require(it in IPT_TABLES, "table", it) }
         val chain = values["chain"].orEmpty().ifEmpty { "INPUT" }.also { require(NAME.matches(it), "chain", it) }
         val position = values["position"].orEmpty().also { require(it.isEmpty() || it.toIntOrNull() != null, "position", it) }
         val where = if (position.isEmpty()) "-A $chain" else "-I $chain $position"
-        guard.guarded(backup(family)) { root.output("${family.tool} -w -t $table $where ${spec(values["rule"].orEmpty())}") }
-        return ""
+        return "${family.tool} -w -t $table $where ${spec(values["rule"].orEmpty())}"
     }
 
     // the numbers of a chain go down from the last, so each still points at its rule
@@ -377,20 +483,24 @@ internal class LinuxFirewall(
 
     // a rule changed in its chain keeps its place; one sent to another chain goes to its end
     private suspend fun changeRule(family: Family, id: String?, changes: Map<String, String?>) {
-        val (table, chain, number) = iptRule(family, id.orEmpty())
         val old = iptables(family).second.firstOrNull { it.id == id } ?: throw DeviceException(ErrorCategory.MissingItem, "${family.tool} has no rule $id")
+        val line = ruleChange(family, old, changes).ifEmpty { return }
+        guard.guarded(backup(family)) { root.output(line) }
+    }
+
+    private fun ruleChange(family: Family, old: Item, changes: Map<String, String?>): String {
+        val (table, chain, number) = iptRule(family, old.id)
         val rule = changes["rule"] ?: old["rule"].orEmpty()
         val newTable = changes["table"]?.ifEmpty { null } ?: table
         val newChain = changes["chain"]?.ifEmpty { null } ?: chain
-        if (rule == old["rule"] && newTable == table && newChain == chain) return
+        if (rule == old["rule"] && newTable == table && newChain == chain) return ""
         require(newTable in IPT_TABLES, "table", newTable)
         require(NAME.matches(newChain), "chain", newChain)
-        val line = if (newTable == table && newChain == chain) {
+        return if (newTable == table && newChain == chain) {
             "${family.tool} -w -t $table -R $chain $number ${spec(rule)}"
         } else {
             "${family.tool} -w -t $newTable -A $newChain ${spec(rule)} && ${family.tool} -w -t $table -D $chain $number"
         }
-        guard.guarded(backup(family)) { root.output(line) }
     }
 
     // the moved rules leave their chain from the last up and come back in their order before the rule they are put above
@@ -409,17 +519,26 @@ internal class LinuxFirewall(
     }
 
     private suspend fun addChain(family: Family, values: Map<String, String>): String {
+        root.output(chainAdding(family, values))
+        return "${values["table"].orEmpty().ifEmpty { "filter" }}/${values["chain"].orEmpty()}"
+    }
+
+    private fun chainAdding(family: Family, values: Map<String, String>): String {
         val table = values["table"].orEmpty().ifEmpty { "filter" }.also { require(it in IPT_TABLES, "table", it) }
         val chain = values["chain"].orEmpty().also { require(NAME.matches(it), "chain", it) }
-        root.output("${family.tool} -w -t $table -N $chain")
-        return "$table/$chain"
+        return "${family.tool} -w -t $table -N $chain"
     }
 
     private suspend fun setPolicy(family: Family, id: String?, changes: Map<String, String?>) {
-        val (table, chain) = id?.split('/')?.takeIf { it.size == 2 && it[0] in IPT_TABLES && NAME.matches(it[1]) } ?: throw DeviceException(ErrorCategory.MissingItem, "${family.tool} has no chain $id")
-        val policy = changes["policy"]?.ifEmpty { null } ?: return
+        val line = policyLine(family, id.orEmpty(), changes).ifEmpty { return }
+        guard.guarded(backup(family)) { root.output(line) }
+    }
+
+    private fun policyLine(family: Family, id: String, changes: Map<String, String?>): String {
+        val (table, chain) = id.split('/').takeIf { it.size == 2 && it[0] in IPT_TABLES && NAME.matches(it[1]) } ?: throw DeviceException(ErrorCategory.MissingItem, "${family.tool} has no chain $id")
+        val policy = changes["policy"]?.ifEmpty { null } ?: return ""
         require(policy == "ACCEPT" || policy == "DROP", "policy", policy)
-        guard.guarded(backup(family)) { root.output("${family.tool} -w -t $table -P $chain $policy") }
+        return "${family.tool} -w -t $table -P $chain $policy"
     }
 
     private suspend fun removeChains(family: Family, ids: List<String>) {
@@ -502,6 +621,19 @@ internal class LinuxFirewall(
             Argument("rule", ValueType.Text(), description = "tcp dport 22 accept"),
         )
         val NFT_CHAIN = listOf("family", "table", "chain", "type", "hook", "priority", "policy", "rules")
+        val NFT_SET = listOf("family", "table", "name", "type", "flags", "timeout", "count", "elements")
+        val NFT_SET_ARGUMENTS = listOf(
+            Argument("family", ValueType.Enumeration(closed = true), NFT_FAMILIES, default = "inet"),
+            Argument("table", ValueType.Text()),
+            Argument("name", ValueType.Text()),
+            Argument("type", ValueType.Text(), description = "ipv4_addr, inet_service or typeof ip saddr"),
+            Argument("flags", ValueType.Text(), optional = true, description = "interval,timeout"),
+            Argument("timeout", ValueType.Text(), optional = true, description = "1h"),
+            Argument("elements", ValueType.Text(), optional = true, description = "192.0.2.1, 198.51.100.0/24"),
+        )
+        val SET_TYPE = Regex("[A-Za-z0-9_. ]+")
+        val SET_FLAGS = Regex("[a-z,]+")
+        val SET_TIMEOUT = Regex("[0-9][0-9a-z]*")
         val IPT_RULE = listOf("table", "chain", "number", "rule", "target", "comment", "packets", "bytes")
         val IPT_ARGUMENTS = listOf(
             Argument("table", ValueType.Enumeration(closed = true), IPT_TABLES, default = "filter"),
@@ -647,6 +779,89 @@ internal fun parseNftRuleset(text: String): Pair<List<Item>, List<Item>> {
     close()
     return chains to rules
 }
+
+// set blocklist { # handle 3 / type ipv4_addr / flags interval,timeout / timeout 1h / elements = { 192.0.2.1 timeout 1h expires 59m, 198.51.100.0/24 }
+// within its table: a long list of elements goes on over the next lines, and an element keeps its key without the timeout, expiry,
+// counter and comment nft prints after it
+internal fun parseNftSets(text: String): List<Item> {
+    val sets = mutableListOf<Item>()
+    var family = ""
+    var table = ""
+    var name: String? = null
+    val head = mutableMapOf<String, String>()
+    val keys = mutableListOf<String>()
+    var elements: String? = null
+    fun close() {
+        val set = name ?: return
+        sets += Item(
+            "$family/$table/$set",
+            linkedMapOf(
+                "family" to family, "table" to table, "name" to set, "type" to head["type"].orEmpty(), "flags" to head["flags"].orEmpty(),
+                "timeout" to head["timeout"].orEmpty(), "count" to "${keys.size}", "elements" to keys.joinToString(", "),
+            ),
+        )
+        name = null
+        head.clear()
+        keys.clear()
+    }
+    fun take(more: String) {
+        val joined = listOfNotNull(elements?.ifEmpty { null }, more).joinToString(" ")
+        val parts = closedElements(joined)
+        elements = if (parts == null) joined else null
+        parts?.forEach { part -> elementKey(part).takeIf { it.isNotEmpty() }?.let { keys += it } }
+    }
+    for (line in text.lines()) {
+        val depth = line.takeWhile { it == '\t' }.length
+        val body = line.trim()
+        val word = body.substringBefore(' ')
+        when {
+            elements != null -> take(body)
+            depth == 0 && word == "table" -> {
+                close()
+                body.split(' ').let {
+                    family = it.getOrElse(1) { "" }
+                    table = it.getOrElse(2) { "" }
+                }
+            }
+            depth == 1 && word == "set" -> {
+                close()
+                name = body.split(' ').getOrElse(1) { "" }
+            }
+            depth == 1 -> close()
+            depth != 2 || name == null -> Unit
+            body.startsWith("elements = {") -> {
+                elements = ""
+                take(body.removePrefix("elements = {"))
+            }
+            word == "typeof" -> head["type"] = body
+            word in listOf("type", "flags", "timeout") -> head[word] = body.substringAfter(' ')
+        }
+    }
+    close()
+    return sets
+}
+
+// the elements up to the brace that closes them, cut at the commas outside the quotes of a comment, or null while they go on
+private fun closedElements(text: String): List<String>? {
+    val parts = mutableListOf<String>()
+    var quoted = false
+    var start = 0
+    for ((index, char) in text.withIndex()) {
+        when {
+            char == '"' -> quoted = !quoted
+            quoted -> Unit
+            char == ',' -> {
+                parts += text.substring(start, index)
+                start = index + 1
+            }
+            char == '}' -> return parts + text.substring(start, index)
+        }
+    }
+    return null
+}
+
+private fun elementKey(element: String): String =
+    element.substring(0, listOf(" timeout ", " expires ", " counter ", " comment ").mapNotNull { mark -> element.indexOf(mark).takeIf { it >= 0 } }.minOrNull() ?: element.length).trim()
 
 // *filter / :INPUT ACCEPT [0:0] / [22:4854] -A INPUT -p tcp --dport 22 -j ACCEPT / COMMIT
 internal fun parseIptablesSave(text: String): Pair<List<Item>, List<Item>> {

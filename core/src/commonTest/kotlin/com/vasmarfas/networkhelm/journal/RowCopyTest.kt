@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.journal
 
+import com.vasmarfas.networkhelm.keenetic.keeneticCommand
 import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.MenuPath
@@ -8,11 +9,14 @@ import com.vasmarfas.networkhelm.model.NodeKind
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.offline.addsOf
+import com.vasmarfas.networkhelm.opnsense.opnsenseCurl
+import com.vasmarfas.networkhelm.pfsense.pfsenseCurl
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class RowCopyTest {
 
@@ -103,7 +107,7 @@ class RowCopyTest {
             "uci add firewall rule\nuci set firewall.@rule[-1].name='Allow-SSH'\nuci set firewall.@rule[-1].target='ACCEPT'\nuci set firewall.@rule[-1].dest_port='22'\nuci commit firewall",
             addCommands(Platform.OpenWrt, rules, uci, listOf(row)),
         )
-        assertEquals(addCommands(Platform.OpenWrt, rules, uci, listOf(row)), addScript(Platform.OpenWrt, rules, uci, listOf(row)))
+        assertEquals("#!/bin/sh\n" + addCommands(Platform.OpenWrt, rules, uci, listOf(row)) + "\nreload_config", addScript(Platform.OpenWrt, rules, uci, listOf(row)))
     }
 
     @Test
@@ -130,7 +134,7 @@ class RowCopyTest {
             if (p == packages && kind == EditKind.Add) values["name"]?.let { "pacman --noconfirm -S '$it'" } else null
         }
         assertEquals("pacman --noconfirm -S 'wireguard-tools'", addCommands(Platform.Ssh, packages, packageSchema, listOf(pkg), pacman))
-        assertEquals("pacman --noconfirm -S 'wireguard-tools'", addScript(Platform.Ssh, packages, packageSchema, listOf(pkg), pacman))
+        assertEquals("#!/bin/sh\nset -e\npacman --noconfirm -S 'wireguard-tools'", addScript(Platform.Ssh, packages, packageSchema, listOf(pkg), pacman))
         assertEquals("", addCommands(Platform.Ssh, packages, packageSchema, listOf(pkg)))
         assertEquals("", addScript(Platform.Ssh, packages, packageSchema, listOf(pkg)))
 
@@ -143,26 +147,40 @@ class RowCopyTest {
         val vyosSchema = MenuSchema(vyosNat, NodeKind.List, emptyList(), listOf("add", "print"), listOf(Argument(".name", ValueType.Text()), Argument("description", ValueType.Text())))
         val vyosRow = Item("100", mapOf(".name" to "100", "description" to "wan"))
         assertEquals("set nat source rule 100 description 'wan'", addCommands(Platform.Vyos, vyosNat, vyosSchema, listOf(vyosRow)))
-        assertEquals("set nat source rule 100 description 'wan'", addScript(Platform.Vyos, vyosNat, vyosSchema, listOf(vyosRow)))
+        assertEquals("configure\nset nat source rule 100 description 'wan'\ncommit\nsave\nexit", addScript(Platform.Vyos, vyosNat, vyosSchema, listOf(vyosRow)))
         val vyosStatus = MenuPath.parse("status/interfaces")
         assertEquals("", addCommands(Platform.Vyos, vyosStatus, MenuSchema(vyosStatus, NodeKind.List, emptyList(), listOf("add", "print"), listOf(Argument("name", ValueType.Text()))), listOf(Item("eth0", mapOf("name" to "eth0")))))
 
         val opnAlias = MenuPath.parse("firewall/alias")
         val aliasSchema = MenuSchema(opnAlias, NodeKind.List, emptyList(), listOf("add", "print"), listOf(Argument("name", ValueType.Text()), Argument("type", ValueType.Text())))
         val alias = Item("u1", mapOf("name" to "lan_hosts", "type" to "host"))
-        val opnCmd = addCommands(Platform.Opnsense, opnAlias, aliasSchema, listOf(alias))
-        assertTrue(opnCmd.startsWith("POST /api/firewall/alias/add_item "), opnCmd)
-        assertEquals("", addCommands(Platform.Opnsense, MenuPath.parse("interfaces/overview"), aliasSchema, listOf(alias)))
+        assertEquals("", addCommands(Platform.Opnsense, opnAlias, aliasSchema, listOf(alias)), "the address of the API is known to the session alone")
+        val opnsense: (MenuPath, EditKind, List<String>, Map<String, String?>) -> String? = { p, kind, ids, values -> opnsenseCurl("https://192.0.2.1", p, kind, ids, values) }
+        assertEquals(
+            "curl -sS -u \"\$OPNSENSE_KEY:\$OPNSENSE_SECRET\" -H 'Content-Type: application/json' -d '{\"alias\":{\"name\":\"lan_hosts\",\"type\":\"host\"}}' " +
+                "'https://192.0.2.1/api/firewall/alias/add_item'",
+            addCommands(Platform.Opnsense, opnAlias, aliasSchema, listOf(alias), opnsense),
+        )
+        assertEquals("", addCommands(Platform.Opnsense, MenuPath.parse("interfaces/overview"), aliasSchema, listOf(alias), opnsense))
 
-        val pfCmd = addCommands(Platform.Pfsense, opnAlias, aliasSchema, listOf(alias))
-        assertTrue(pfCmd.startsWith("POST /api/v2/firewall/alias "), pfCmd)
-        assertEquals("", addCommands(Platform.Pfsense, MenuPath.parse("status/interfaces"), aliasSchema, listOf(alias)))
+        val pfsense: (MenuPath, EditKind, List<String>, Map<String, String?>) -> String? = { p, kind, ids, values -> pfsenseCurl("https://192.0.2.1", p, kind, ids, values) }
+        assertEquals(
+            "curl -sS -X POST -H \"X-API-Key: \$PFSENSE_API_KEY\" -H 'Content-Type: application/json' -d '{\"name\":\"lan_hosts\",\"type\":\"host\"}' 'https://192.0.2.1/api/v2/firewall/alias'",
+            addCommands(Platform.Pfsense, opnAlias, aliasSchema, listOf(alias), pfsense),
+        )
+        assertEquals("", addCommands(Platform.Pfsense, MenuPath.parse("status/interfaces"), aliasSchema, listOf(alias), pfsense))
 
         val keeneticRoute = MenuPath.parse("ip/route")
         val routeSchema = MenuSchema(keeneticRoute, NodeKind.List, emptyList(), listOf("add", "print"), listOf(Argument("network", ValueType.Text()), Argument("comment", ValueType.Text())))
+        val route = Item("1", mapOf("network" to "192.0.2.0", "comment" to "lab"))
+        assertEquals("", addCommands(Platform.Keenetic, keeneticRoute, routeSchema, listOf(route)))
+        val rci: (MenuPath, EditKind, List<String>, Map<String, String?>) -> String? = { _, _, _, values ->
+            keeneticCommand("http://192.0.2.1", listOf(JsonObject(mapOf("ip" to JsonObject(mapOf("route" to JsonObject(values.mapValues { JsonPrimitive(it.value) })))))), null)
+        }
         assertEquals(
-            """{"ip":{"route":{"network":"192.0.2.0","comment":"lab"}}}""",
-            addCommands(Platform.Keenetic, keeneticRoute, routeSchema, listOf(Item("1", mapOf("network" to "192.0.2.0", "comment" to "lab")))),
+            "#!/bin/sh\nset -e\ncurl -sS -H \"X-Ndma-Tkn: \$KEENETIC_TOKEN\" -H 'Content-Type: application/json' " +
+                "-d '[{\"ip\":{\"route\":{\"network\":\"192.0.2.0\",\"comment\":\"lab\"}}},{\"system\":{\"configuration\":{\"save\":{}}}}]' 'http://192.0.2.1/rci/'",
+            addScript(Platform.Keenetic, keeneticRoute, routeSchema, listOf(route), rci),
         )
 
         assertEquals("", addCommands(Platform.Snmp, filter, schema, listOf(accept)))
@@ -180,5 +198,12 @@ class RowCopyTest {
             assertFalse(cmd.startsWith("/ip firewall"), "$platform emitted RouterOS command: $cmd")
             assertFalse(script.startsWith("/ip firewall"), "$platform emitted RouterOS script: $script")
         }
+    }
+
+    @Test
+    fun theAddressOfAnApiIsWrittenAsCurlTakesIt() {
+        assertEquals("https://192.0.2.1", apiAddress(true, "192.0.2.1", 443))
+        assertEquals("http://192.0.2.1:8080", apiAddress(false, "192.0.2.1", 8080))
+        assertEquals("https://[2001:db8::1]:8443", apiAddress(true, "2001:db8::1", 8443))
     }
 }

@@ -11,6 +11,7 @@ window:
     - { title: Zones, path: firewall/firewalld/zone }
     - { title: nftables, path: firewall/nftables }
     - { title: nftables Chains, path: firewall/nftables/chain }
+    - { title: nftables Sets, path: firewall/nftables/set }
     - { title: iptables, path: firewall/iptables }
     - { title: iptables Chains, path: firewall/iptables/chain }
     - { title: ip6tables, path: firewall/ip6tables }
@@ -45,6 +46,12 @@ paths:
       - { title: Save for Boot, command: save, confirm: true }
   firewall/nftables/chain:
     columns: [family, table, chain, type, hook, priority, policy, rules]
+  firewall/nftables/set:
+    columns: [family, table, name, type, flags, timeout, count, elements]
+    quick: table
+    form: nft-set
+    actions:
+      - { title: Save for Boot, command: save, confirm: true }
   firewall/iptables:
     columns: [table, chain, number, rule, target, comment, packets, bytes]
     bytes: [bytes]
@@ -103,6 +110,11 @@ forms:
     tabs:
       - title: General
         fields: [family, table, chain, rule, comment, packets, bytes]
+  nft-set:
+    title: "nftables Set <{name}>"
+    tabs:
+      - title: General
+        fields: [family, table, name, type, flags, timeout, count, elements]
   ipt:
     title: "Rule <{chain}>"
     tabs:
@@ -121,6 +133,7 @@ labels:
   iptables-rules: iptables Rules
   ip6tables-rules: ip6tables Rules
   iptables-backend: iptables Backend
+  count: Element Count
   default-incoming: Incoming
   default-outgoing: Outgoing
   default-routed: Routed

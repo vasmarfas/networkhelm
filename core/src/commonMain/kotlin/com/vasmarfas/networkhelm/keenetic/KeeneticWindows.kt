@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.keenetic
 
+import com.vasmarfas.networkhelm.journal.EditKind
 import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
@@ -972,8 +973,9 @@ internal class Segments(private val api: KeeneticCall) : Node("segments") {
         val pools = named(answers[2])
         val nat = rows(answers[3]).mapNotNull { it["interface"] }.toSet()
         val hosts = rows(answers[4], "mac")
+        val included = includes(config)
         return interfaces.filter { it["type"] == "Bridge" }.map { bridge ->
-            val members = ((config[bridge.id] as? JsonObject)?.get("include") as? JsonArray).orEmpty().mapNotNull { ((it as? JsonObject)?.get("interface") as? JsonPrimitive)?.contentOrNull }
+            val members = included[bridge.id].orEmpty()
             val pool = pools.firstOrNull { it.second["bind.interface"] == bridge.id }?.second
             Item(
                 bridge.id,
@@ -1001,8 +1003,14 @@ internal class Segments(private val api: KeeneticCall) : Node("segments") {
     override suspend fun set(id: String?, changes: Map<String, String?>) {
         val name = id ?: throw DeviceException(ErrorCategory.MissingItem, "segments holds elements, not settings")
         if (read().none { it.id == name }) throw DeviceException(ErrorCategory.MissingItem, "segments has no $name")
-        api.send(listOfNotNull(interfaceChange(name, changes.filterKeys { it == "interface-name" || it == "description" })))
+        api.send(listOfNotNull(change(name, changes)))
     }
+
+    override fun sent(kind: EditKind, ids: List<String>, values: Map<String, String?>) = if (kind == EditKind.Set) ids.mapNotNull { change(it, values) } else null
+
+    override fun context(ids: List<String>) = ids.singleOrNull()?.let { listOf("interface", it) }
+
+    private fun change(name: String, changes: Map<String, String?>) = interfaceChange(name, changes.filterKeys { it == "interface-name" || it == "description" })
 }
 
 // the rules of the firewall, each in the access list its interface takes in or out, numbered in the list; a rule is

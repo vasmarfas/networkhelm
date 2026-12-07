@@ -750,7 +750,7 @@ private fun ListView(
 
     fun copyScript() {
         val selection = chosenRows()
-        val script = addScript(session.device.platform, path, schema, selection, session::hostCommand)
+        val script = addScript(session.device.platform, path, schema, selection, session::hostCommand, session::hostApply)
         if (script.isNotEmpty()) copier.copy(script, selection.size)
     }
 
@@ -1020,7 +1020,7 @@ private fun ListView(
                     if (offered.isNotEmpty()) MenuSeparator()
                     if (commandsOf(chosenRows()).isNotEmpty()) {
                         MenuLine(stringResource(Res.string.copy_command), "Ctrl+C") { pick(::copy) }
-                        if (platform == Platform.RouterOs) MenuLine(stringResource(Res.string.copy_script), "") { pick(::copyScript) }
+                        MenuLine(stringResource(Res.string.copy_script), "") { pick(::copyScript) }
                         MenuLine(stringResource(Res.string.copy_text), "Ctrl+Shift+C") { pick { copyRows(::rowsAsTabs) } }
                     } else {
                         MenuLine(stringResource(Res.string.list_copy), "Ctrl+C") { pick(::copy) }

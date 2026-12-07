@@ -31,6 +31,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class KeeneticTest {
@@ -571,6 +572,33 @@ class KeeneticTest {
         assertEquals("""{"user":{"rd_test":{"tag":"cli"}}}""", keeneticCall(MenuPath.parse("user"), EditKind.Add, emptyList(), mapOf("name" to "rd_test", "tag" to "cli")))
         assertEquals("""{"interface":{"Bridge0":{"description":{"no":true}}}}""", keeneticCall(MenuPath.parse("interface"), EditKind.Set, listOf("Bridge0"), mapOf("description" to null)))
         assertEquals("# firewall: r1 before r0", keeneticCall(MenuPath.parse("firewall"), EditKind.Move, listOf("r1"), emptyMap(), "r0"))
+    }
+
+    @Test
+    fun aChangeIsCopiedAsLinesOfTheCliWhereRunningConfigHasThemAndAsCurlOfRciElse() = runTest {
+        val session = KeeneticSession(Fake(), device, address = "https://192.0.2.1")
+        val routes = MenuPath.parse("ip/route")
+        val route = listOf("4acd6dd9b63e1c21b88214f44c2841aa")
+        assertNull(session.hostCommand(routes, EditKind.Set, route, mapOf("comment" to "rd-test 2")), "a route is not known before the window reads it")
+        session.get(routes, null, null)
+        assertEquals(
+            "curl -sS -H \"X-Ndma-Tkn: \$KEENETIC_TOKEN\" -H 'Content-Type: application/json' -d " +
+                "'[{\"ip\":{\"route\":{\"network\":\"192.0.2.0\",\"mask\":\"255.255.255.0\",\"interface\":\"Bridge0\",\"comment\":\"rd-test 2\"}}},{\"system\":{\"configuration\":{\"save\":{}}}}]' " +
+                "'https://192.0.2.1/rci/'",
+            session.hostCommand(routes, EditKind.Set, route, mapOf("comment" to "rd-test 2")),
+        )
+        assertNull(session.hostCommand(routes, EditKind.Set, route, mapOf("network" to "198.51.100.0")), "the old route goes only if the router kept it, which a read tells")
+        assertEquals(
+            "interface Bridge0\ndescription \"rd-test home\"\nno up\nexit\nsystem configuration save",
+            session.hostCommand(MenuPath.parse("interface"), EditKind.Set, listOf("Bridge0"), mapOf("description" to "rd-test home", "disabled" to "yes")),
+        )
+        assertEquals("system\nhostname rd-test-2\nexit\nsystem configuration save", session.hostCommand(MenuPath.parse("system"), EditKind.Set, emptyList(), mapOf("hostname" to "rd-test-2")))
+        val psk = session.hostCommand(MenuPath.parse("interface"), EditKind.Set, listOf("WifiMaster0/AccessPoint1"), mapOf("psk" to "rd-test-key-2")).orEmpty()
+        assertTrue(psk.startsWith("curl ") && "\"wpa-psk\":{\"psk\":\"rd-test-key-2\"}" in psk, psk)
+        assertNull(session.hostCommand(MenuPath.parse("user"), EditKind.Add, emptyList(), mapOf("name" to "rd_test")))
+        val choice = nested(listOf("ip", "ssh"), JsonObject(mapOf("security-level" to JsonObject(mapOf("private" to JsonPrimitive(true))), "lockout-policy" to NO)))
+        assertEquals("ip ssh\nsecurity-level private\nno lockout-policy\nexit\nsystem configuration save", keeneticCommand("", listOf(choice), listOf("ip", "ssh")))
+        assertTrue(keeneticCommand("", listOf(nested(listOf("system"), JsonObject(mapOf("description" to JsonPrimitive("say \"hi\""))))), listOf("system")).startsWith("curl "))
     }
 
     @Test

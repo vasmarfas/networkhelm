@@ -75,8 +75,12 @@ interface DeviceSession {
 
     suspend fun nativeMenu(): NativeMenu? = null
 
-    // what the host itself runs for an edit where that is not the command line of the platform, as the package manager of a Linux host
+    // what the host itself runs for an edit where that is not the command line of the platform or needs what the session knows, as the
+    // package manager of a Linux host or the address of an API. Empty where the edit has no command to copy
     fun hostCommand(path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String, String?>): String? = null
+
+    // what brings the commands of hostCommand into force at the end of a script, as the apply of a firewall of OPNsense
+    fun hostApply(path: MenuPath): String? = null
 
     // the titles and labels of the bundled windows as the router's own interface names them, in the language of the app
     suspend fun words(store: TextStore? = null): Map<String, String> = emptyMap()

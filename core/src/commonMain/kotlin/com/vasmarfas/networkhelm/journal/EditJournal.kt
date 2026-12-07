@@ -51,15 +51,13 @@ fun applyCommand(
     moveBefore: String? = null,
     hostCommand: (MenuPath, EditKind, List<String>, Map<String, String?>) -> String? = { _, _, _, _ -> null },
 ): String? {
-    hostCommand(path, kind, ids, values)?.takeIf { it.isNotBlank() }?.let { return it }
+    hostCommand(path, kind, ids, values)?.let { return it.ifBlank { null } }
     return when (platform) {
         Platform.RouterOs -> cli(path, kind, ids, values, moveBefore)
         Platform.OpenWrt -> uciCli(path, kind, ids, values, moveBefore)
-        Platform.Opnsense -> opnsenseCall(path, kind, ids, values, moveBefore)
-        Platform.Pfsense -> pfsenseCall(path, kind, ids, values)
         Platform.Vyos -> vyosCli(path, kind, ids, values)
-        Platform.Keenetic -> keeneticCall(path, kind, ids, values, moveBefore)
-        Platform.Ssh, Platform.Snmp, Platform.Upnp -> null
+        // the API of these is reached at the address of the router, which only the session knows
+        Platform.Opnsense, Platform.Pfsense, Platform.Keenetic, Platform.Ssh, Platform.Snmp, Platform.Upnp -> null
     }?.takeIf { it.isNotBlank() && !it.startsWith("# ") }
 }
 

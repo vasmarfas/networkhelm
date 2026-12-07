@@ -1,6 +1,7 @@
 package com.vasmarfas.networkhelm.keenetic
 
 import com.vasmarfas.networkhelm.journal.EditKind
+import com.vasmarfas.networkhelm.journal.apiAddress
 import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.Capabilities
 import com.vasmarfas.networkhelm.model.DeviceException
@@ -16,6 +17,7 @@ import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.SafeModeKind
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.model.matches
+import com.vasmarfas.networkhelm.openwrt.quote
 import com.vasmarfas.networkhelm.packs.DEFAULT_MENU_PRIO
 import com.vasmarfas.networkhelm.packs.Pack
 import com.vasmarfas.networkhelm.packs.PackTab
@@ -79,6 +81,8 @@ class KeeneticSession(
     // the components installed and the mode, which decide the pages of the web interface; unknown components hide nothing
     private val components: Set<String>? = null,
     private val mode: String = "router",
+    // where curl reaches RCI, for the commands a window copies
+    private val address: String = "",
 ) : DeviceSession {
     private val api = KeeneticCache(call)
 
@@ -179,6 +183,9 @@ class KeeneticSession(
     override suspend fun move(path: MenuPath, ids: List<String>, before: String?) {
         edit { node(path).move(ids, before) }
     }
+
+    override fun hostCommand(path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String, String?>): String? =
+        find(path)?.let { node -> node.sent(kind, ids, values)?.takeIf { it.isNotEmpty() }?.let { keeneticCommand(address, it, node.context(ids)) } }
 
     // the rates of interfaces each second, as the router works them out for show interface stat
     override fun run(path: MenuPath, command: String, arguments: Map<String, String>): Flow<Item> = flow {
@@ -445,6 +452,34 @@ fun keeneticCall(path: MenuPath, kind: EditKind, ids: List<String>, values: Map<
     }
 }
 
+// an edit as the CLI takes it where its commands are lines of one context, as running-config shows them, else as curl sends it to
+// RCI with an access token of KeeneticOS 5.2 from the environment. Both save the configuration, as the app does
+fun keeneticCommand(address: String, commands: List<JsonObject>, context: List<String>?): String {
+    val lines = context?.let { words -> commands.map { cliLines(it, words) ?: return@let null }.flatten() }
+    if (context != null && lines != null) return (listOf(context.joinToString(" ")) + lines + listOf("exit", "system configuration save")).joinToString("\n")
+    return "curl -sS -H \"X-Ndma-Tkn: \$KEENETIC_TOKEN\" -H 'Content-Type: application/json' -d ${quote(JsonArray(commands + SAVE).toString())} ${quote("$address/rci/")}"
+}
+
+// the commands under a context as its lines: a value, a flag, a choice, or no in front to remove one. A command with named
+// arguments has no line the app can be sure of
+private fun cliLines(command: JsonObject, context: List<String>): List<String>? {
+    val leaves = context.fold<String, JsonElement?>(command) { at, word -> (at as? JsonObject)?.takeIf { it.size == 1 }?.get(word) } as? JsonObject ?: return null
+    return leaves.map { (word, value) -> cliLine(word, value) ?: return null }
+}
+
+private fun cliLine(word: String, value: JsonElement): String? {
+    val choice = (value as? JsonObject)?.entries?.singleOrNull()?.takeIf { it.value == JsonPrimitive(true) }?.key
+    return when {
+        value == NO -> "no $word"
+        choice != null -> "$word $choice"
+        value !is JsonPrimitive -> null
+        !value.isString -> word.takeIf { value.booleanOrNull == true }
+        value.content.isEmpty() || '"' in value.content || '\\' in value.content -> null
+        value.content.any { it.isWhitespace() } -> "$word ${quoted(value.content)}"
+        else -> "$word ${value.content}"
+    }
+}
+
 // the CLI over SSH is reached where a port of it is open to the program, from the home network or forwarded to it: KeenDNS
 // carries HTTPS alone, so its address is given apart. Through a tunnel, host and port are those of SSH, and RCI goes over it
 class KeeneticLogin(
@@ -469,7 +504,7 @@ suspend fun connectKeenetic(
     val shell = login.sshHost.takeIf { it.isNotEmpty() && login.user.isNotEmpty() }?.let { host ->
         LazySsh { connectSshTrusted(host, login.sshPort, login.user, SshAuth.of(login.secret, null, false, null), trust) }
     }
-    return connected(login, login.host, login.tls, shell, open)
+    return connected(login, login.host, login.tls, shell, apiAddress(login.tls, login.host, login.port), open)
 }
 
 // RCI over SSH alone: the web server of the router refuses what comes from its own loopback, so the tunnel goes to the address
@@ -479,7 +514,7 @@ private suspend fun tunnelled(login: KeeneticLogin, trust: TrustPolicy): Keeneti
     try {
         val home = homeAddress(ssh.exec("show interface Bridge0").output) ?: homeAddress(ssh.exec("show interface").output)
             ?: throw DeviceException(ErrorCategory.Unsupported, "the router named no address of its home network over SSH")
-        return connected(login, home, true, ssh) { ssh.forward(home, 80) }
+        return connected(login, home, true, ssh, "http://$home") { ssh.forward(home, 80) }
     } catch (e: Throwable) {
         ssh.close()
         throw e
@@ -503,7 +538,7 @@ internal fun homeAddress(text: String): String? {
 
 private val IPV4 = Regex("\\d{1,3}(\\.\\d{1,3}){3}")
 
-private suspend fun connected(login: KeeneticLogin, host: String, encrypted: Boolean, shell: SshSession?, open: suspend () -> ByteStream): KeeneticSession {
+private suspend fun connected(login: KeeneticLogin, host: String, encrypted: Boolean, shell: SshSession?, address: String, open: suspend () -> ByteStream): KeeneticSession {
     val api = HttpKeenetic(host, login.user, login.secret, open)
     api.login()
     // show system mode is younger than KeeneticOS 2: a router that does not know it is a router
@@ -535,6 +570,7 @@ private suspend fun connected(login: KeeneticLogin, host: String, encrypted: Boo
         build = listOf(version["hw_id"], version["release"], version["ndw.components"]?.hashCode()?.toUInt()?.toString(16)).joinToString(" ") { it.orEmpty() },
         components = version["ndw.components"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet(),
         mode = mode["active"]?.ifEmpty { null } ?: "router",
+        address = address,
     )
 }
 

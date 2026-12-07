@@ -1,6 +1,7 @@
 package com.vasmarfas.networkhelm.pfsense
 
 import com.vasmarfas.networkhelm.journal.EditKind
+import com.vasmarfas.networkhelm.journal.apiAddress
 import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.Capabilities
 import com.vasmarfas.networkhelm.model.DeviceException
@@ -17,6 +18,7 @@ import com.vasmarfas.networkhelm.model.SafeModeKind
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.model.matches
 import com.vasmarfas.networkhelm.model.syslogLine
+import com.vasmarfas.networkhelm.openwrt.quote
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.SafeMode
 import com.vasmarfas.networkhelm.session.Stage
@@ -87,6 +89,8 @@ class PfsenseSession(
     override val device: DeviceInfo,
     private val pollInterval: Duration = 3.seconds,
     private val configInterval: Duration = 10.seconds,
+    // where curl reaches the API, for the commands a window copies
+    private val address: String = "",
 ) : DeviceSession {
     override val capabilities = Capabilities(
         subscriptions = false,
@@ -189,6 +193,10 @@ class PfsenseSession(
     }
 
     override fun run(path: MenuPath, command: String, arguments: Map<String, String>): Flow<Item> = emptyFlow()
+
+    override fun hostCommand(path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String, String?>): String? = pfsenseCurl(address, path, kind, ids, values, models)
+
+    override fun hostApply(path: MenuPath): String? = endpoints.firstOrNull { it.path == path }?.apply?.let { curl(address, "POST", it, JsonObject(emptyMap())) }
 
     override suspend fun export(path: MenuPath): String = throw DeviceException(ErrorCategory.Unsupported, "the configuration of pfSense is not exported through the app yet")
 
@@ -358,8 +366,25 @@ suspend fun connectPfsense(login: PfsenseLogin, trust: TrustPolicy): PfsenseSess
         emptySet(),
         setOf("read", "write"),
     )
-    return PfsenseSession(api, device)
+    return PfsenseSession(api, device, address = apiAddress(true, login.host, login.port))
 }
+
+// an edit as curl sends it to the API, typed by the models of the API where they are read, with the key from the environment
+fun pfsenseCurl(address: String, path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String, String?>, models: Map<String, JsonObject>? = null): String? {
+    val endpoint = endpoints.firstOrNull { it.path == path && it.writable } ?: return null
+    val one = endpoint.one.orEmpty()
+    val body = JsonObject(values.mapValues { (name, value) -> typed(models?.get(one)?.get(name) as? JsonObject, value) })
+    return when (kind) {
+        EditKind.Add -> curl(address, "POST", one, body)
+        EditKind.Set -> ids.joinToString("\n") { curl(address, "PATCH", one, JsonObject(mapOf("id" to id(it)) + body)) }
+        EditKind.Remove -> ids.sortedByDescending { it.toIntOrNull() ?: 0 }.joinToString("\n") { curl(address, "DELETE", "$one?id=$it", null) }
+        EditKind.Move -> null
+    }
+}
+
+private fun curl(address: String, method: String, endpoint: String, body: JsonObject?) =
+    "curl -sS -X $method -H \"X-API-Key: \$PFSENSE_API_KEY\"" +
+        (body?.let { " -H 'Content-Type: application/json' -d ${quote(it.toString())}" } ?: "") + " " + quote("$address/api/v2/$endpoint")
 
 fun pfsenseCall(path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String, String?>): String {
     val endpoint = endpoints.firstOrNull { it.path == path && it.writable } ?: return "# $path ${kind.name.lowercase()} " + ids.joinToString(",")

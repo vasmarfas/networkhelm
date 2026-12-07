@@ -8,6 +8,7 @@ import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.model.duration
+import com.vasmarfas.networkhelm.openwrt.present
 import com.vasmarfas.networkhelm.openwrt.quote
 import com.vasmarfas.networkhelm.ssh.SshSession
 import kotlinx.coroutines.flow.Flow
@@ -45,8 +46,8 @@ internal class HostTable(
     // one element read by itself, with what the list leaves out: every setting of a container for its form
     val item: (suspend (String) -> Item?)? = null,
     val present: suspend () -> Boolean = { true },
-    // the command the host runs for an add or a removal, for the form to show before it is applied
-    val shown: ((EditKind, List<String>, Map<String, String?>) -> String?)? = null,
+    // the command the host runs for an edit, for the form to show before it is applied, with the rows of the ids as the table gave them last
+    val shown: ((EditKind, List<String>, Map<String, String?>, List<Item>) -> String?)? = null,
 )
 
 internal class LinuxHost(private val ssh: SshSession, password: String? = null, login: (suspend () -> Unit)? = null) {
@@ -73,31 +74,43 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
     private val proxmox = LinuxProxmox(root, ::tools)
 
     val tables: Map<String, HostTable> = mapOf(
-        "interface" to HostTable(INTERFACE, ::interfaces, arguments = { INTERFACE_ARGUMENTS + PERSIST }, set = ::setInterface, commands = listOf("monitor-traffic")),
-        "interface/virtual" to HostTable(VIRTUAL, ::virtuals, arguments = { named(VIRTUAL_ARGUMENTS + PERSIST) }, add = ::addVirtual, remove = ::removeVirtuals),
+        "interface" to HostTable(
+            INTERFACE, ::interfaces, arguments = { INTERFACE_ARGUMENTS + PERSIST }, set = ::setInterface, commands = listOf("monitor-traffic"),
+            shown = { kind, _, changes, rows -> rows.singleOrNull()?.get("name")?.takeIf { kind == EditKind.Set }?.let { interfaceSteps(it, changes).joinToString(" && ") } },
+        ),
+        "interface/virtual" to HostTable(
+            VIRTUAL, ::virtuals, arguments = { named(VIRTUAL_ARGUMENTS + PERSIST) }, add = ::addVirtual, remove = ::removeVirtuals,
+            shown = { kind, _, values, _ -> values.present().takeIf { kind == EditKind.Add }?.let { virtualCommand(it, it["type"]?.takeIf { type -> type in TUNNEL_KINDS }?.let { type -> linkTunnel(type, it) }) } },
+        ),
         "ip/address" to HostTable(
             listOf("address", "network", "interface", "scope", "dynamic"), { addresses(v6 = false) }, arguments = { named(ADDRESS_ARGUMENTS + PERSIST) },
             add = { addAddress(it, v6 = false) }, set = { id, changes -> setAddress(id, changes, v6 = false) }, remove = ::removeAddresses,
+            shown = { kind, _, values, rows -> addressShown(kind, values, rows, v6 = false) },
         ),
         "ipv6/address" to HostTable(
             listOf("address", "interface", "scope", "dynamic"), { addresses(v6 = true) }, arguments = { named(ADDRESS_ARGUMENTS + PERSIST) },
             add = { addAddress(it, v6 = true) }, set = { id, changes -> setAddress(id, changes, v6 = true) }, remove = ::removeAddresses,
+            shown = { kind, _, values, rows -> addressShown(kind, values, rows, v6 = true) },
         ),
         "ip/route" to HostTable(
             ROUTE, { routes(v6 = false) }, arguments = { named(ROUTE_ARGUMENTS + PERSIST) },
             add = { addRoute(it, v6 = false) }, set = { id, changes -> setRoute(id, changes, v6 = false) }, remove = { removeRoutes(it, v6 = false) },
+            shown = { kind, _, values, rows -> routeShown(kind, values, rows, v6 = false) },
         ),
         "ipv6/route" to HostTable(
             ROUTE, { routes(v6 = true) }, arguments = { named(ROUTE_ARGUMENTS + PERSIST) },
             add = { addRoute(it, v6 = true) }, set = { id, changes -> setRoute(id, changes, v6 = true) }, remove = { removeRoutes(it, v6 = true) },
+            shown = { kind, _, values, rows -> routeShown(kind, values, rows, v6 = true) },
         ),
         "ip/arp" to HostTable(
             NEIGHBOUR, { neighbours(v6 = false) }, arguments = { named(NEIGHBOUR_ARGUMENTS) },
             add = { addNeighbour(it, v6 = false) }, set = { id, changes -> setNeighbour(id, changes, v6 = false) }, remove = { removeNeighbours(it, v6 = false) },
+            shown = { kind, _, values, rows -> neighbourShown(kind, values, rows, v6 = false) },
         ),
         "ipv6/neighbor" to HostTable(
             NEIGHBOUR + "router", { neighbours(v6 = true) }, arguments = { named(NEIGHBOUR_ARGUMENTS) },
             add = { addNeighbour(it, v6 = true) }, set = { id, changes -> setNeighbour(id, changes, v6 = true) }, remove = { removeNeighbours(it, v6 = true) },
+            shown = { kind, _, values, rows -> neighbourShown(kind, values, rows, v6 = true) },
         ),
         "ip/socket" to HostTable(SOCKET, ::sockets, present = { "ss" in tools() }),
         "ip/socket/listen" to HostTable(LISTEN, ::listening, present = { "ss" in tools() }),
@@ -185,19 +198,21 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
     // what is changed with ip is the state of the running system: a reboot brings back what the network configuration says
     private suspend fun setInterface(id: String?, changes: Map<String, String?>) {
         val name = interfaces().firstOrNull { it.id == id }?.get("name") ?: throw DeviceException(ErrorCategory.MissingItem, "the host has no interface $id")
-        val device = quote(name)
-        val steps = buildList {
-            changes["mtu"]?.ifEmpty { null }?.let { mtu -> add("ip link set dev $device mtu ${mtu.toIntOrNull() ?: throw DeviceException(ErrorCategory.ArgumentValue, "mtu: $mtu is no number")}") }
-            changes["comment"]?.let { add("ip link set dev $device alias ${quote(it)}") }
-            changes["disabled"]?.let { off ->
-                if (off in ValueType.Flag.on && name == sessionInterface()) throw DeviceException(ErrorCategory.ArgumentValue, "this session goes over $name, and it would end with it")
-                add("ip link set dev $device ${if (off in ValueType.Flag.on) "down" else "up"}")
-            }
-        }
+        val steps = interfaceSteps(name, changes)
+        if (changes["disabled"] in ValueType.Flag.on && name == sessionInterface()) throw DeviceException(ErrorCategory.ArgumentValue, "this session goes over $name, and it would end with it")
         if (steps.isNotEmpty()) root.output(steps.joinToString(" && "))
         if (changes["persist"] in ValueType.Flag.on) {
             changes["mtu"]?.ifEmpty { null }?.toIntOrNull()?.let { config.setMtu(name, it) }
             changes["disabled"]?.let { config.setEnabled(name, it !in ValueType.Flag.on) }
+        }
+    }
+
+    private fun interfaceSteps(name: String, changes: Map<String, String?>): List<String> {
+        val device = quote(name)
+        return buildList {
+            changes["mtu"]?.ifEmpty { null }?.let { mtu -> add("ip link set dev $device mtu ${mtu.toIntOrNull() ?: throw DeviceException(ErrorCategory.ArgumentValue, "mtu: $mtu is no number")}") }
+            changes["comment"]?.let { add("ip link set dev $device alias ${quote(it)}") }
+            changes["disabled"]?.let { off -> add("ip link set dev $device ${if (off in ValueType.Flag.on) "down" else "up"}") }
         }
     }
 
@@ -213,10 +228,18 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
 
     private suspend fun addVirtual(values: Map<String, String>): String {
         val kind = values["type"].orEmpty()
+        val name = values["name"].orEmpty()
+        val tunnel = if (kind in TUNNEL_KINDS) linkTunnel(kind, values) { output("ip -o route get ${quote(it)}").substringAfter(" src ", "").substringBefore(' ') } else null
+        root.output(virtualCommand(values, tunnel))
+        if (values["persist"] in ValueType.Flag.on) config.addLink(kind, name, values["parent"].orEmpty(), values["vlan-id"]?.toIntOrNull(), tunnel)
+        return interfaces().firstOrNull { it["name"] == name }?.id.orEmpty()
+    }
+
+    private fun virtualCommand(values: Map<String, String>, tunnel: LinkTunnel?): String {
+        val kind = values["type"].orEmpty()
         val name = values["name"].orEmpty().also { if (!DEVICE.matches(it)) throw DeviceException(ErrorCategory.ArgumentValue, "name: $it is no name of an interface") }
         val parent = values["parent"].orEmpty()
         val id = values["vlan-id"]?.toIntOrNull()
-        val tunnel = if (kind in TUNNEL_KINDS) linkTunnel(kind, values) { output("ip -o route get ${quote(it)}").substringAfter(" src ", "").substringBefore(' ') } else null
         val command = tunnel?.command(name, parent) ?: when (kind) {
             "vlan" -> {
                 if (!DEVICE.matches(parent)) throw DeviceException(ErrorCategory.ArgumentValue, "parent: a VLAN goes on an interface")
@@ -226,9 +249,7 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
             "bridge", "dummy" -> "ip link add name ${quote(name)} type $kind"
             else -> throw DeviceException(ErrorCategory.ArgumentValue, "type: $kind is none of ${VIRTUAL_KINDS.joinToString()}")
         }
-        root.output("$command && ip link set dev ${quote(name)} up")
-        if (values["persist"] in ValueType.Flag.on) config.addLink(kind, name, parent, id, tunnel)
-        return interfaces().firstOrNull { it["name"] == name }?.id.orEmpty()
+        return "$command && ip link set dev ${quote(name)} up"
     }
 
     private suspend fun removeVirtuals(ids: List<String>) {
@@ -281,11 +302,29 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
     }
 
     private suspend fun addAddress(values: Map<String, String>, v6: Boolean): String {
-        val address = values["address"].orEmpty().also { if (!PREFIXED.matches(it)) throw DeviceException(ErrorCategory.ArgumentValue, "address: $it is not an address with its prefix, as 192.0.2.5/24") }
-        val name = values["interface"].orEmpty().also { if (!DEVICE.matches(it)) throw DeviceException(ErrorCategory.ArgumentValue, "interface: $it is no interface") }
-        root.output("ip ${if (v6) "-6" else "-4"} addr add $address dev ${quote(name)}")
+        root.output(addressCommand(values, v6))
+        val address = values["address"].orEmpty()
+        val name = values["interface"].orEmpty()
         if (values["persist"] in ValueType.Flag.on) config.addAddress(name, address)
         return "$name/$address"
+    }
+
+    private fun addressCommand(values: Map<String, String>, v6: Boolean): String {
+        val address = values["address"].orEmpty().also { if (!PREFIXED.matches(it)) throw DeviceException(ErrorCategory.ArgumentValue, "address: $it is not an address with its prefix, as 192.0.2.5/24") }
+        val name = values["interface"].orEmpty().also { if (!DEVICE.matches(it)) throw DeviceException(ErrorCategory.ArgumentValue, "interface: $it is no interface") }
+        return "ip ${if (v6) "-6" else "-4"} addr add $address dev ${quote(name)}"
+    }
+
+    // what setAddress runs: the new address, then the old one away
+    private fun addressShown(kind: EditKind, values: Map<String, String?>, rows: List<Item>, v6: Boolean): String? = when (kind) {
+        EditKind.Add -> addressCommand(values.present(), v6)
+        EditKind.Set -> rows.singleOrNull()?.let { old ->
+            val name = old.id.substringBefore('/')
+            val address = values["address"]?.ifEmpty { null } ?: old["address"].orEmpty()
+            val face = values["interface"]?.ifEmpty { null } ?: name
+            if (address == old["address"] && face == name) "" else "${addressCommand(mapOf("address" to address, "interface" to face), v6)} && ip addr del ${old["address"]} dev ${quote(name)}"
+        }
+        else -> null
     }
 
     // the new address goes on first, so one the host refuses leaves the old in place
@@ -357,13 +396,39 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
         }
 
     private suspend fun addRoute(values: Map<String, String>, v6: Boolean): String {
+        root.output(routeCommand(values, v6))
+        if (values["persist"] in ValueType.Flag.on) keepRoute(values)
+        return values["dst-address"].orEmpty()
+    }
+
+    private fun routeCommand(values: Map<String, String>, v6: Boolean): String {
         val destination = values["dst-address"].orEmpty().also { if (it != "default" && !PREFIXED.matches(it)) throw DeviceException(ErrorCategory.ArgumentValue, "dst-address: $it is not a network, as 192.0.2.0/24") }
         val gateway = values["gateway"].orEmpty().also { if (it.isNotEmpty() && !ADDRESS.matches(it)) throw DeviceException(ErrorCategory.ArgumentValue, "gateway: $it is no address") }
         val name = values["interface"].orEmpty().also { if (it.isNotEmpty() && !DEVICE.matches(it)) throw DeviceException(ErrorCategory.ArgumentValue, "interface: $it is no interface") }
         if (gateway.isEmpty() && name.isEmpty()) throw DeviceException(ErrorCategory.ArgumentValue, "a route goes through a gateway or an interface")
-        root.output("ip ${if (v6) "-6" else "-4"} route add $destination${routeTail(gateway, name, values["metric"].orEmpty(), values["routing-table"].orEmpty())}")
-        if (values["persist"] in ValueType.Flag.on) keepRoute(values)
-        return destination
+        return "ip ${if (v6) "-6" else "-4"} route add $destination${routeTail(gateway, name, values["metric"].orEmpty(), values["routing-table"].orEmpty())}"
+    }
+
+    // what setRoute runs: replace under the same key, else the new route and then the old one away
+    private fun routeShown(kind: EditKind, values: Map<String, String?>, rows: List<Item>, v6: Boolean): String? = when (kind) {
+        EditKind.Add -> routeCommand(values.present(), v6)
+        EditKind.Set -> rows.singleOrNull()?.takeIf { it["type"] == "unicast" }?.let { old ->
+            val merged = ROUTE_ARGUMENTS.associate { it.name to (values[it.name] ?: old[it.name].orEmpty()) }
+            when {
+                merged.all { (name, value) -> value == old[name].orEmpty() } -> ""
+                listOf("dst-address", "metric", "routing-table").all { merged[it] == old[it].orEmpty() } -> routeReplace(merged, v6)
+                else -> "${routeCommand(merged, v6)} && ${routeRemoval(old, v6)}"
+            }
+        }
+        else -> null
+    }
+
+    private fun routeReplace(values: Map<String, String>, v6: Boolean) =
+        "ip ${if (v6) "-6" else "-4"} route replace ${values["dst-address"]}${routeTail(values["gateway"].orEmpty(), values["interface"].orEmpty(), values["metric"].orEmpty(), values["routing-table"].orEmpty())}"
+
+    private fun routeRemoval(route: Item, v6: Boolean): String {
+        val type = route["type"].orEmpty().takeIf { it != "unicast" }?.let { "$it " }.orEmpty()
+        return "ip ${if (v6) "-6" else "-4"} route del $type${route["dst-address"]}${routeTail(route["gateway"].orEmpty(), route["interface"].orEmpty(), route["metric"].orEmpty(), route["routing-table"].orEmpty())}"
     }
 
     // a route keeps its place in the table under the same destination, metric and table; another key is a new route, and the old one goes after it is in
@@ -373,7 +438,7 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
         val merged = ROUTE_ARGUMENTS.associate { it.name to (changes[it.name] ?: old[it.name].orEmpty()) }
         if (merged.any { (name, value) -> value != old[name].orEmpty() }) {
             if (listOf("dst-address", "metric", "routing-table").all { merged[it] == old[it].orEmpty() }) {
-                root.output("ip ${if (v6) "-6" else "-4"} route replace ${merged["dst-address"]}${routeTail(merged["gateway"].orEmpty(), merged["interface"].orEmpty(), merged["metric"].orEmpty(), merged["routing-table"].orEmpty())}")
+                root.output(routeReplace(merged, v6))
             } else {
                 addRoute(merged, v6)
                 removeRoutes(listOf(old.id), v6)
@@ -397,11 +462,7 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
 
     private suspend fun removeRoutes(ids: List<String>, v6: Boolean) {
         val rows = routes(v6).associateBy { it.id }
-        val steps = ids.map { id ->
-            val route = rows[id] ?: throw DeviceException(ErrorCategory.MissingItem, "the host has no route $id")
-            val type = route["type"].orEmpty().takeIf { it != "unicast" }?.let { "$it " }.orEmpty()
-            "ip ${if (v6) "-6" else "-4"} route del $type${route["dst-address"]}${routeTail(route["gateway"].orEmpty(), route["interface"].orEmpty(), route["metric"].orEmpty(), route["routing-table"].orEmpty())}"
-        }
+        val steps = ids.map { id -> routeRemoval(rows[id] ?: throw DeviceException(ErrorCategory.MissingItem, "the host has no route $id"), v6) }
         root.output(steps.joinToString(" && "))
         for (id in ids) rows[id]?.takeIf { it["type"] == "unicast" }?.let { route -> alsoKept { forgetRoute(route.values) } }
     }
@@ -445,11 +506,25 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
     }
 
     private suspend fun addNeighbour(values: Map<String, String>, v6: Boolean): String {
+        root.output(neighbourCommand(values, v6))
+        return "${values["interface"]}/${values["address"]}"
+    }
+
+    private fun neighbourCommand(values: Map<String, String>, v6: Boolean): String {
         val address = values["address"].orEmpty().also { if (!ADDRESS.matches(it)) throw DeviceException(ErrorCategory.ArgumentValue, "address: $it is no address") }
         val mac = values["mac-address"].orEmpty().also { if (!MAC.matches(it)) throw DeviceException(ErrorCategory.ArgumentValue, "mac-address: $it is no MAC address") }
         val name = values["interface"].orEmpty().also { if (!DEVICE.matches(it)) throw DeviceException(ErrorCategory.ArgumentValue, "interface: $it is no interface") }
-        root.output("ip ${if (v6) "-6" else "-4"} neigh replace $address lladdr $mac dev ${quote(name)} nud permanent")
-        return "$name/$address"
+        return "ip ${if (v6) "-6" else "-4"} neigh replace $address lladdr $mac dev ${quote(name)} nud permanent"
+    }
+
+    // what setNeighbour runs: the entry as the form has it, and the old one away where its address or interface changed
+    private fun neighbourShown(kind: EditKind, values: Map<String, String?>, rows: List<Item>, v6: Boolean): String? = when (kind) {
+        EditKind.Add -> neighbourCommand(values.present(), v6)
+        EditKind.Set -> rows.singleOrNull()?.let { old ->
+            val merged = NEIGHBOUR_ARGUMENTS.associate { it.name to (values[it.name]?.ifEmpty { null } ?: old[it.name].orEmpty()) }
+            neighbourCommand(merged, v6) + if (merged["address"] != old["address"] || merged["interface"] != old["interface"]) " && ${neighbourRemoval(old.id, v6)}" else ""
+        }
+        else -> null
     }
 
     private suspend fun setNeighbour(id: String?, changes: Map<String, String?>, v6: Boolean) {
@@ -460,13 +535,14 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
     }
 
     private suspend fun removeNeighbours(ids: List<String>, v6: Boolean) {
-        val steps = ids.map { id ->
-            val name = id.substringBefore('/')
-            val address = id.substringAfter('/')
-            if (!DEVICE.matches(name) || !ADDRESS.matches(address)) throw DeviceException(ErrorCategory.MissingItem, "the host has no neighbour $id")
-            "ip ${if (v6) "-6" else "-4"} neigh del $address dev ${quote(name)}"
-        }
-        root.output(steps.joinToString(" && "))
+        root.output(ids.joinToString(" && ") { neighbourRemoval(it, v6) })
+    }
+
+    private fun neighbourRemoval(id: String, v6: Boolean): String {
+        val name = id.substringBefore('/')
+        val address = id.substringAfter('/')
+        if (!DEVICE.matches(name) || !ADDRESS.matches(address)) throw DeviceException(ErrorCategory.MissingItem, "the host has no neighbour $id")
+        return "ip ${if (v6) "-6" else "-4"} neigh del $address dev ${quote(name)}"
     }
 
     // udp UNCONN 0 0 0.0.0.0:68 0.0.0.0:* users:(("dhclient",pid=94,fd=7)); without root ss names the processes of the login only
