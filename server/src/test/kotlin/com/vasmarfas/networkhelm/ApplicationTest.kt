@@ -35,6 +35,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.readRawBytes
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -55,6 +56,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -178,6 +180,23 @@ class ApplicationTest {
         assertEquals(HttpStatusCode.NoContent, client.get("/login") { header(HttpHeaders.Cookie, cookie) }.status)
         client.post("/logout") { header(HttpHeaders.Cookie, cookie) }
         assertEquals(HttpStatusCode.Unauthorized, client.get("/login") { header(HttpHeaders.Cookie, cookie) }.status)
+    }
+
+    // a file the build packed goes as it lies, and one named by the hash of its content is kept by the browser
+    @Test
+    fun aPackedFileGoesAsItLiesAndAHashedOneIsKept() = testApplication {
+        val packed = byteArrayOf(0x1f, 0x8b.toByte(), 8) + ByteArray(64)
+        File(web, "0123456789abcdef0123.wasm").writeBytes(byteArrayOf(0, 0x61, 0x73, 0x6d) + ByteArray(4096))
+        File(web, "0123456789abcdef0123.wasm.gz").writeBytes(packed)
+        File(web, "abcdef0123456789abcd.js").writeText("console.log(1)")
+        val client = start()
+        val hashed = client.get("/0123456789abcdef0123.wasm") { header(HttpHeaders.AcceptEncoding, "gzip") }
+        assertEquals("gzip", hashed.headers[HttpHeaders.ContentEncoding])
+        assertEquals(ContentType.parse("application/wasm"), hashed.contentType()?.withoutParameters())
+        assertContentEquals(packed, hashed.readRawBytes())
+        assertEquals("max-age=31536000, public", hashed.headers[HttpHeaders.CacheControl])
+        assertEquals("max-age=31536000, public", client.get("/abcdef0123456789abcd.js").headers[HttpHeaders.CacheControl])
+        assertNull(client.get("/webApp.wasm").headers[HttpHeaders.CacheControl])
     }
 
     @Test

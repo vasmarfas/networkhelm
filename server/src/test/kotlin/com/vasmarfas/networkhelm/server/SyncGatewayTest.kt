@@ -5,6 +5,7 @@ import com.vasmarfas.networkhelm.sync.Listed
 import com.vasmarfas.networkhelm.sync.SyncHttp
 import com.vasmarfas.networkhelm.sync.VAULT
 import com.vasmarfas.networkhelm.sync.gatewayToken
+import com.vasmarfas.networkhelm.sync.outgoing
 import com.vasmarfas.networkhelm.sync.statePath
 import com.vasmarfas.networkhelm.transport.MemoryTrustStore
 import com.vasmarfas.networkhelm.transport.TrustPolicy
@@ -300,6 +301,45 @@ class SyncGatewayTest {
             assertEquals(version + 1, service.changes(version))
             val certificate = keyStore.getCertificate(Gateway.KEY_ALIAS).encoded
             assertEquals(MessageDigest.getInstance("SHA-256").digest(certificate).joinToString("") { "%02x".format(it) }, asked.single().fingerprint)
+        } finally {
+            http.close()
+            server.stop(0, 0)
+        }
+    }
+
+    // the page of the app and the app synchronise through one gateway: each lists and reads what the other wrote, with the same ETag
+    @Test
+    fun thePageAndTheAppThroughOneGatewaySeeTheSameFiles() = runBlocking {
+        val gateway = open()
+        val server = embeddedServer(Netty, applicationEnvironment {}, {
+            sslConnector(gateway.keyStore(), Gateway.KEY_ALIAS, gateway::keyStorePassword, gateway::keyStorePassword) {
+                host = "127.0.0.1"
+                port = 0
+            }
+        }) { routing { synchronisation(gateway) } }.start()
+        val http = SyncHttp(TrustPolicy(MemoryTrustStore()) { true })
+        try {
+            val address = "https://127.0.0.1:${server.engine.resolvedConnectors().single().port}"
+            val app = GatewayService(http, address, gatewayToken(http, address, "admin", "rd-test-password", ""))
+            val origin = "https://networkhelm.vasmarfas.com"
+            val page = mapOf("Origin" to origin, "Authorization" to "Bearer ${gatewayToken(http, address, "admin", "rd-test-password", "")}")
+            assertTrue(app.writeIf(VAULT, "one".encodeToByteArray(), null))
+            app.write(statePath(device), "app".encodeToByteArray())
+            val listed = http.send("GET", "$address/sync/files", page)
+            assertEquals(origin, listed.header(HttpHeaders.AccessControlAllowOrigin))
+            val paths = Json.decodeFromString(ListSerializer(Listed.serializer()), listed.body.decodeToString()).map { it.path }.toSet()
+            assertEquals(app.list().map { it.path }.toSet(), paths)
+            val read = http.send("GET", "$address/sync/files/$VAULT", page)
+            val vault = assertNotNull(app.read(VAULT))
+            assertContentEquals(vault.bytes, read.body)
+            assertEquals(vault.tag, read.header(HttpHeaders.ETag))
+
+            val other = "1f8c4a1b2c3d4e5f60718293a4b5c6d7"
+            assertEquals(204, http.send("PUT", "$address/sync/files/$VAULT", page + (HttpHeaders.IfMatch to vault.tag), outgoing("two".encodeToByteArray(), "application/octet-stream")).status)
+            assertEquals(204, http.send("PUT", "$address/sync/files/${statePath(other)}", page, outgoing("page".encodeToByteArray(), "application/octet-stream")).status)
+            assertContentEquals("two".encodeToByteArray(), assertNotNull(app.read(VAULT)).bytes)
+            assertFalse(app.writeIf(VAULT, "three".encodeToByteArray(), vault))
+            assertEquals(setOf(VAULT, statePath(device), statePath(other)), app.list().map { it.path }.toSet())
         } finally {
             http.close()
             server.stop(0, 0)

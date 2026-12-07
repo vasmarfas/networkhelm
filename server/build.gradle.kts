@@ -1,4 +1,6 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.zip.Deflater
+import java.util.zip.GZIPOutputStream
 
 plugins {
     alias(libs.plugins.kotlinJvm)
@@ -50,8 +52,33 @@ ktor {
     }
 }
 
+// the wasm files named by the hash of their content are 25 of the 28 MB the page loads: the gateway sends them packed here at the highest
+// level of gzip and packs the rest as it runs, whose copies would add 10 MB more to the jar
+val gatewayWeb = tasks.register("gatewayWeb") {
+    val bundle = project(":app:webApp").layout.buildDirectory.dir("bundle")
+    val packed = layout.buildDirectory.dir("gateway/web")
+    dependsOn(":app:webApp:webAppBundle")
+    inputs.dir(bundle)
+    outputs.dir(packed)
+    doLast {
+        val from = bundle.get().asFile
+        val into = packed.get().asFile
+        into.deleteRecursively()
+        from.walk().filter { it.isFile && it.name.matches(Regex("[0-9a-f]{20}\\.wasm")) }.forEach { file ->
+            val target = into.resolve(file.relativeTo(from).path + ".gz")
+            target.parentFile.mkdirs()
+            object : GZIPOutputStream(target.outputStream()) {
+                init {
+                    def.setLevel(Deflater.BEST_COMPRESSION)
+                }
+            }.use { file.inputStream().use { input -> input.copyTo(it) } }
+        }
+    }
+}
+
 tasks.named<Jar>("shadowJar") {
     from(project(":app:webApp").layout.buildDirectory.dir("bundle")) { into("web") }
+    from(gatewayWeb) { into("web") }
     dependsOn(":app:webApp:webAppBundle")
 }
 

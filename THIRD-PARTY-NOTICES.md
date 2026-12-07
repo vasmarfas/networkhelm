@@ -224,6 +224,7 @@ Used unmodified. Its source is at https://github.com/JetBrains/pty4j; the text o
 | dbus-java (`com.github.hypfvieh`), pulled in by FileKit for the file dialogs on Linux | dbus-java contributors |
 | QuickJS, the JavaScript engine inside quickjs-kt | Copyright (c) 2017-2024 Fabrice Bellard, Copyright (c) 2017-2024 Charlie Gordon |
 | libvterm, the terminal emulation inside ConnectBot Terminal | Copyright (c) Paul Evans |
+| xterm.js (npm `@xterm/xterm` 6.0.0 and `@xterm/addon-fit` 0.11.0), the terminal of the browser page | Copyright (c) 2017-2019 The xterm.js authors, Copyright (c) 2014-2016 SourceLair Private Company, Copyright (c) 2012-2013 Christopher Jeffrey |
 | Bouncy Castle (`org.bouncycastle:bcprov-jdk18on`), ed25519, curve25519 and chacha20 for SSH on Android; the Bouncy Castle License is the MIT licence | Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc. |
 | AppImage runtime (`type2-runtime` 20251108, https://github.com/AppImage/type2-runtime), the first part of the AppImage file of the Linux build; the libraries it links statically are covered by their own licenses, listed in its repository | Copyright (c) 2004-23 probonopd |
 

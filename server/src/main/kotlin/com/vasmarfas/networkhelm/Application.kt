@@ -24,6 +24,7 @@ import com.vasmarfas.networkhelm.session.connectOpenWrtWithSsh
 import com.vasmarfas.networkhelm.session.connectWithSsh
 import com.vasmarfas.networkhelm.transport.TrustPolicy
 import com.vasmarfas.networkhelm.transport.TrustStore
+import io.ktor.http.CacheControl
 import io.ktor.http.ContentType
 import io.ktor.http.Cookie
 import io.ktor.http.HttpHeaders
@@ -35,6 +36,8 @@ import io.ktor.server.application.install
 import io.ktor.server.engine.applicationEnvironment
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.engine.sslConnector
+import io.ktor.server.http.content.CompressedFileType
+import io.ktor.server.http.content.StaticContentConfig
 import io.ktor.server.http.content.staticFiles
 import io.ktor.server.http.content.staticResources
 import io.ktor.server.netty.Netty
@@ -232,9 +235,18 @@ fun Application.gateway(
             }
         }
         synchronisation(gateway)
-        if (web != null) staticFiles("/", web) else staticResources("/", "web")
+        if (web != null) staticFiles("/", web) { packed() } else staticResources("/", "web") { packed() }
     }
 }
+
+// the build packs the wasm files of the page with gzip beside them, so the gateway sends them without packing each time. A file named
+// by the hash of its content never changes, and the browser keeps it
+private fun <Resource : Any> StaticContentConfig<Resource>.packed() {
+    preCompressed(CompressedFileType.GZIP)
+    cacheControl { if (HASHED.containsMatchIn(it.toString())) listOf(CacheControl.MaxAge(365 * 24 * 3600, visibility = CacheControl.Visibility.Public)) else emptyList() }
+}
+
+private val HASHED = Regex("[/\\\\][0-9a-f]{20}\\.(wasm|js)(\\.gz)?$")
 
 // another site's page can open this WebSocket with the gateway cookie; a browser names that page in Origin
 // a client that is not a browser sends no Origin

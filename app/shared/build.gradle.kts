@@ -164,6 +164,10 @@ kotlin {
                 exclude(group = "org.jetbrains.skiko", module = "skiko-awt-runtime-macos-arm64")
             }
         }
+        webMain.dependencies {
+            implementation(npm("@xterm/xterm", "6.0.0"))
+            implementation(npm("@xterm/addon-fit", "0.11.0"))
+        }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutinesTest)

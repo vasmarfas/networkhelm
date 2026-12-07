@@ -14,19 +14,21 @@ self.addEventListener('activate', event => {
 // requests to the devices are of other origins and go past, and so does a sign-in that comes back here, with the code or
 // the web token of a cloud or the address of the sign-in of Apple in its address.
 const signIn = ['code', 'ckWebAuthToken', 'ckSession', 'relay'];
+// a file named by the hash of its content never changes, so a kept one goes without asking the network
+const hashed = /\/[0-9a-f]{20}\.(wasm|js)$/;
 self.addEventListener('fetch', event => {
     const request = event.request;
     const url = new URL(request.url);
     if (request.method !== 'GET' || url.origin !== self.location.origin || signIn.some(key => url.searchParams.has(key))) return;
-    event.respondWith(
-        fetch(request)
-            .then(response => {
-                if (response.ok) {
-                    const copy = response.clone();
-                    caches.open(name).then(cache => cache.put(request, copy));
-                }
-                return response;
-            })
-            .catch(() => caches.match(request)),
-    );
+    const fetched = () => fetch(request)
+        .then(response => {
+            if (response.ok) {
+                const copy = response.clone();
+                caches.open(name).then(cache => cache.put(request, copy));
+            }
+            return response;
+        });
+    event.respondWith(hashed.test(url.pathname)
+        ? caches.match(request).then(kept => kept || fetched())
+        : fetched().catch(() => caches.match(request)));
 });
