@@ -8,7 +8,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -78,6 +77,7 @@ import com.vasmarfas.networkhelm.ui.kit.IconButton
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.LocalTouchScreen
 import com.vasmarfas.networkhelm.ui.kit.LocalUiDensity
+import com.vasmarfas.networkhelm.ui.kit.SizedBox
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.UiDensity
 import com.vasmarfas.networkhelm.ui.kit.deviceDensity
@@ -163,8 +163,8 @@ fun App(shell: Shell, tabsInTitle: Boolean = false) {
     LaunchedEffect(shell, read, shell.settings.current.checkUpdates) { if (read) shell.checkRelease() }
     ShellTheme(shell) {
         // the keyboard takes its room inside: counted in the height, it turns a tablet to the layout of a phone, which makes the field anew and hides the keyboard
-        BoxWithConstraints(Modifier.fillMaxSize().background(Theme.palette.workspace).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))) {
-            val compact = maxWidth < CompactWidth || maxHeight < CompactHeight
+        SizedBox(Modifier.fillMaxSize().background(Theme.palette.workspace).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))) { size ->
+            val compact = size.width < CompactWidth || size.height < CompactHeight
             val density = shell.settings.current.density ?: deviceDensity(compact, LocalTouchScreen.current)
             CompositionLocalProvider(LocalCompact provides compact, LocalUiDensity provides density) { TouchMetrics(touchTarget) { HintHost { Box(Modifier.imePadding()) { Routers(shell, tabsInTitle) } } } }
         }
@@ -289,8 +289,8 @@ private fun RouterArea(shell: Shell, tab: RouterTab?) {
     // the panel and its button come with the first saved router
     val listed = shell.saved.routers.collectAsState().value.isNotEmpty()
     val ui = rememberCoroutineScope()
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= PANEL_WIDE
+    SizedBox(Modifier.fillMaxSize()) { size ->
+        val wide = size.width >= PANEL_WIDE
         val docked = listed && !compact && (shell.settings.current.connectionPanel ?: wide)
         Row(Modifier.fillMaxSize()) {
             if (docked) DockedConnections(shell)
@@ -338,8 +338,8 @@ private fun RouterArea(shell: Shell, tab: RouterTab?) {
 @Composable
 fun ApartRouter(shell: Shell, tab: RouterTab) {
     ShellTheme(shell) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(Theme.palette.workspace)) {
-            val compact = maxWidth < CompactWidth || maxHeight < CompactHeight
+        SizedBox(Modifier.fillMaxSize().background(Theme.palette.workspace)) { size ->
+            val compact = size.width < CompactWidth || size.height < CompactHeight
             CompositionLocalProvider(LocalCompact provides compact) {
                 TouchMetrics(touchTarget) {
                     HintHost {

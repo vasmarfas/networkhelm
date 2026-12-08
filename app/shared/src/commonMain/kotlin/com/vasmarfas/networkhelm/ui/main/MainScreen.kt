@@ -1009,8 +1009,10 @@ private fun MenuItem(entry: MenuEntry, device: DeviceInfo, open: (MenuEntry) -> 
         return
     }
     val palette = Theme.palette
-    var expanded by remember { mutableStateOf(false) }
-    if (LocalCompact.current || LocalSettings.current.menuBelow) {
+    // a group left open in the menu of a phone would come back as an open menu in a wide window
+    val inline = LocalCompact.current || LocalSettings.current.menuBelow
+    var expanded by remember(inline) { mutableStateOf(false) }
+    if (inline) {
         MenuRow(entry.title, true, active = expanded, icon = menuIcon(entry.icon ?: entry.title), open = expanded) { expanded = !expanded }
         if (expanded) for (child in entry.items) MenuRow(child.title, false, inner = true, locked = locked(device, child)) { open(child) }
         return

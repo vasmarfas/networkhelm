@@ -10,7 +10,6 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -148,6 +147,7 @@ import com.vasmarfas.networkhelm.ui.kit.LocalSubmit
 import com.vasmarfas.networkhelm.ui.kit.LocalTouchScreen
 import com.vasmarfas.networkhelm.ui.kit.QrImage
 import com.vasmarfas.networkhelm.ui.kit.Selectable
+import com.vasmarfas.networkhelm.ui.kit.SizedBox
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.ToolbarButton
@@ -1025,8 +1025,8 @@ internal val LocalLabelColumn = compositionLocalOf<LabelColumn?> { null }
 // a finger needs wide fields: on a touch screen a form narrower than a phone puts its labels above them, as on a phone
 @Composable
 private fun FormBox(content: @Composable BoxScope.() -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalCompact provides (LocalCompact.current || LocalTouchScreen.current && maxWidth < CompactWidth)) {
+    SizedBox(Modifier.fillMaxSize()) { size ->
+        CompositionLocalProvider(LocalCompact provides (LocalCompact.current || LocalTouchScreen.current && size.width < CompactWidth)) {
             Box(Modifier.fillMaxSize(), content = content)
         }
     }
