@@ -232,6 +232,9 @@ class RouterTab(
     // what the tab reads after the login, shown under the menu
     var stage by mutableStateOf<Stage?>(null)
         private set
+
+    // the windows of the WinBox port come with the descriptions the menu reads after the saved windows came back
+    val describing: Boolean get() = stage != null && stage !is Stage.Warming
     var journalWindow by mutableStateOf<Long?>(null)
     var prepareWindow by mutableStateOf<Long?>(null)
     var dhcpSetupWindow by mutableStateOf<Long?>(null)
@@ -765,7 +768,8 @@ class RouterTab(
 
     private fun restore(saved: SavedWindow, open: MutableList<WindowState>) {
         if (restoreContainers(saved)) return
-        val owner = packs.firstOrNull { it.window.title == saved.title }
+        // a window of the WinBox port may bear the title of a pack of the app, as CAPsMAN bears that of the pack for RouterOS 6
+        val owner = packs.firstOrNull { pack -> pack.window.title == saved.title && pack.window.tabs.any { tab -> saved.tabs.any { it.path == tab.path } } }
         val tabs = withoutOwnLinks(saved.tabs.map { windowTab(it.title, it.path, owner) })
         if (tabs.isEmpty()) return
         val paths = tabs.map { it.path }

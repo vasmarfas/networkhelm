@@ -275,6 +275,7 @@ fun PathWindow(
     onOpenItem: (String, MenuPath, String?, String?, Map<String, String>, List<String>, Map<String, String>) -> Unit,
     onOpenWindow: (MenuEntry) -> Unit,
     tabsInTitle: Boolean = false,
+    describing: Boolean = false,
     onShown: () -> Unit = {},
     onFit: (Dp) -> Unit = {},
     onClose: () -> Unit,
@@ -307,7 +308,7 @@ fun PathWindow(
         if (spec.selector && !tabsInTitle) Row(Modifier.fillMaxWidth().background(Theme.palette.raised).padding(horizontal = 8.dp, vertical = 4.dp)) { ModeSelect(spec) }
         else if (spec.tabs.size > 1 && !tabsInTitle) TabStrip(spec.tabs.map { it.title }, spec.selected, { spec.selected = it }, Modifier.fillMaxWidth().background(Theme.palette.raised))
         val shown = spec.tabs[spec.selected]
-        key(shown.path) { PathView(session, shown, tables, onOpenItem, onOpenWindow, onClose, { settings = true }, fit, onFilled = { filled = true }) }
+        key(shown.path) { PathView(session, shown, describing, tables, onOpenItem, onOpenWindow, onClose, { settings = true }, fit, onFilled = { filled = true }) }
     }
 }
 
@@ -329,6 +330,7 @@ private class Described(val schema: MenuSchema?, val error: String?, val missing
 private fun PathView(
     session: DeviceSession,
     tab: WindowTab,
+    describing: Boolean,
     tables: TableLayouts,
     onOpenItem: (String, MenuPath, String?, String?, Map<String, String>, List<String>, Map<String, String>) -> Unit,
     onOpenWindow: (MenuEntry) -> Unit,
@@ -346,8 +348,9 @@ private fun PathView(
     val defaults = tab.shown?.defaults.orEmpty()
     val combos = tab.shown?.combos.orEmpty()
     val radios = tab.shown?.radios.orEmpty()
+    val early = describing && tab.shown == null && path.segments.firstOrNull() == NATIVE_PATHS
     // the descriptions of the router may bring an open window another pack, and the menu is described as the pack says
-    val described by produceState<Described?>(recall?.schemas?.get(path)?.let { Described(it.withDefaults(defaults).withRadios(radios), null) }, session, path, tab.shown?.native?.handler, defaults, combos, radios) {
+    val described by produceState<Described?>(recall?.schemas?.get(path)?.let { Described(it.withDefaults(defaults).withRadios(radios), null) }, session, path, tab.shown?.native?.handler, defaults, combos, radios, early) {
         value = try {
             // a table of the WinBox port needs no dropdowns, which its form reads when it opens; a query keeps them, as the interfaces of Torch. The
             // description is parsed off the thread of the window
@@ -358,6 +361,9 @@ private fun PathView(
             recall?.schemas?.set(path, schema)
             Described(schema.withDefaults(defaults).withRadios(radios), null)
         } catch (e: DeviceException) {
+            // a window of the WinBox port that came back before the descriptions of the router waits for them, the session may have no window at its
+            // path till then
+            if (early && e.category == ErrorCategory.MissingItem) return@produceState
             Described(null, e.message, e.category == ErrorCategory.MissingItem && session.device.platform == Platform.RouterOs)
         }
     }

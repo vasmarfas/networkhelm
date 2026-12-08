@@ -38,6 +38,7 @@ import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.TextStore
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -409,6 +410,45 @@ class LayoutTest {
         assertEquals(listOf("name"), tab.specs.values.single().tabs.single().shown?.columns)
         runBlocking { tab.loadMenu(bundledMenu()) }
         assertEquals(listOf("address", "name"), tab.specs.values.single().tabs.single().shown?.columns)
+    }
+
+    @Test
+    fun aWindowOfTheWinBoxPortKeepsItsTabsAndWaitsForTheDescriptionsThoughAPackOfTheAppBearsItsTitle() = runDesktopComposeUiTest(1100, 700) {
+        Locale.setDefault(Locale.ENGLISH)
+        val tabs = listOf(PackTab("Provisioning", "native/88/154"), PackTab("Channels", "native/88/157"))
+        val caps = Pack(menu = listOf("CAPsMAN"), window = PackWindow("CAPsMAN", tabs), paths = tabs.associate { it.path to PackPath(columns = listOf("name")) })
+        val router = FakeRouter(made = listOf(caps))
+        val read = CompletableDeferred<Unit>()
+        // the session over the channel of WinBox has a window at a path of the port once it has read the descriptions of the router
+        val session = object : DeviceSession by router {
+            private fun unread(path: MenuPath) = path.segments.firstOrNull() == "native" && !read.isCompleted
+
+            override suspend fun describe(path: MenuPath): MenuSchema =
+                if (unread(path)) throw DeviceException(ErrorCategory.MissingItem, "no window of the native channel at $path") else router.describe(path)
+
+            override suspend fun outline(path: MenuPath) = describe(path)
+
+            override suspend fun has(path: MenuPath) = !unread(path)
+
+            override suspend fun packs(store: TextStore?): List<Pack> {
+                read.await()
+                return router.packs(store)
+            }
+        }
+        val storage = MemoryStorage()
+        val saved = SavedWindow("CAPsMAN", tabs.map { SavedTab(it.title, it.path) }, 1, 40f, 40f, 900f, 500f)
+        runBlocking { storage.write("workspace-rd-test-id.json", Json.encodeToString(ListSerializer(SavedWindow.serializer()), listOf(saved))) }
+        val tab = RouterTab(session, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        setContent { NetworkHelmTheme { MainScreen(tab, onDisconnect = {}) } }
+        waitUntil(timeoutMillis = 5_000) { tab.workspace.windows.isNotEmpty() }
+        waitForIdle()
+        assertEquals(listOf("Provisioning", "Channels"), tab.specs.values.single().tabs.map { it.title }, "the pack of CAPsMAN for RouterOS 6 owns no tab of the window")
+        onNodeWithText("Loading\u2026").assertExists()
+        assertTrue(onAllNodes(hasText("This router has no", substring = true)).fetchSemanticsNodes().isEmpty())
+
+        read.complete(Unit)
+        waitUntil(timeoutMillis = 5_000) { tab.specs.values.single().tabs.all { it.shown != null } }
+        assertEquals("Channels", tab.specs.values.single().let { it.tabs[it.selected].title })
     }
 
     @Test
