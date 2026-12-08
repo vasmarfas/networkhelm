@@ -2,6 +2,7 @@ package com.vasmarfas.networkhelm.ui.games
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +43,7 @@ import com.composables.icons.lucide.X
 import com.composeunstyled.Text
 import com.vasmarfas.networkhelm.packs.MenuEntry
 import com.vasmarfas.networkhelm.ui.kit.Button
+import com.vasmarfas.networkhelm.ui.kit.Checkbox
 import com.vasmarfas.networkhelm.ui.kit.IconButton
 import com.vasmarfas.networkhelm.ui.kit.dialogPanel
 import com.vasmarfas.networkhelm.ui.kit.hand
@@ -57,9 +60,11 @@ import networkhelm.app.shared.generated.resources.nardy_computer
 import networkhelm.app.shared.generated.resources.nardy_computer_moves
 import networkhelm.app.shared.generated.resources.nardy_computer_won
 import networkhelm.app.shared.generated.resources.nardy_done
+import networkhelm.app.shared.generated.resources.nardy_finish
 import networkhelm.app.shared.generated.resources.nardy_mars
 import networkhelm.app.shared.generated.resources.nardy_new
 import networkhelm.app.shared.generated.resources.nardy_no_moves
+import networkhelm.app.shared.generated.resources.nardy_passing
 import networkhelm.app.shared.generated.resources.nardy_point
 import networkhelm.app.shared.generated.resources.nardy_roll
 import networkhelm.app.shared.generated.resources.nardy_title
@@ -84,6 +89,9 @@ internal const val TRAY = POINTS
 // the computer waits before its roll and each move, so that its turn can be followed
 private const val PAUSE = 700L
 
+// the turn passes a moment after its last move, which the undo can still take back
+private const val FINISH_PAUSE = 1200L
+
 enum class NardyMode { Computer, Two }
 
 @Stable
@@ -102,6 +110,9 @@ class NardyGame(private val random: Random = Random.Default) {
         private set
     var turned by mutableStateOf(false)
 
+    // the turn passes by itself once no move is left
+    var finishes by mutableStateOf(true)
+
     // the positions before each move of the turn, for the undo
     private var before by mutableStateOf(emptyList<Nardy>())
 
@@ -111,8 +122,12 @@ class NardyGame(private val random: Random = Random.Default) {
     val undoes: Boolean get() = !computer && before.isNotEmpty() && position.winner == null
     val passes: Boolean get() = !computer && position.rolled.isNotEmpty() && position.moves.isEmpty() && position.winner == null
 
-    // the points the chosen checker can go to, the tray for bearing it off
-    val targets: List<Int> get() = position.moves.filter { it.from == chosen }.map { if (it.off) TRAY else position.turn.point(it.to) }
+    // where the chosen checker can go, a point or the tray, by one die or several, with the moves that take it there
+    private val ways by derivedStateOf {
+        chosen?.let { from -> position.ways(from).mapKeys { (to, _) -> if (to == POINTS) TRAY else position.turn.point(to) } }.orEmpty()
+    }
+
+    val targets: List<Int> get() = ways.keys.toList()
 
     // no mode is the choice before a game
     fun begin(mode: NardyMode?) {
@@ -129,10 +144,13 @@ class NardyGame(private val random: Random = Random.Default) {
         landed = null
     }
 
-    fun play(move: Move) {
+    fun play(move: Move) = play(listOf(move))
+
+    // a press can take a checker through several dice, and the undo takes them all back
+    private fun play(way: List<Move>) {
         before = before + position
-        landed = if (move.off) null else position.turn.point(move.to)
-        position = position.play(move)
+        landed = way.last().takeUnless { it.off }?.let { position.turn.point(it.to) }
+        position = way.fold(position, Nardy::play)
         chosen = null
     }
 
@@ -157,13 +175,12 @@ class NardyGame(private val random: Random = Random.Default) {
     // a press on a checker of the side to move chooses it, a press on a place the chosen one can go to moves it there
     fun tap(point: Int?) {
         if (mode == null || computer || position.winner != null) return
-        val side = position.turn
-        val move = position.moves.filter { it.from == chosen && (if (it.off) TRAY else side.point(it.to)) == point }.minByOrNull { it.die }
-        if (move != null) {
-            play(move)
+        val way = point?.let(ways::get)
+        if (way != null) {
+            play(way)
             return
         }
-        val step = point?.takeIf { it != TRAY }?.let(side::point)
+        val step = point?.takeIf { it != TRAY }?.let(position.turn::point)
         chosen = step?.takeIf { it != chosen && position.moves.any { move -> move.from == it } }
     }
 }
@@ -202,6 +219,12 @@ fun NardyView(game: NardyGame, modifier: Modifier = Modifier) {
             game.think()
         }
     }
+    LaunchedEffect(game.position, game.finishes) {
+        if (game.finishes && game.passes) {
+            delay(FINISH_PAUSE)
+            game.pass()
+        }
+    }
     Column(modifier.fillMaxSize().background(palette.surface).testTag("nardy")) {
         FlowRow(
             Modifier.fillMaxWidth().background(palette.raised).padding(8.dp),
@@ -218,6 +241,10 @@ fun NardyView(game: NardyGame, modifier: Modifier = Modifier) {
                 Button(stringResource(Res.string.nardy_done), { game.pass() }, Modifier.testTag("nardy-done"), enabled = game.passes)
                 if (mode == NardyMode.Two) Button(stringResource(Res.string.nardy_turn), { game.turned = !game.turned }, Modifier.testTag("nardy-turn"))
                 Button(stringResource(Res.string.nardy_new), { game.begin(null) }, Modifier.testTag("nardy-new"))
+                Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Checkbox(game.finishes, { game.finishes = it }, Modifier.testTag("nardy-finish"))
+                    Text(stringResource(Res.string.nardy_finish), Modifier.clickable { game.finishes = !game.finishes }.hand(), color = palette.muted)
+                }
             }
         }
         if (game.mode != null) {
@@ -248,7 +275,7 @@ private fun status(game: NardyGame): String {
     return stringResource(
         when {
             game.computer -> Res.string.nardy_computer_moves
-            game.passes -> Res.string.nardy_no_moves
+            game.passes -> if (game.finishes) Res.string.nardy_passing else Res.string.nardy_no_moves
             against -> Res.string.nardy_you
             position.turn == Side.White -> Res.string.nardy_white
             else -> Res.string.nardy_black

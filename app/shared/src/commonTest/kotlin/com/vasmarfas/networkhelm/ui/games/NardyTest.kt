@@ -88,6 +88,23 @@ class NardyTest {
     }
 
     @Test
+    fun eightPointsInARowStandWhileCheckersOfTheOtherSideAreAheadOfThem() {
+        val white = way(13 to 1, 14 to 2, 15 to 1, 16 to 1, 17 to 1, 18 to 1, 19 to 1, 23 to 7)
+        assertTrue(Move(14, 6) in Nardy(white, way(0 to 6, 10 to 4, 15 to 5), Side.White).roll(6, 5).moves)
+        assertFalse(Move(14, 6) in Nardy(white, way(0 to 15), Side.White).roll(6, 5).moves)
+    }
+
+    @Test
+    fun aCheckerGoesByBothDiceThroughAPointOpenOnTheWay() {
+        val closed = Nardy(way(0 to 15), way(0 to 14, 18 to 1), Side.White).roll(6, 2)
+        assertEquals(mapOf(2 to listOf(Move(0, 2)), 8 to listOf(Move(0, 2), Move(2, 6))), closed.ways(0))
+        val double = Nardy.start(Side.White).roll(4, 4)
+        assertEquals(mapOf(4 to listOf(Move(0, 4)), 8 to listOf(Move(0, 4), Move(4, 4))), double.ways(0), "the head of Black closes the third four")
+        val home = Nardy(way(16 to 1, 23 to 14), way(0 to 15), Side.White).roll(5, 4)
+        assertEquals(listOf(Move(16, 4), Move(20, 5)), home.ways(16)[POINTS])
+    }
+
+    @Test
     fun aRowOverTheHeadCountsOnTheWayOfTheOtherSide() {
         val white = way(0 to 9, 1 to 1, 2 to 1, 3 to 1, 17 to 2, 22 to 1)
         assertFalse(Move(17, 6) in Nardy(white, way(0 to 15), Side.White).roll(6, 5).moves)

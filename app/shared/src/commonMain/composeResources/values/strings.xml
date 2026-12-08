@@ -280,6 +280,8 @@
     <string name="nardy_white">White to move</string>
     <string name="nardy_black">Black to move</string>
     <string name="nardy_no_moves">No moves left, press Done</string>
+    <string name="nardy_passing">No moves left, the turn passes</string>
+    <string name="nardy_finish">End the turn automatically</string>
     <string name="nardy_you_won">You won</string>
     <string name="nardy_computer_won">The computer won</string>
     <string name="nardy_white_won">White won</string>

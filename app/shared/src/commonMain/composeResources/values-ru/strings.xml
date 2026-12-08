@@ -280,6 +280,8 @@
     <string name="nardy_white">Ход белых</string>
     <string name="nardy_black">Ход чёрных</string>
     <string name="nardy_no_moves">Ходов больше нет, нажмите Готово</string>
+    <string name="nardy_passing">Ходов больше нет, ход переходит</string>
+    <string name="nardy_finish">Завершать ход автоматически</string>
     <string name="nardy_you_won">Вы выиграли</string>
     <string name="nardy_computer_won">Компьютер выиграл</string>
     <string name="nardy_white_won">Белые выиграли</string>

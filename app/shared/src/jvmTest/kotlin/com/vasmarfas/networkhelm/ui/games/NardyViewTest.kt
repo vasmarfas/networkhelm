@@ -125,6 +125,34 @@ class NardyViewTest {
     }
 
     @Test
+    fun aPressOnThePointOfBothDiceMovesThereAndTheTurnPassesByItself() = runDesktopComposeUiTest(900, 640) {
+        Locale.setDefault(Locale.ENGLISH)
+        val game = NardyGame(Random(5))
+        setContent { NetworkHelmTheme(dark = true) { NardyView(game) } }
+        onNodeWithTag("nardy-two").performClick()
+        do {
+            game.begin(NardyMode.Two)
+            game.roll()
+        } while (game.position.dice.size != 2)
+        val side = game.position.turn
+        val sum = game.position.dice.sum()
+        onNodeWithTag("nardy-finish").performClick()
+        assertFalse(game.finishes)
+        press(side.point(0))
+        assertEquals(side.point(sum), game.targets.last())
+        press(side.point(sum))
+        assertEquals(1, game.position.of(side)[sum])
+        assertEquals(side.point(sum), game.landed)
+        onNodeWithTag("nardy-undo").performClick()
+        assertEquals(CHECKERS, game.position.of(side)[0])
+        press(side.point(0))
+        press(side.point(sum))
+        onNodeWithText("No moves left, press Done").assertExists()
+        onNodeWithTag("nardy-finish").performClick()
+        waitUntil(timeoutMillis = 10_000) { game.position.turn == side.other }
+    }
+
+    @Test
     fun theComputerPlaysBlackWithPausesAndGivesTheMoveBack() = runDesktopComposeUiTest(900, 640) {
         Locale.setDefault(Locale.ENGLISH)
         val game = NardyGame(Random(11))

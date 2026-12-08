@@ -79,6 +79,24 @@ data class Nardy(
         if (most == 1 && dice.size == 2) longest.filter { it.die == dice.max() }.ifEmpty { longest } else longest
     }
 
+    // where a checker can go by one die or by several in a row, each a move the rules allow, with the moves that take it there, the
+    // fewest first. POINTS stands for the tray
+    fun ways(from: Int): Map<Int, List<Move>> {
+        val found = LinkedHashMap<Int, List<Move>>()
+        var front = listOf(Triple(this, from, emptyList<Move>()))
+        while (front.isNotEmpty()) {
+            front = front.flatMap { (position, at, way) ->
+                position.moves.filter { it.from == at }.sortedBy { it.die }.mapNotNull { move ->
+                    val to = minOf(move.to, POINTS)
+                    if (to in found) return@mapNotNull null
+                    found[to] = way + move
+                    if (move.off) null else Triple(position.play(move), move.to, way + move)
+                }
+            }
+        }
+        return found
+    }
+
     private fun reach(): Int {
         var most = 0
         for (move in allowed()) {
