@@ -64,6 +64,12 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
 
     // the routers a desktop shows each in a window of its own, out of the tabs of the main window
     val apart = mutableStateListOf<RouterTab>()
+
+    // the tab a mouse drags off a strip, while the button is held
+    var pulled by mutableStateOf<RouterTab?>(null)
+
+    // the tab of a window of its own is dragged over the main window, whose strip shows where it goes
+    var homing by mutableStateOf(false)
     private var front by mutableIntStateOf(0)
     var selected: Int
         get() = front
@@ -231,6 +237,14 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
         live.remove(tab)
         apart += tab
         selected = if (selected > place) selected - 1 else selected.coerceAtMost(maxOf(routers.size - 1, 0))
+    }
+
+    // the front tab stays in front
+    fun move(from: Int, to: Int) {
+        if (from !in routers.indices || to !in routers.indices || from == to) return
+        val shown = routers.getOrNull(selected)
+        routers.add(to, routers.removeAt(from))
+        shown?.let { front = routers.indexOf(it) }
     }
 
     fun rejoin(tab: RouterTab) {

@@ -1,7 +1,15 @@
 package com.vasmarfas.networkhelm
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -14,6 +22,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.awt.SwingWindow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
@@ -39,6 +48,7 @@ import com.vasmarfas.networkhelm.ui.main.RouterTab
 import com.vasmarfas.networkhelm.ui.settings.BrowserAccessMark
 import com.vasmarfas.networkhelm.ui.terminal.BossTerminal
 import com.vasmarfas.networkhelm.ui.terminal.LocalTerminal
+import com.vasmarfas.networkhelm.ui.theme.Theme
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 import org.jetbrains.jewel.window.DecoratedWindow
@@ -46,7 +56,9 @@ import org.jetbrains.jewel.window.TitleBar
 import org.jetbrains.jewel.window.newFullscreenControls
 import org.jetbrains.jewel.window.utils.clientRegion
 import java.awt.MouseInfo
+import java.awt.Window.Type
 import java.io.File
+import kotlin.math.roundToInt
 
 fun main(args: Array<String>) {
     try {
@@ -108,6 +120,18 @@ private fun startApplication(directory: File, launches: ReceiveChannel<Launch>) 
                 // the dialogs of the app show in the main window, whichever window opened them
                 val dialog = shell.about || shell.settingsShown || shell.toolsShown || shell.searchShown || shell.syncShown || shell.accessShown || shell.snippetsShown
                 LaunchedEffect(dialog) { if (dialog) front() }
+                shell.pulled?.takeUnless { shell.homing }?.let { TabGhost(shell, it.title) }
+                // the tab of a window of its own carried over the main window lands in its strip when let go
+                val carried = shell.pulled?.takeIf { it in shell.apart }
+                LaunchedEffect(carried) {
+                    shell.homing = false
+                    if (carried == null) return@LaunchedEffect
+                    while (true) {
+                        val at = MouseInfo.getPointerInfo()?.location
+                        shell.homing = at != null && main.value?.bounds?.contains(at) == true
+                        delay(POINTER_ROUND)
+                    }
+                }
                 for (router in shell.apart) {
                     key(router) {
                         // the window takes the place where the tab was let go, under the pointer
@@ -202,6 +226,49 @@ private fun startApplication(directory: File, launches: ReceiveChannel<Launch>) 
         }
     }
 }
+
+// a tab dragged off a strip follows the pointer beyond the windows, a little below it so that the pointer stays over what is under
+// it. A utility window keeps out of the taskbar and takes no focus
+@Composable
+private fun TabGhost(shell: Shell, title: String) {
+    val scale = shell.settings.current.scale
+    SwingWindow(
+        create = {
+            ComposeWindow().apply {
+                type = Type.UTILITY
+                isUndecorated = true
+                isAlwaysOnTop = true
+                focusableWindowState = false
+                setSize((GHOST_WIDTH * scale).roundToInt(), (GHOST_HEIGHT * scale).roundToInt())
+                MouseInfo.getPointerInfo()?.location?.let { setLocation(it.x + GHOST_SHIFT, it.y + GHOST_SHIFT) }
+            }
+        },
+        dispose = ComposeWindow::dispose,
+    ) {
+        LaunchedEffect(window) {
+            while (true) {
+                MouseInfo.getPointerInfo()?.location?.let { window.setLocation(it.x + GHOST_SHIFT, it.y + GHOST_SHIFT) }
+                delay(POINTER_ROUND)
+            }
+        }
+        ShellTheme(shell) {
+            val palette = Theme.palette
+            Row(
+                Modifier.fillMaxSize().background(palette.raised).border(1.dp, palette.accent).padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Image(appIcon(), null, Modifier.size(16.dp))
+                TitleBarName(title, Modifier)
+            }
+        }
+    }
+}
+
+private const val POINTER_ROUND = 16L
+private const val GHOST_WIDTH = 220
+private const val GHOST_HEIGHT = 34
+private const val GHOST_SHIFT = 14
 
 private fun frameTitle(tab: RouterTab) = "${tab.session.device.identity} (${tab.address}) \u2014 NetworkHelm"
 

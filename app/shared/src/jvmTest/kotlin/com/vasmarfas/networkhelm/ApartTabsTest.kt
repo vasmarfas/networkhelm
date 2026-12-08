@@ -23,6 +23,7 @@ import java.util.Locale
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 @OptIn(ExperimentalTestApi::class)
 class ApartTabsTest {
@@ -69,5 +70,38 @@ class ApartTabsTest {
         onNodeWithText("Return to the main window").performClick()
         waitUntil(timeoutMillis = 5_000) { shell.routers.toList() == listOf(first) }
         assertEquals(listOf(second), shell.apart.toList())
+    }
+
+    @Test
+    fun aTabDraggedAlongTheStripTakesItsNewPlaceAndOneDraggedOffIsHeldUntilLetGo() = runDesktopComposeUiTest(900, 300) {
+        Locale.setDefault(Locale.ENGLISH)
+        val shell = Shell(Services(MemoryStorage(), MemoryTrustStore(), neighbors = null), TestScope(), canDetach = true)
+        shell.add(FakeRouter(id = "rd-test-first"), "192.0.2.1")
+        shell.add(FakeRouter(id = "rd-test-second"), "192.0.2.2")
+        shell.add(FakeRouter(id = "rd-test-third"), "192.0.2.3")
+        val (first, second, third) = shell.routers.toList()
+        setContent { ShellTheme(shell) { TitleBarContent(shell, Modifier.height(40.dp), Modifier, shell::separate) } }
+        val from = onNodeWithText(first.title).fetchSemanticsNode().boundsInRoot.center.x
+        val past = onNodeWithText(second.title).fetchSemanticsNode().boundsInRoot.center.x
+        onNodeWithText(first.title).performMouseInput {
+            moveTo(center)
+            press()
+            moveBy(Offset(past - from + 10f, 0f))
+            release()
+        }
+        waitUntil(timeoutMillis = 5_000) { shell.routers.toList() == listOf(second, first, third) }
+        assertEquals(first, shell.routers[shell.selected])
+
+        onNodeWithText(third.title).performMouseInput {
+            moveTo(center)
+            press()
+            moveBy(Offset(0f, 200f))
+        }
+        waitForIdle()
+        assertEquals(third, shell.pulled)
+        picture("tab-pulled")
+        onNodeWithText(third.title).performMouseInput { release() }
+        waitUntil(timeoutMillis = 5_000) { shell.apart.toList() == listOf(third) }
+        assertNull(shell.pulled)
     }
 }

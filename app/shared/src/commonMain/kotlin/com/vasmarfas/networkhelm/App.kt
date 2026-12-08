@@ -176,7 +176,7 @@ fun App(shell: Shell, tabsInTitle: Boolean = false) {
 fun TitleBarContent(shell: Shell, modifier: Modifier, tabs: Modifier, onApart: ((RouterTab) -> Unit)? = null) {
     Row(modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
         Image(appIcon(), null, Modifier.padding(horizontal = 10.dp).size(16.dp))
-        if (shell.routers.isEmpty()) Text("NetworkHelm", style = Theme.type.strong, color = Theme.palette.text, maxLines = 1) else RouterTabs(shell, tabs, onApart)
+        if (shell.routers.isEmpty() && !shell.homing) Text("NetworkHelm", style = Theme.type.strong, color = Theme.palette.text, maxLines = 1) else RouterTabs(shell, tabs, onApart)
     }
 }
 
@@ -187,7 +187,7 @@ fun ApartTitleBarContent(shell: Shell, tab: RouterTab, modifier: Modifier, tabs:
     val rejoin = stringResource(Res.string.main_tab_rejoin)
     Row(modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
         Image(appIcon(), null, Modifier.padding(horizontal = 10.dp).size(16.dp))
-        TabStrip(listOf(tab.title), 0, {}, tabs, menu = { listOf(rejoin to { shell.rejoin(tab) }) }, onDragOut = { onDragOut() })
+        TabStrip(listOf(tab.title), 0, {}, tabs, menu = { listOf(rejoin to { shell.rejoin(tab) }) }, onDragOut = { onDragOut() }, onPull = { index -> shell.pulled = if (index != null) tab else null })
     }
 }
 
@@ -199,13 +199,19 @@ fun TitleBarName(name: String, modifier: Modifier) {
 @Composable
 private fun RouterTabs(shell: Shell, modifier: Modifier = Modifier, onApart: ((RouterTab) -> Unit)? = null) {
     val apart = stringResource(Res.string.main_tab_apart)
+    // a tab carried back from a window of its own over this one shows where it lands
+    val homing = shell.pulled?.takeIf { shell.homing && it in shell.apart }
     TabStrip(
-        shell.routers.map { it.title } + stringResource(if (LocalCompact.current) Res.string.main_connect_another_short else Res.string.main_connect_another),
+        shell.routers.map { it.title } + listOfNotNull(homing?.title) + stringResource(if (LocalCompact.current) Res.string.main_connect_another_short else Res.string.main_connect_another),
         shell.selected,
-        { shell.selected = it },
+        { shell.selected = it.coerceAtMost(shell.routers.size) },
         modifier,
+        also = if (homing != null) setOf(shell.routers.size) else emptySet(),
         menu = if (onApart == null) null else { index -> shell.routers.getOrNull(index)?.let { tab -> listOf(apart to { onApart(tab) }) }.orEmpty() },
         onDragOut = if (onApart == null) null else { index -> shell.routers.getOrNull(index)?.let(onApart) },
+        onMove = shell::move,
+        movable = shell.routers.size,
+        onPull = if (onApart == null) null else { index -> shell.pulled = index?.let(shell.routers::getOrNull) },
     )
 }
 

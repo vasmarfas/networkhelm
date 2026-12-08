@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +57,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -77,6 +79,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronRight
@@ -92,6 +95,7 @@ import com.vasmarfas.networkhelm.ui.theme.Theme
 import com.vasmarfas.networkhelm.ui.theme.contrast
 import com.vasmarfas.networkhelm.ui.theme.lit
 import com.vasmarfas.networkhelm.ui.theme.on
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -390,6 +394,11 @@ fun TabStrip(
     menu: ((Int) -> List<Pair<String, () -> Unit>>)? = null,
     // a tab a mouse drags off the strip, up or down, and lets go there, as a tab leaves the window of a browser
     onDragOut: ((Int) -> Unit)? = null,
+    // a tab a mouse drags along the strip and lets go in another place among the first movable ones
+    onMove: ((Int, Int) -> Unit)? = null,
+    movable: Int = titles.size,
+    // the tab dragged off the strip while the button is held, null once it is back or let go
+    onPull: ((Int?) -> Unit)? = null,
 ) {
     val palette = Theme.palette
     val classic = Theme.classic
@@ -401,6 +410,13 @@ fun TabStrip(
     val select by rememberUpdatedState(onSelect)
     val tabMenu by rememberUpdatedState(menu)
     val dragOut by rememberUpdatedState(onDragOut)
+    val move by rememberUpdatedState(onMove)
+    val pull by rememberUpdatedState(onPull)
+    val ends by rememberUpdatedState(movable)
+    // the tab a mouse drags, how far along the strip and whether off it
+    var dragged by remember { mutableStateOf<Int?>(null) }
+    var drift by remember { mutableFloatStateOf(0f) }
+    var away by remember { mutableStateOf(false) }
     var menuOf by remember { mutableStateOf<Int?>(null) }
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -421,6 +437,14 @@ fun TabStrip(
             }
         }
     }
+    // the place the dragged tab takes when let go: the number of the other movable tabs whose middle is before its own.
+    // The handler of a drag keeps the slot of its first composition, and a tab added meanwhile makes the spans anew
+    val edges by rememberUpdatedState(spans)
+    fun slot(index: Int): Int {
+        val middle = edges[index * 2] + edges[index * 2 + 1] / 2f + drift
+        return (0 until ends).count { it != index && edges[it * 2] + edges[it * 2 + 1] / 2f < middle }
+    }
+    val spacing = with(LocalDensity.current) { (if (boxed) 2.dp else 0.dp).toPx() }
     val tabShape = RoundedCornerShape(topStart = Theme.metrics.radius, topEnd = Theme.metrics.radius)
     Row(modifier.height(Theme.metrics.toolbar).then(if (boxed && titleText == null) Modifier.padding(start = 4.dp) else Modifier)) {
         if (titleText != null) {
@@ -444,6 +468,19 @@ fun TabStrip(
             titles.forEachIndexed { index, title ->
                 val active = index == selected || index in also
                 val mark by animateFloatAsState(if (active) 1f else 0f, tween(if (material) MOTION_MILLIS else 0))
+                // the others make room where the dragged tab would go, and close over it while it is off the strip
+                val held = dragged
+                val width = held?.let { spans[it * 2 + 1] + spacing } ?: 0f
+                val to = held?.takeIf { !away }?.let { slot(it) }
+                val room = when {
+                    held == null || held == index -> 0f
+                    to == null -> if (index > held) -width else 0f
+                    index in held + 1..to -> -width
+                    index in to until held -> width
+                    else -> 0f
+                }
+                val slide by animateFloatAsState(room, tween(MOTION_MILLIS))
+                val lifted = held == index
                 Box(
                     Modifier
                         .fillMaxHeight()
@@ -451,16 +488,9 @@ fun TabStrip(
                             spans[index * 2] = it.positionInParent().x.toInt()
                             spans[index * 2 + 1] = it.size.width
                         }
-                        .bringIntoViewRequester(places[index])
-                        // a mouse picks a tab on the press, as the tabs of WinBox do, a finger on the release, so that it can scroll the strip
-                        .pointerInput(index, onAdd != null) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                if (down.type == PointerType.Mouse && currentEvent.buttons.isPrimaryPressed && !(shift && onAdd != null)) select(index)
-                            }
-                        }
+                        // before the layer, so that the tab moved under the pointer does not move the pointer in its own coordinates
                         .then(
-                            if (menu == null && onDragOut == null) {
+                            if (menu == null && onDragOut == null && onMove == null) {
                                 Modifier
                             } else {
                                 Modifier.pointerInput(index) {
@@ -475,22 +505,55 @@ fun TabStrip(
                                                 menuOf = index
                                                 continue
                                             }
-                                            val leave = dragOut
-                                            if (leave == null || !event.buttons.isPrimaryPressed) continue
-                                            // the strip is left half its height above or below it, a move along it stays a press on the tab
+                                            val leave = dragOut?.takeIf { index < ends }
+                                            val reorder = move?.takeIf { index < ends }
+                                            if (leave == null && reorder == null || !event.buttons.isPrimaryPressed) continue
+                                            // the strip is left half its height above or below it, a move along it past the slop of a mouse drags the
+                                            // tab along the strip
                                             val margin = size.height / 2f
+                                            val slop = viewConfiguration.touchSlop / 8
                                             var out = false
                                             do {
                                                 val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                                                out = change.position.y < -margin || change.position.y > size.height + margin
-                                                if (out) change.consume()
+                                                val along = change.position.x - down.position.x
+                                                out = leave != null && (change.position.y < -margin || change.position.y > size.height + margin)
+                                                if (dragged == null && (out || reorder != null && abs(along) > slop)) dragged = index
+                                                if (dragged == index) {
+                                                    change.consume()
+                                                    drift = along
+                                                    if (away != out) {
+                                                        away = out
+                                                        pull?.invoke(index.takeIf { out })
+                                                    }
+                                                }
                                             } while (change.pressed)
-                                            if (out) leave(index)
+                                            val to = if (dragged == index && !out) slot(index) else index
+                                            dragged = null
+                                            drift = 0f
+                                            if (away) {
+                                                away = false
+                                                pull?.invoke(null)
+                                            }
+                                            if (out) leave?.invoke(index) else if (to != index) reorder?.invoke(index, to)
                                         }
                                     }
                                 }
                             },
                         )
+                        .zIndex(if (lifted) 1f else 0f)
+                        .graphicsLayer {
+                            translationX = if (lifted) drift else slide
+                            // off the strip the window that follows the pointer shows the tab
+                            alpha = if (lifted && away) 0f else 1f
+                        }
+                        .bringIntoViewRequester(places[index])
+                        // a mouse picks a tab on the press, as the tabs of WinBox do, a finger on the release, so that it can scroll the strip
+                        .pointerInput(index, onAdd != null) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                if (down.type == PointerType.Mouse && currentEvent.buttons.isPrimaryPressed && !(shift && onAdd != null)) select(index)
+                            }
+                        }
                         .then(if (classic && !active) Modifier.padding(top = 2.dp) else Modifier)
                         .then(if (boxed) Modifier.padding(top = 4.dp).clip(tabShape).background(if (active) chosenBox else otherBox) else Modifier)
                         .selectable(selected = active, interactionSource = null, indication = LocalIndication.current, role = Role.Tab, onClick = {
