@@ -151,6 +151,7 @@ import com.vasmarfas.networkhelm.ui.kit.SizedBox
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.ToolbarButton
+import com.vasmarfas.networkhelm.ui.kit.dense
 import com.vasmarfas.networkhelm.ui.kit.fadedEdges
 import com.vasmarfas.networkhelm.ui.kit.rememberCopier
 import com.vasmarfas.networkhelm.ui.kit.sunken
@@ -599,7 +600,7 @@ fun ItemForm(
                     // the scroll hands its own height down as the least, and the fields would never seem to want less
                     val scrolled = rememberScrollState()
                     Box(fields.onSizeChanged { have = it.height }) {
-                        Column(Modifier.fillMaxWidth().verticalScroll(scrolled).wrapContentHeight(Alignment.Top).onSizeChanged { need = it.height }.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(Modifier.fillMaxWidth().verticalScroll(scrolled).wrapContentHeight(Alignment.Top).onSizeChanged { need = it.height }.padding(vertical = if (dense) 4.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(if (dense) 2.dp else 4.dp)) {
                             var above = false
                             var line = false
                             var paired = false
@@ -1124,7 +1125,8 @@ private fun FieldLine(title: String, touched: Boolean, changed: Boolean, faded: 
         DisableSelection {
             Text(
                 text,
-                Modifier.width(column?.width ?: 170.dp).padding(top = if (classic) 2.dp else 5.dp, end = 10.dp),
+                // the label stands at the height of the text in the field next to it
+                Modifier.width(column?.width ?: 170.dp).padding(top = if (classic) 2.dp else (Theme.metrics.control - 16.dp) / 2, end = 10.dp),
                 textAlign = TextAlign.End,
                 style = style,
                 color = color,

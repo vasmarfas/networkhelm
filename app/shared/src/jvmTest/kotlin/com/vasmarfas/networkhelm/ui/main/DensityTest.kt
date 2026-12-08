@@ -141,10 +141,11 @@ class DensityTest {
         val shell = demo(touch = false)
         val entries = entries(shell.routers.single())
         fun entry() = dp(onAllNodes(entries).fetchSemanticsNodes().first().size.height.toFloat())
-        assertEquals(26f, entry())
+        fun field() = dp(onAllNodes(hasSetTextAction()).fetchSemanticsNodes().first().size.height.toFloat())
+        assertEquals(26f to 26f, entry() to field())
         dense(shell, UiDensity.Compact)
-        assertEquals(24f, entry())
+        assertEquals(22f to 22f, entry() to field())
         dense(shell, UiDensity.Spacious)
-        assertEquals(30f, entry())
+        assertEquals(30f to 30f, entry() to field())
     }
 }

@@ -604,7 +604,7 @@ fun DropdownItem(onClick: () -> Unit, modifier: Modifier = Modifier, selected: B
         modifier = modifier.fillMaxWidth().then(face).then(line).hand(),
         indication = LocalIndication.current,
     ) {
-        Box(Modifier.heightIn(min = least).padding(horizontal = if (material) 12.dp else 10.dp, vertical = 4.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.heightIn(min = least).padding(horizontal = if (material) 12.dp else 10.dp, vertical = if (dense) 2.dp else 4.dp), contentAlignment = Alignment.CenterStart) {
             content()
         }
     }

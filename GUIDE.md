@@ -1205,7 +1205,7 @@ The "Theme" list in the settings has three themes:
 
 The sizes are made for a mouse. On a touch screen, that is on a phone, a tablet or a foldable, any theme grows to 48 dp for a finger. In a narrow window with a mouse the controls grow to 40 dp. "Table rows" in the same settings add up to 8 dp to each table row or take 2 away.
 
-The "Density" list in the same settings changes the table rows, menus, window titles and toolbars of any theme. "Compact" makes them 2 dp lower and the controls of a touch screen 40 dp, "Spacious" 4 dp higher, with 56 dp on a touch screen and 48 dp in a narrow window with a mouse. "Automatic" gives a phone, that is a touch screen narrower than 600 dp or lower than 480 dp, the 40 dp controls of "Compact" with the rows of "Normal", and elsewhere it is "Normal".
+The "Density" list in the same settings changes the table rows, menus, fields, window titles and toolbars of any theme. "Compact" makes them 4 dp lower, but not lower than a line of text, puts the fields of a form closer and makes the controls of a touch screen 40 dp, "Spacious" 4 dp higher, with 56 dp on a touch screen and 48 dp in a narrow window with a mouse. "Automatic" gives a phone, that is a touch screen narrower than 600 dp or lower than 480 dp, the 40 dp controls of "Compact" with the rows of "Normal", and elsewhere it is "Normal".
 
 ### Tables and menus
 

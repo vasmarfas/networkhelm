@@ -134,13 +134,18 @@ fun App(services: Services) {
 @Composable
 fun ShellTheme(shell: Shell, relocalize: Boolean = true, content: @Composable () -> Unit) {
     val settings = shell.settings.current
-    // a density the user picks moves the rows, menus and bars of any theme by a step, a touch screen raises them to its target after that
+    // a density the user picks moves the rows, menus, fields and bars of any theme by a step, a touch screen raises them to its target after that.
+    // The compact step stops at a line of the theme's text with a pixel or two around it, or at what the theme has if that is lower
     val step = when (settings.density) {
-        UiDensity.Compact -> (-2).dp
+        UiDensity.Compact -> (-4).dp
         UiDensity.Spacious -> 4.dp
         else -> 0.dp
     }
-    val theme = shell.settings.drawnTheme().let { it.copy(metrics = it.metrics.run { copy(row = row + step + settings.rowSpacing.dp, menuItem = menuItem + step, title = title + step, toolbar = toolbar + step) }) }
+    val theme = shell.settings.drawnTheme().let { file ->
+        val least = (file.fontSize + 7).dp
+        fun Dp.stepped() = if (step < 0.dp) maxOf(this + step, minOf(this, least)) else this + step
+        file.copy(metrics = file.metrics.run { copy(row = row.stepped() + settings.rowSpacing.dp, menuItem = menuItem.stepped(), control = control.stepped(), title = title.stepped(), toolbar = toolbar.stepped()) })
+    }
     key(settings.language.takeIf { relocalize }) {
         CompositionLocalProvider(LocalSettings provides settings, LocalAppSettings provides shell.settings, LocalSnippets provides shell.snippets, LocalChangelog provides shell.services.changelog, LocalDockerTemplates provides shell.dockerTemplates, LocalDockerRegistries provides shell.dockerRegistries, LocalSync provides shell.syncAccess, LocalUiDensity provides (settings.density ?: UiDensity.Normal)) {
             NetworkHelmTheme(theme, theme.isDark(settings.dark, isSystemInDarkTheme()), settings.scale, content)
