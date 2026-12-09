@@ -29,6 +29,7 @@ import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.vasmarfas.networkhelm.app.ClearTypeLayer
+import com.vasmarfas.networkhelm.app.EndWithTabHost
 import com.vasmarfas.networkhelm.app.Launch
 import com.vasmarfas.networkhelm.app.ResizeEdges
 import com.vasmarfas.networkhelm.app.WindowFailures
@@ -38,6 +39,7 @@ import com.vasmarfas.networkhelm.app.desktopServices
 import com.vasmarfas.networkhelm.app.launches
 import com.vasmarfas.networkhelm.app.quit
 import com.vasmarfas.networkhelm.app.rememberFrameState
+import com.vasmarfas.networkhelm.app.rememberShown
 import com.vasmarfas.networkhelm.app.reportStartupFailure
 import com.vasmarfas.networkhelm.ui.about.appIcon
 import com.vasmarfas.networkhelm.ui.chart.LocalCharts
@@ -80,6 +82,7 @@ private fun startApplication(directory: File, launches: ReceiveChannel<Launch>) 
             exitApplication()
         }
     }
+    EndWithTabHost()
     WindowFailures {
         ShellTheme(shell, relocalize = false) {
             Frame(shell.settings.current.scale) {
@@ -105,6 +108,7 @@ private fun startApplication(directory: File, launches: ReceiveChannel<Launch>) 
                     icon = appIcon(),
                 ) {
                     SideEffect { main.value = window }
+                    val shown = rememberShown()
                     ClearTypeLayer()
                     WorkspaceBackground()
                     TitleBar(Modifier.requiredHeightIn(min = 32.dp).newFullscreenControls(), style = titleBarStyle(shell)) {
@@ -114,7 +118,7 @@ private fun startApplication(directory: File, launches: ReceiveChannel<Launch>) 
                         }
                     }
                     CompositionLocalProvider(LocalTerminal provides { channel, modifier -> BossTerminal(channel, modifier) }) {
-                        ResizeEdges { MenuLook(shell) { App(shell, tabsInTitle = true) } }
+                        ResizeEdges { MenuLook(shell) { App(shell, tabsInTitle = true, shown = shown) } }
                     }
                 }
                 // the dialogs of the app show in the main window, whichever window opened them

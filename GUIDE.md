@@ -154,7 +154,7 @@ On a computer the program takes a router when it starts:
 - `NetworkHelm --saved "Office 3"` finds the saved router by its comment as well. `--user` chooses among saved routers with one address.
 - A router whose tab is open is not connected again: its tab comes to the front.
 
-While the program runs, a start with a router hands the router to it and ends. `--new` starts a copy of its own instead. Use it where another program embeds the window of the program it starts, as MobaXterm does. A start without a router opens a copy of its own, as before.
+While the program runs, a start with a router hands the router to it and ends. `--new` starts a copy of its own instead. Use it where another program embeds the window of the program it starts. The program knows MobaXterm by itself: a copy opened in a tab of MobaXterm (a File session with "Try to open the file/folder/url into a MobaXterm tab" checked) always stands alone, keeps no place of its window and closes with the tab. A start without a router opens a copy of its own, as before.
 
 ## Preparing the router
 

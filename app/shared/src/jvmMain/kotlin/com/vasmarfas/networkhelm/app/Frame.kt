@@ -7,9 +7,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +41,8 @@ import java.awt.Container
 import java.awt.GraphicsEnvironment
 import java.awt.HeadlessException
 import java.awt.Rectangle
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
 import java.lang.reflect.Field
 
 private const val FRAME = "window.json"
@@ -70,6 +76,8 @@ fun rememberFrameState(storage: Storage): WindowState {
         )
     }
     LaunchedEffect(state) {
+        // in a tab of MobaXterm the window has the place MobaXterm gives it inside the tab, which is no place on the screen
+        if (tabHost != null) return@LaunchedEffect
         // a maximized window keeps the place it had before, where it goes back when it is restored
         var floating: Pair<WindowPosition, DpSize>? = null
         snapshotFlow { Triple(state.placement, state.position, state.size) }.drop(1).collectLatest { (placement, position, size) ->
@@ -108,6 +116,23 @@ fun FrameWindowScope.WorkspaceBackground() {
         window.background = Color(color)
         window.contentPane.background = Color(color)
     }
+}
+
+// MobaXterm takes the window of a program it starts into its tab only if the window shows within 1.6 s. Compose shows a window once it has
+// composed, measured and drawn its content, a second more with the routers, so the routers come after the window shows
+@Composable
+fun FrameWindowScope.rememberShown(): Boolean {
+    var shown by remember { mutableStateOf(window.isShowing) }
+    DisposableEffect(window) {
+        val listener = object : WindowAdapter() {
+            override fun windowOpened(e: WindowEvent) {
+                shown = true
+            }
+        }
+        window.addWindowListener(listener)
+        onDispose { window.removeWindowListener(listener) }
+    }
+    return shown
 }
 
 // ClearType needs a surface that knows the order of the subpixels, which Compose leaves unknown in the layer of a window; the layer takes the

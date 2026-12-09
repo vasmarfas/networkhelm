@@ -11,6 +11,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.vasmarfas.networkhelm.app.ClearTypeLayer
+import com.vasmarfas.networkhelm.app.EndWithTabHost
 import com.vasmarfas.networkhelm.app.Launch
 import com.vasmarfas.networkhelm.app.WindowFailures
 import com.vasmarfas.networkhelm.app.WorkspaceBackground
@@ -19,6 +20,7 @@ import com.vasmarfas.networkhelm.app.desktopServices
 import com.vasmarfas.networkhelm.app.launches
 import com.vasmarfas.networkhelm.app.quit
 import com.vasmarfas.networkhelm.app.rememberFrameState
+import com.vasmarfas.networkhelm.app.rememberShown
 import com.vasmarfas.networkhelm.app.reportStartupFailure
 import com.vasmarfas.networkhelm.ui.about.appIcon
 import com.vasmarfas.networkhelm.ui.kit.HintHost
@@ -58,6 +60,7 @@ private fun startApplication(directory: File, launches: ReceiveChannel<Launch>) 
             exitApplication()
         }
     }
+    EndWithTabHost()
     WindowFailures {
         val tab = shell.routers.getOrNull(shell.selected)
         val frame = rememberFrameState(shell.services.storage)
@@ -77,7 +80,7 @@ private fun startApplication(directory: File, launches: ReceiveChannel<Launch>) 
             ClearTypeLayer()
             ShellTheme(shell, relocalize = false) { WorkspaceBackground() }
             CompositionLocalProvider(LocalTerminal provides { channel, modifier -> BossTerminal(channel, modifier) }) {
-                MenuLook(shell) { App(shell) }
+                MenuLook(shell) { App(shell, shown = rememberShown()) }
             }
         }
         for (window in shell.detached) {

@@ -153,8 +153,9 @@ fun ShellTheme(shell: Shell, relocalize: Boolean = true, content: @Composable ()
     }
 }
 
+// shown: false while the window of the desktop that holds the app is not on the screen yet, the routers come once it is
 @Composable
-fun App(shell: Shell, tabsInTitle: Boolean = false) {
+fun App(shell: Shell, tabsInTitle: Boolean = false, shown: Boolean = true) {
     LaunchedEffect(shell) { shell.settings.load() }
     LaunchedEffect(shell) { shell.saved.load() }
     LaunchedEffect(shell) { shell.snippets.load() }
@@ -169,6 +170,7 @@ fun App(shell: Shell, tabsInTitle: Boolean = false) {
     ShellTheme(shell) {
         // the keyboard takes its room inside: counted in the height, it turns a tablet to the layout of a phone, which makes the field anew and hides the keyboard
         SizedBox(Modifier.fillMaxSize().background(Theme.palette.workspace).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))) { size ->
+            if (!shown) return@SizedBox
             val compact = size.width < CompactWidth || size.height < CompactHeight
             val density = shell.settings.current.density ?: deviceDensity(compact, LocalTouchScreen.current)
             CompositionLocalProvider(LocalCompact provides compact, LocalUiDensity provides density) { TouchMetrics(touchTarget) { HintHost { Box(Modifier.imePadding()) { Routers(shell, tabsInTitle) } } } }

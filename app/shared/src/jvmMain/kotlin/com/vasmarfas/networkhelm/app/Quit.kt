@@ -1,6 +1,9 @@
 package com.vasmarfas.networkhelm.app
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.window.ApplicationScope
+import kotlinx.coroutines.future.await
 import kotlin.concurrent.thread
 import kotlin.system.exitProcess
 
@@ -13,4 +16,14 @@ fun ApplicationScope.quit() {
         exitProcess(0)
     }
     exitApplication()
+}
+
+// MobaRTE takes the window of the copy in its tab along when it ends, and the process would stay without a window
+@Composable
+fun ApplicationScope.EndWithTabHost() {
+    val host = tabHost ?: return
+    LaunchedEffect(host) {
+        host.onExit().await()
+        quit()
+    }
 }

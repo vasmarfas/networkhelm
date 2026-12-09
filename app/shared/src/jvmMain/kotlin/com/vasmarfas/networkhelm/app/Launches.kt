@@ -22,10 +22,16 @@ private const val INSTANCE = "instance"
 private const val WAIT_MILLIS = 3000
 private val ARGS = ListSerializer(String.serializer())
 
+// MobaXterm starts a program it takes into a tab from MobaRTE, whose window then holds the window of the program. Such a copy stands
+// alone as with --new, keeps no place of its window and ends with MobaRTE (EndWithTabHost)
+val tabHost: ProcessHandle? = ProcessHandle.current().parent().orElse(null)?.takeIf { host -> host.info().command().map(::isTabHost).orElse(false) }
+
+internal fun isTabHost(command: String) = command.substringAfterLast('\\').substringAfterLast('/').equals("MobaRTE.exe", ignoreCase = true)
+
 // the routers this copy opens: the one of its own start, then those later starts hand over. Null when this start handed its router to
 // the copy that runs, and ends
-fun launches(args: List<String>, directory: File): ReceiveChannel<Launch>? {
-    val launch = parseLaunch(args)
+fun launches(args: List<String>, directory: File, inTab: Boolean = tabHost != null): ReceiveChannel<Launch>? {
+    val launch = parseLaunch(args).let { if (inTab) it.copy(alone = true) else it }
     if (launch.opens && !launch.alone && handOver(directory, args)) return null
     val launches = Channel<Launch>(Channel.UNLIMITED)
     if (launch.opens) launches.trySend(launch)
