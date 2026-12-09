@@ -24,7 +24,7 @@ class BackoffTest {
         val before = attempts
         var waited = Duration.ZERO
         while (attempts == before) {
-            runCatching { backoff.opening { attempts++.also { open() } } }
+            val _ = runCatching { backoff.opening { attempts++.also { open() } } }
             if (attempts == before) {
                 time += 1.seconds
                 waited += 1.seconds
@@ -54,7 +54,7 @@ class BackoffTest {
     fun theLongestWaitCanBeShortened() = runTest {
         val quick = Backoff(time, 30.seconds)
         repeat(9) {
-            runCatching { quick.opening { error("down") } }
+            val _ = runCatching { quick.opening { error("down") } }
             time += 31.seconds
         }
         val before = attempts
@@ -103,9 +103,9 @@ class BackoffTest {
     @Test
     fun anOpenThatDidNotReachTheRouterHoldsBackNoNextOne() = runTest {
         val reaching = Backoff(time) { it is DeviceException }
-        repeat(5) { runCatching { reaching.opening { attempts++.also { error("network is unreachable") } } } }
+        repeat(5) { val _ = runCatching { reaching.opening { attempts++.also { error("network is unreachable") } } } }
         assertEquals(5, attempts)
-        repeat(3) { runCatching { reaching.opening { attempts++.also { throw DeviceException(ErrorCategory.PermissionDenied, "refused") } } } }
+        repeat(3) { val _ = runCatching { reaching.opening { attempts++.also { throw DeviceException(ErrorCategory.PermissionDenied, "refused") } } } }
         assertEquals(7, attempts)
     }
 

@@ -241,7 +241,7 @@ class LinuxStorageTest {
         assertEquals("mkdir -p '/srv/data' && mount -t 'ext4' -o 'noatime' 'UUID=3333-4444' '/srv/data'", host.rooted[0])
         assertEquals(fstab + "UUID=3333-4444\t/srv/data\text4\tnoatime\t0\t0\n", written(host))
 
-        assertNotNull(table.add)(mapOf("device" to "server:/export", "mount-point" to "/mnt/nfs", "create" to "false"))
+        val _ = assertNotNull(table.add)(mapOf("device" to "server:/export", "mount-point" to "/mnt/nfs", "create" to "false"))
         assertEquals("mount 'server:/export' '/mnt/nfs'", host.rooted.last())
 
         assertNotNull(table.set)("/srv/data", mapOf("options" to "ro,noatime"))

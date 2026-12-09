@@ -260,7 +260,7 @@ kotlin {
             implementation(libs.ktor.clientJava)
         }
         wasmJsMain.dependencies {
-            implementation(npm("libsodium-wrappers-sumo", "0.8.4"))
+            npm("libsodium-wrappers-sumo", "0.8.4")
         }
         webMain.dependencies {
             implementation(libs.ktor.clientJs)

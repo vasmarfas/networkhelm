@@ -24,7 +24,7 @@ class TlsTest {
     fun theNettyRuntimeUsesThePatchedHttpCodec() {
         val versions = Version.identify().filterKeys { it.startsWith("netty-") }
         assertTrue("netty-codec-http" in versions)
-        assertEquals(setOf("4.2.19.Final"), versions.values.map { it.artifactVersion() }.toSet())
+        assertEquals(setOf("4.2.22.Final"), versions.values.map { it.artifactVersion() }.toSet())
     }
 
     @Test

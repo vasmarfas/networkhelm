@@ -1010,7 +1010,7 @@ class ConnectScreenTest {
         setContent { NetworkHelmTheme { ConnectScreen(services, saved, rememberCoroutineScope(), TableLayouts(services.storage)) { _, _, _ -> } } }
         waitForIdle()
         val layouts = mutableListOf<TextLayoutResult>()
-        onNodeWithTag("import-hint").fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val _ = onNodeWithTag("import-hint").fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
         assertFalse(layouts.single().hasVisualOverflow)
         runBlocking { saved.save(SavedRouter("192.0.2.1", "admin", Access.Api)) }
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("import-hint")).fetchSemanticsNodes().isEmpty() }

@@ -73,6 +73,7 @@ class SyncHttp internal constructor(private val trust: TrustPolicy, private val 
         repeat(TRUST_ROUNDS) {
             val pin = if (target.protocol == URLProtocol.HTTPS) trust.known(target.host, target.port, TrustKind.Tls) else null
             val (pinning, http) = clientFor(target, pin)
+            var answered = false
             val reply = try {
                 // streamed, since a plain request of ktor takes the whole body into memory before the limit is checked
                 http.prepareRequest(url) {
@@ -80,6 +81,7 @@ class SyncHttp internal constructor(private val trust: TrustPolicy, private val 
                     for ((name, value) in headers) header(name, value)
                     if (body != null) setBody(content(body))
                 }.execute { response ->
+                    answered = true
                     val bytes = read(target.host, response)
                     Reply(response.status.value, response.headers, bytes)
                 }
@@ -90,8 +92,8 @@ class SyncHttp internal constructor(private val trust: TrustPolicy, private val 
             } catch (e: Throwable) {
                 val shown = pinning.rejected
                 if (shown == null) {
-                    // a server closes a kept-alive connection as the client takes it from its pool: a read goes once more, a write never
-                    if (repeated || method !in REPEATED) throw unanswered(target.host, e)
+                    // a server closes a kept-alive connection as the client takes it from its pool: a read without an answer goes once more, a write never
+                    if (repeated || answered || method !in REPEATED) throw unanswered(target.host, e)
                     repeated = true
                 } else {
                     if (!pinnable(target)) throw untrusted(target.host)

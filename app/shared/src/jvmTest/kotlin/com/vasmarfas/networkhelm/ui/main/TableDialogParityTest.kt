@@ -89,7 +89,7 @@ class TableDialogParityTest {
 
     private fun top(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().positionInRoot.y
 
-    private fun SemanticsNodeInteraction.focus() = performSemanticsAction(SemanticsActions.RequestFocus) { it.invoke() }
+    private fun SemanticsNodeInteraction.focus() = performSemanticsAction(SemanticsActions.RequestFocus) { val _ = it.invoke() }
 
     private fun SkikoComposeUiTest.seen(text: String) = onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
 

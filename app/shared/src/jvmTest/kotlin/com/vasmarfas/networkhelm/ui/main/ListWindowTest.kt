@@ -103,7 +103,7 @@ class ListWindowTest {
 
     private fun SkikoComposeUiTest.drawn(tag: String): String {
         val layouts = mutableListOf<TextLayoutResult>()
-        onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+        val _ = onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
         return layouts.firstOrNull()?.layoutInput?.text?.text.orEmpty()
     }
 

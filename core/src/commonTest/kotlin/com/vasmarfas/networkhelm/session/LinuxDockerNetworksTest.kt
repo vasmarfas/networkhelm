@@ -74,7 +74,7 @@ class LinuxDockerNetworksTest {
             "ip-range" to "192.168.88.192/27",
         )
         val guarded = host("GET /v1.56/info " to engineAnswer(INFO), "GET /v1.56/networks " to engineAnswer(NETWORKS_29), "POST /v1.56/networks/create " to engineAnswer(NETWORK_CREATED_29, "201 Created"))
-        assertNotNull(networks(guarded).add)(values)
+        val _ = assertNotNull(networks(guarded).add)(values)
         // the guard removes the network by itself a minute later unless the session still answers
         assertTrue("docker network rm '\\''nh-mv'\\''" in guarded.ran.single { it.startsWith("B=") })
         assertTrue(guarded.ran.any { it.startsWith("kill 4242") })
@@ -89,9 +89,9 @@ class LinuxDockerNetworksTest {
 
         // a rootless engine reaches no interface of the host, nor does a network on another one; Podman calls the mode mode
         val rootless = host("GET /v1.56/info " to engineAnswer(INFO.replace("\"name=cgroupns\"", "\"name=rootless\"")), "POST /v1.56/networks/create " to engineAnswer(NETWORK_CREATED_29, "201 Created"))
-        assertNotNull(networks(rootless).add)(values)
+        val _ = assertNotNull(networks(rootless).add)(values)
         val podman = host("POST /v1.56/networks/create " to engineAnswer(NETWORK_CREATED_29, "201 Created"), tool = "podman")
-        assertNotNull(networks(podman, "podman").add)(values + ("parent" to "wlan0"))
+        val _ = assertNotNull(networks(podman, "podman").add)(values + ("parent" to "wlan0"))
         assertTrue((rootless.ran + podman.ran).none { it.startsWith("B=") })
         assertEquals(json("""{"parent":"wlan0","mode":"bridge"}"""), body(podman, "POST /v1.56/networks/create")["Options"]?.jsonObject)
     }
@@ -105,9 +105,9 @@ class LinuxDockerNetworksTest {
             "POST /v1.56/networks/nh-c3-net/disconnect " to podmanSaysOk,
         )
         val run = assertNotNull(networks(host).run)
-        run("connect", mapOf("id" to "nh-c3-net", "container" to "nh-c3b", "aliases" to "second", "ipv4-address" to "172.31.77.50"))
+        val _ = run("connect", mapOf("id" to "nh-c3-net", "container" to "nh-c3b", "aliases" to "second", "ipv4-address" to "172.31.77.50"))
         assertEquals(json(CONNECT_REQUEST), body(host, "POST /v1.56/networks/nh-c3-net/connect"))
-        run("disconnect", mapOf("id" to "nh-c3-net", "container" to "nh-c3b"))
+        val _ = run("disconnect", mapOf("id" to "nh-c3-net", "container" to "nh-c3b"))
         assertEquals(json(DISCONNECT_REQUEST), body(host, "POST /v1.56/networks/nh-c3-net/disconnect"))
         assertTrue(host.ran.none { it.startsWith("B=") })
     }
@@ -120,7 +120,7 @@ class LinuxDockerNetworksTest {
         val refused = assertFailsWith<DeviceException> { run("connect", mapOf("id" to "bridge", "container" to "nh-c3b", "aliases" to "second")) }
         assertEquals(ErrorCategory.ArgumentValue to "the default bridge of Docker takes no aliases: they work on networks of the user", refused.category to refused.message)
         assertTrue(host.relays.flatMap { it.second.requests }.none { it.startsWith("POST ") })
-        run("connect", mapOf("id" to "bridge", "container" to "nh-c3b"))
+        val _ = run("connect", mapOf("id" to "bridge", "container" to "nh-c3b"))
         assertTrue(host.relays.flatMap { it.second.requests }.any { it.startsWith("POST /v1.56/networks/bridge/connect ") })
     }
 
@@ -135,7 +135,7 @@ class LinuxDockerNetworksTest {
             "POST /v1.56/networks/nh-c3-net/connect " to engineAnswer("", "200 OK"),
         )
         val run = assertNotNull(networks(host).run)
-        run("connect", mapOf("id" to "nh-c3-net", "container" to "nh-c3b", "ipv4-address" to "192.168.88.50"))
+        val _ = run("connect", mapOf("id" to "nh-c3-net", "container" to "nh-c3b", "ipv4-address" to "192.168.88.50"))
         assertTrue("docker network disconnect -f '\\''nh-c3-net'\\'' '\\''nh-c3b'\\''" in host.ran.single { it.startsWith("B=") })
         // the guard would take a container off a network it was on before the change
         val twice = assertFailsWith<DeviceException> { run("connect", mapOf("id" to "nh-sample-net", "container" to "nh-sample-web")) }

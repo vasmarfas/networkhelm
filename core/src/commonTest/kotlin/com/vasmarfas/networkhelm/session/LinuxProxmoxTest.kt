@@ -53,7 +53,7 @@ class LinuxProxmoxTest {
         val start = "pvesh create '/nodes/pve1/lxc/102/status/start' "
         val status = "pvesh get '/nodes/pve1/tasks/$UPID_START/status' "
         val good = host(start to ok("\"$UPID_START\"\n"), status to ok(TASK_STOPPED_OK))
-        assertNotNull(good.table("proxmox/ct").run)("start", mapOf("numbers" to "102"))
+        val _ = assertNotNull(good.table("proxmox/ct").run)("start", mapOf("numbers" to "102"))
         assertEquals(listOf("$start--output-format json", "$status--output-format json"), good.ran.filter { it.startsWith("pvesh create") || it.startsWith("pvesh get '/nodes") })
 
         // a task that failed says why by the end of its log; warnings are no failure
@@ -62,7 +62,7 @@ class LinuxProxmoxTest {
         val failed = assertFailsWith<DeviceException> { assertNotNull(bad.table("proxmox/ct").run)("start", mapOf("numbers" to "102")) }
         assertEquals("run_buffer: 571 Script exited with status 1\nTASK ERROR: startup for container '102' failed", failed.message)
         val warned = host("pvesh create '/nodes/pve1/qemu/300/status/start' " to ok("\"$UPID_WARNED\"\n"), "pvesh get '/nodes/pve1/tasks/$UPID_WARNED/status' " to ok(TASK_WARNINGS))
-        assertNotNull(warned.table("proxmox/vm").run)("start", mapOf("numbers" to "300"))
+        val _ = assertNotNull(warned.table("proxmox/vm").run)("start", mapOf("numbers" to "300"))
 
         // pvesh that refuses says it in its own words; a guest the cluster lacks is not asked about at all
         val gone = host("pvesh get '/nodes/pve1/qemu/200/config' " to ExecResult("", "Configuration file 'nodes/pve1/qemu-server/200.conf' does not exist\n", 2))
@@ -112,7 +112,7 @@ class LinuxProxmoxTest {
         val add = assertNotNull(table.add)
         assertEquals("300/pre-update", add(mapOf("guest" to "300", "name" to "pre-update", "description" to "before apt", "ram" to "yes")))
         // a container keeps no memory in a snapshot
-        add(mapOf("guest" to "101", "name" to "pre-update", "ram" to "yes"))
+        val _ = add(mapOf("guest" to "101", "name" to "pre-update", "ram" to "yes"))
         assertEquals(
             listOf(
                 "pvesh create '/nodes/pve1/qemu/300/snapshot' --snapname 'pre-update' --description 'before apt' --vmstate 1 --output-format json",
@@ -125,7 +125,7 @@ class LinuxProxmoxTest {
         assertEquals("choose the guest", assertFailsWith<DeviceException> { add(mapOf("name" to "pre-update")) }.message)
 
         assertNotNull(table.remove)(listOf("101/before-upgrade"))
-        assertNotNull(table.run)("rollback", mapOf("number" to "101/before-upgrade"))
+        val _ = assertNotNull(table.run)("rollback", mapOf("number" to "101/before-upgrade"))
         assertTrue(host.ran.contains("pvesh delete '/nodes/pve1/lxc/101/snapshot/before-upgrade' --output-format json"))
         assertTrue(host.ran.contains("pvesh create '/nodes/pve1/lxc/101/snapshot/before-upgrade/rollback' --output-format json"))
 
@@ -191,7 +191,7 @@ class LinuxProxmoxTest {
         )
         assertEquals(listOf("2026-11-18 03:08:48", "2026-11-18 03:08:53", "aptupdate", "", "OK"), listOf("start", "end", "type", "guest", "status").map { rows[1][it] })
         assertEquals("TASK OK", assertNotNull(tasks.run)("log", mapOf("number" to UPID_START)).single()["output"])
-        assertNotNull(tasks.run)("stop", mapOf("numbers" to UPID_START))
+        val _ = assertNotNull(tasks.run)("stop", mapOf("numbers" to UPID_START))
         assertEquals("pvesh delete '/nodes/pve1/tasks/$UPID_START' --output-format json", host.ran.last())
 
         val entries = host.table("proxmox/log").read()

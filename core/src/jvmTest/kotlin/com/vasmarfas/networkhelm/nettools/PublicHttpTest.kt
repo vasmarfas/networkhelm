@@ -151,7 +151,7 @@ class PublicHttpTest {
         val closed = CompletableDeferred<Boolean>()
         Loopback { _, _, _, output ->
             output.write("HTTP/1.1 200 OK\r\nContent-Length: 1000000000\r\n\r\n".encodeToByteArray())
-            runCatching {
+            val _ = runCatching {
                 while (true) {
                     output.write(ByteArray(16 * 1024))
                     output.flush()
@@ -174,7 +174,7 @@ class PublicHttpTest {
             output.write("HTTP/1.1 200 OK\r\nContent-Length: 100000000\r\n\r\n".encodeToByteArray())
             output.write(ByteArray(1_000))
             output.flush()
-            runCatching { while (input.read() >= 0) { } }
+            val _ = runCatching { while (input.read() >= 0) { } }
         }.use { server ->
             val started = CompletableDeferred<Unit>()
             val download = launch(Dispatchers.IO) { http().download("${server.base}/stall", timeoutMillis = 3_000) { started.complete(Unit) } }

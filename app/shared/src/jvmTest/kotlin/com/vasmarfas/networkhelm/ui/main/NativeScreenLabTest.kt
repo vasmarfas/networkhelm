@@ -108,7 +108,7 @@ class NativeScreenLabTest {
             waitUntil(timeoutMillis = 20_000) { onAllNodes(hasSetTextAction() and hasText("203.0.113.51") and hasAnyAncestor(hasTestTag("field-address"))).fetchSemanticsNodes().isNotEmpty() }
             picture("native-opened-$prefix")
         } finally {
-            runCatching { offTest { removeEntries(session, list) } }
+            val _ = runCatching { offTest { removeEntries(session, list) } }
             session.close()
             scope.cancel()
         }

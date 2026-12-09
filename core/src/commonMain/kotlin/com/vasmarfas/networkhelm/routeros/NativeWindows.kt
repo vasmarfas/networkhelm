@@ -165,7 +165,7 @@ internal class NativeWindows(
         described = firstTables(bundled)
     }
 
-    private fun firstTables(packs: Collection<Pack>): Map<String, PackPath> = buildMap { for (pack in packs) for ((path, table) in pack.paths) getOrPut(path) { table } }
+    private fun firstTables(packs: Collection<Pack>): Map<String, PackPath> = buildMap { for (pack in packs) for ((path, table) in pack.paths) { val _ = getOrPut(path) { table } } }
 
     fun mirror(path: MenuPath): PackNative? = path.toString().let { mirrors[it] ?: inherited[it] }
 

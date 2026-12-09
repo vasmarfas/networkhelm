@@ -126,12 +126,12 @@ class LinuxDockerImagesTest {
             "DELETE /v1.56/images/" to engineAnswer(conflict, "409 Conflict"),
         )
         val table = images(host)
-        assertNotNull(table.run)("tag", mapOf("id" to "alpine:latest", "reference" to "registry.example.com:5000/nh/alpine:3.24"))
+        val _ = assertNotNull(table.run)("tag", mapOf("id" to "alpine:latest", "reference" to "registry.example.com:5000/nh/alpine:3.24"))
         assertTrue(requests(host).any { it.startsWith("POST /v1.56/images/alpine%3Alatest/tag?repo=registry.example.com%3A5000%2Fnh%2Falpine&tag=3.24 ") })
         assertNotNull(table.remove)(listOf("hello-world:latest"))
         val refused = assertFailsWith<DeviceException> { assertNotNull(table.remove)(listOf("alpine:latest")) }
         assertEquals(ErrorCategory.ArgumentValue, refused.category)
-        assertNotNull(table.run)("remove-forced", mapOf("numbers" to "alpine:latest"))
+        val _ = assertNotNull(table.run)("remove-forced", mapOf("numbers" to "alpine:latest"))
         assertTrue(requests(host).any { it.startsWith("DELETE /v1.56/images/alpine%3Alatest?force=1 ") })
     }
 

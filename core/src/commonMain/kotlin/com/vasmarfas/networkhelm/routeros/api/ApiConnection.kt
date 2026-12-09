@@ -107,7 +107,7 @@ class ApiConnection(
                     pending.remove(tag)
                     closedBy == null
                 }
-                if (!finished && open) runCatching { send(listOf("/cancel", "=tag=$tag")) }
+                if (!finished && open) { val _ = runCatching { send(listOf("/cancel", "=tag=$tag")) } }
             }
         }
     }.flowOn(dispatcher)

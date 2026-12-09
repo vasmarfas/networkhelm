@@ -77,14 +77,14 @@ fun uiKnownPaths(menu: List<MenuEntry>, packs: Collection<Pack>): Map<String, St
     fun walk(entries: List<MenuEntry>, group: String?) {
         for (entry in entries) {
             val path = entry.path
-            if (path != null) getOrPut(squeezed(group.orEmpty()) + "/" + squeezed(entry.title)) { path }
+            if (path != null) { val _ = getOrPut(squeezed(group.orEmpty()) + "/" + squeezed(entry.title)) { path } }
             walk(entry.items, entry.title)
         }
     }
     walk(menu, null)
     for (pack in packs) {
         val tab = pack.window.tabs.firstOrNull() ?: continue
-        getOrPut(squeezed(pack.menu.dropLast(1).joinToString("")) + "/" + squeezed(pack.menu.last())) { tab.path }
+        val _ = getOrPut(squeezed(pack.menu.dropLast(1).joinToString("")) + "/" + squeezed(pack.menu.last())) { tab.path }
     }
 }
 

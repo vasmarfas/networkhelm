@@ -133,7 +133,7 @@ class LinuxDockerContainersTest {
         val own = INSPECT_PODMAN_5.replace(""""Networks":{"podman":""", """"Networks":{"nh-lab-net":""")
         for ((inspected, network) in listOf(INSPECT_PODMAN_5 to "podman", own to "nh-lab-net")) {
             val host = host("GET /v1.56/containers/$id/json " to engineAnswer(inspected), "POST /v1.56/containers/create" to engineAnswer(CREATED_C3, "201 Created"))
-            assertNotNull(table(host).run)("duplicate", mapOf("numbers" to id))
+            val _ = assertNotNull(table(host).run)("duplicate", mapOf("numbers" to id))
             val made = body(host, "POST /v1.56/containers/create?name=nh-sample-web-copy")
             assertEquals(network, made["HostConfig"]?.jsonObject?.get("NetworkMode")?.jsonPrimitive?.content)
             assertEquals(setOf(network), made["NetworkingConfig"]?.jsonObject?.get("EndpointsConfig")?.jsonObject?.keys)
@@ -220,7 +220,7 @@ class LinuxDockerContainersTest {
                 "POST /v1.56/containers/" to ENGINE_NO_CONTENT,
             ))
         }
-        assertNotNull(table(first).add)(mapOf("name" to "nh-private", "image" to "registry.example.com:5000/nh/app:1.2", "registries" to logins))
+        val _ = assertNotNull(table(first).add)(mapOf("name" to "nh-private", "image" to "registry.example.com:5000/nh/app:1.2", "registries" to logins))
         assertEquals(expected, login(first))
         assertFalse(secret in body(first, "POST /v1.56/containers/create?name=nh-private").toString())
 
@@ -230,7 +230,7 @@ class LinuxDockerContainersTest {
             "POST /v1.56/images/create?" to pulled, "POST /v1.56/containers/create" to engineAnswer(CREATED_C3, "201 Created"), "POST /v1.56/containers/" to ENGINE_NO_CONTENT,
             "DELETE /v1.56/containers/" to ENGINE_NO_CONTENT,
         )
-        assertNotNull(table(again).run)("recreate", mapOf("numbers" to old, "registries" to logins))
+        val _ = assertNotNull(table(again).run)("recreate", mapOf("numbers" to old, "registries" to logins))
         assertEquals(expected, login(again))
 
         // an image of a registry the app keeps no login for goes without the header, as a pull of the window does
@@ -406,7 +406,7 @@ class LinuxDockerContainersTest {
         assertEquals(listOf("hostname"), run("ls", mapOf("id" to container, "path" to "/etc")).map { it["name"] })
         // with the slash ls lists the folder a link leads to: /bin of the images of Debian and Ubuntu is a link to usr/bin
         assertEquals(listOf("ls", "-la", "/etc/"), body(host, "POST /v1.56/containers/$container/exec")["Cmd"]?.jsonArray?.map { it.jsonPrimitive.content })
-        run("upload", mapOf("id" to container, "path" to "/tmp", "name" to "note.txt", "content" to Base64.encode("hello\n".encodeToByteArray())))
+        val _ = run("upload", mapOf("id" to container, "path" to "/tmp", "name" to "note.txt", "content" to Base64.encode("hello\n".encodeToByteArray())))
         val put = host.relays.flatMap { it.second.requests }.single { it.startsWith("PUT ") }
         assertTrue("Content-Type: application/x-tar\r\n" in put)
         assertEquals("note.txt" to "hello\n", untar(put.substringAfter("\r\n\r\n").encodeToByteArray())?.let { (name, content) -> name to content.decodeToString() })

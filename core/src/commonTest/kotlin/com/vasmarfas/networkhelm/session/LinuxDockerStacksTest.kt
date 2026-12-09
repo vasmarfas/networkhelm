@@ -121,7 +121,7 @@ class LinuxDockerStacksTest {
         val run = assertNotNull(stacks(good).run)
         assertEquals(listOf(file to "services: {}\n", env to "TAG=1\n"), run("config", mapOf("id" to "nh-stack")).map { it["file"] to it["text"] })
         val compose = "services:\n  web:\n    image: nginx:1.27\n"
-        run("save-config", mapOf("id" to "nh-stack", "compose" to compose, "env" to "TAG=2\n"))
+        val _ = run("save-config", mapOf("id" to "nh-stack", "compose" to compose, "env" to "TAG=2\n"))
         assertEquals(listOf("cat > '$file.networkhelm'" to compose, "cat > '$env.networkhelm'" to "TAG=2\n"), good.given)
         assertEquals(
             listOf(
@@ -163,7 +163,7 @@ class LinuxDockerStacksTest {
         assertTrue(said.none { '\u001B' in it })
         assertEquals("nhstack_web_1", said.last())
         assertEquals("cd '$dir' && PODMAN_COMPOSE_WARNING_LOGS=false podman compose -p 'nhstack' -f '$dir/compose.yaml' up -d", good.ran.last())
-        assertNotNull(table.run)("save-config", mapOf("id" to "nhstack", "compose" to "services: {}\n"))
+        val _ = assertNotNull(table.run)("save-config", mapOf("id" to "nhstack", "compose" to "services: {}\n"))
         assertEquals("cat > '$dir/compose.yaml.networkhelm'", good.given.single().first)
         assertTrue(good.ran.any { it == "cat '$dir/compose.yaml.networkhelm' > '$dir/compose.yaml'" })
 

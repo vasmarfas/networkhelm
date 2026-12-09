@@ -16,7 +16,7 @@ fun parseExport(text: String): Config {
     var path: MenuPath? = null
     for (line in joined(text)) {
         if (line.startsWith("#")) {
-            if (menus.isEmpty()) fact(line.removePrefix("#").trim())?.let { (name, value) -> facts.getOrPut(name) { value } }
+            if (menus.isEmpty()) fact(line.removePrefix("#").trim())?.let { (name, value) -> val _ = facts.getOrPut(name) { value } }
             continue
         }
         var words = words(line)

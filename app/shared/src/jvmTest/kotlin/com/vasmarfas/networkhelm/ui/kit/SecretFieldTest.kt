@@ -42,7 +42,7 @@ class SecretFieldTest {
         setContent { NetworkHelmTheme { SecretField(state, Modifier.testTag("secret")) } }
         onNodeWithTag("secret").performTextInput("p")
         val drawn = mutableListOf<TextLayoutResult>()
-        onNodeWithTag("secret").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(drawn) }
+        onNodeWithTag("secret").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { val _ = it(drawn) }
         assertEquals("•", drawn.single().layoutInput.text.text)
     }
 }

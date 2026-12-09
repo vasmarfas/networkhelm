@@ -28,7 +28,7 @@ class LinuxDockerPodsTest {
             listOf("nh-sample-pod", "Running", "nh-sample-podded", "2/2", "podman", "2026-11-17 17:31:05", "88edab2681f2"),
             listOf("name", "status", "containers", "running", "networks", "created", "pod-id").map { pod[it] },
         )
-        assertNotNull(pods.run)("stop", mapOf("numbers" to pod.id))
+        val _ = assertNotNull(pods.run)("stop", mapOf("numbers" to pod.id))
         assertNotNull(pods.remove)(listOf(pod.id))
         assertEquals(
             listOf("GET /v4.0.0/libpod/pods/json", "POST /v4.0.0/libpod/pods/${pod.id}/stop", "DELETE /v4.0.0/libpod/pods/${pod.id}?force=true"),

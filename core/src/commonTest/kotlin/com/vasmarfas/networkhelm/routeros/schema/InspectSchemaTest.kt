@@ -78,7 +78,7 @@ class InspectSchemaTest {
         assertEquals(1, router.asked.count { it == btest })
         val empty = Router(mapOf(btest to emptyList()))
         val fresh = MemorySchemaCache()
-        runCatching { InspectSchema(empty, fresh, "7.22.2").describe(MenuPath.parse("tool/bandwidth-test")) }
+        val _ = runCatching { InspectSchema(empty, fresh, "7.22.2").describe(MenuPath.parse("tool/bandwidth-test")) }
         assertEquals(emptyMap(), fresh.load("7.22.2"))
     }
 

@@ -58,7 +58,7 @@ class DataTableWidthTest {
 
     private fun SemanticsNodeInteraction.cut(): Boolean {
         val layouts = mutableListOf<TextLayoutResult>()
-        fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val _ = fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
         return layouts.single().hasVisualOverflow
     }
 

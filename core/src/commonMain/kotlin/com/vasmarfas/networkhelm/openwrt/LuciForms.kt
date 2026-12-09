@@ -113,8 +113,8 @@ data class LuciOption(
         condition.mapValues { (key, value) -> (value as? JsonPrimitive)?.takeIf { it.isString && !key.startsWith('!') }?.content ?: return emptyList() }
     }
 
-    private companion object {
-        val shown = setOf("DummyValue", "Button", "SectionValue", "HiddenValue")
+    companion object {
+        private val shown = setOf("DummyValue", "Button", "SectionValue", "HiddenValue")
     }
 }
 

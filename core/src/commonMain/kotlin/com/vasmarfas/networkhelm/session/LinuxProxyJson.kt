@@ -289,7 +289,7 @@ internal class LinuxProxyJson(private val ssh: SshSession, private val root: Roo
         val wanted = changes.mapValues { (_, value) -> value.orEmpty().trim() }.toMutableMap()
         when {
             wanted["obfs"] in OFF -> wanted.remove("obfs-password")
-            wanted["obfs"] != null && before["obfs"] == null -> wanted.getOrPut("obfs-password") { "" }
+            wanted["obfs"] != null && before["obfs"] == null -> { val _ = wanted.getOrPut("obfs-password") { "" } }
         }
         wanted["tag"]?.let { tag ->
             if (!TAG.matches(tag)) throw DeviceException(ErrorCategory.ArgumentValue, "tag: $tag is not a value it takes")

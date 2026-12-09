@@ -76,7 +76,7 @@ internal class KeeneticCache(private val api: KeeneticCall) : KeeneticCall by ap
         lock.withLock {
             this.store = store
             book = name
-            answers?.forEach { (line, answer) -> helps.getOrPut(line) { answer } }
+            answers?.forEach { (line, answer) -> val _ = helps.getOrPut(line) { answer } }
         }
     }
 

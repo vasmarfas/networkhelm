@@ -165,8 +165,8 @@ kotlin {
             }
         }
         webMain.dependencies {
-            implementation(npm("@xterm/xterm", "6.0.0"))
-            implementation(npm("@xterm/addon-fit", "0.11.0"))
+            npm("@xterm/xterm", "6.0.0")
+            npm("@xterm/addon-fit", "0.11.0")
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)

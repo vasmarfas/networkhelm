@@ -172,7 +172,7 @@ class LinuxDockerSystemTest {
         )
         val run = assertNotNull(system(good).run)
         assertEquals("{}\n", run("daemon", emptyMap()).single()["text"])
-        run("save-daemon", mapOf("text" to text))
+        val _ = run("save-daemon", mapOf("text" to text))
         assertEquals(listOf("mkdir -p /etc/docker && cat > /etc/docker/daemon.json.networkhelm" to text), good.given)
         // the old file is kept first, and the guard puts it back and starts Docker again by itself unless the session answers
         val armed = good.ran.single { it.startsWith("B=") }

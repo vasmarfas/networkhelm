@@ -17,7 +17,7 @@ class Strength(val guesses: Double, val score: Int, val weakness: Weakness?) {
 // the lists the estimate draws on, each entry with the guesses it takes: a common password its place by use, a word of the phrases
 // the size of its list, as the generator picks among them all alike
 class Dictionaries(passwords: List<String>, val words: List<String>) {
-    internal val common = HashMap<String, Double>().apply { passwords.forEachIndexed { index, password -> getOrPut(lower(password)) { index + 1.0 } } }
+    internal val common = HashMap<String, Double>().apply { passwords.forEachIndexed { index, password -> val _ = getOrPut(lower(password)) { index + 1.0 } } }
     internal val plain = words.associate { lower(it) to words.size.toDouble() }
     internal val longest = maxOf(common.keys.maxOf { it.length }, plain.keys.maxOf { it.length })
 }

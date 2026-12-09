@@ -76,7 +76,7 @@ class DemoSession internal constructor(
         val release = RouterOsVersion.parse(device.version)
         val found = LinkedHashMap<MenuPath, Pair<PackPath, Pack>>()
         for (pack in packsOfPlatform[device.platform.packName].orEmpty().filter { release?.within(it.since, it.until) != false }) {
-            for ((path, info) in pack.paths) found.getOrPut(MenuPath.parse(path)) { info to pack }
+            for ((path, info) in pack.paths) { val _ = found.getOrPut(MenuPath.parse(path)) { info to pack } }
         }
         found
     }

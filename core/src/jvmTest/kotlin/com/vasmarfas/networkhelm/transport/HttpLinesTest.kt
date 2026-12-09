@@ -24,7 +24,7 @@ class HttpLinesTest {
                     socket.soTimeout = 10_000
                     closed.complete(
                         try {
-                            socket.getInputStream().readBytes()
+                            val _ = socket.getInputStream().readBytes()
                             true
                         } catch (e: SocketTimeoutException) {
                             false

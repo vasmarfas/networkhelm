@@ -787,7 +787,7 @@ class WindowKindsTest {
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Managed Address Configuration")).fetchSemanticsNodes().isNotEmpty() }
         waitForIdle()
         val layouts = mutableListOf<TextLayoutResult>()
-        onNodeWithText("Managed Address Configuration").fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val _ = onNodeWithText("Managed Address Configuration").fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
         assertFalse(layouts.single().hasVisualOverflow)
         picture("window-long-label")
     }

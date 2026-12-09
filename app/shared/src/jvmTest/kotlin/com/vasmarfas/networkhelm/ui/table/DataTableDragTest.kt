@@ -69,7 +69,7 @@ class DataTableDragTest {
         }
         waitForIdle()
         val layouts = mutableListOf<TextLayoutResult>()
-        onNodeWithText(long).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val _ = onNodeWithText(long).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
         assertFalse(layouts.single().hasVisualOverflow)
     }
 
@@ -85,7 +85,7 @@ class DataTableDragTest {
         rate = "99.9 Mbps"
         waitForIdle()
         val layouts = mutableListOf<TextLayoutResult>()
-        onNodeWithText("99.9 Mbps").fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val _ = onNodeWithText("99.9 Mbps").fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
         assertFalse(layouts.single().hasVisualOverflow)
     }
 

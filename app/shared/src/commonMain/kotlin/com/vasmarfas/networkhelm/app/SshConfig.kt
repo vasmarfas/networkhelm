@@ -65,7 +65,7 @@ class SshConfig private constructor(private val blocks: List<Block>) {
                         for (path in args) for (included in include(path)) read(included, block.conditions, blocks, include, depth + 1)
                         block = Block(block.conditions).also { blocks += it }
                     }
-                    else -> block.options.getOrPut(keyword.lowercase()) { args }
+                    else -> { val _ = block.options.getOrPut(keyword.lowercase()) { args } }
                 }
             }
         }
@@ -152,7 +152,7 @@ fun sshImport(config: SshConfig, localUser: String): SshImport {
         val known = routers[key]
         routers[key] = known?.copy(via = known.via.ifEmpty { via }, comment = known.comment.ifEmpty { comment })
             ?: SavedRouter(address, key.second, Access.Ssh, comment = comment, via = via)
-        host.identity?.let { identities.getOrPut(key) { it } }
+        host.identity?.let { val _ = identities.getOrPut(key) { it } }
         return address
     }
     var skipped = 0

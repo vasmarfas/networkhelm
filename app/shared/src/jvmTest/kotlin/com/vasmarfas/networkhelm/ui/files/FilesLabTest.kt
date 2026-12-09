@@ -70,7 +70,7 @@ class FilesLabTest {
             } catch (e: Exception) {
                 emptyList()
             }
-            all.firstOrNull { it.path == dir }?.let { runCatching { backend.delete(listOf(it), all) } }
+            all.firstOrNull { it.path == dir }?.let { val _ = runCatching { backend.delete(listOf(it), all) } }
         }
     }
 

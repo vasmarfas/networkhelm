@@ -35,7 +35,7 @@ fun keeneticConfig(text: String): Config {
         val line = lines[at++]
         if (line.startsWith(HEAD)) {
             val (name, value) = line.removePrefix(HEAD).split(':', limit = 2).takeIf { it.size == 2 } ?: continue
-            facts.getOrPut(name.trim().lowercase()) { value.trim() }
+            val _ = facts.getOrPut(name.trim().lowercase()) { value.trim() }
             continue
         }
         if (line.isBlank() || line.first().isWhitespace() || line.startsWith("!")) continue

@@ -163,9 +163,9 @@ class FilesWithoutSshLabTest {
                     channel.remove(folder)
                     assertTrue(channel.list("/tmp").none { it.name.startsWith("rd-test-rpcd") })
                 } finally {
-                    runCatching { channel.remove(path) }
-                    runCatching { channel.remove("/tmp/rd-test-rpcd-dir/b.txt") }
-                    runCatching { channel.remove("/tmp/rd-test-rpcd-dir") }
+                    val _ = runCatching { channel.remove(path) }
+                    val _ = runCatching { channel.remove("/tmp/rd-test-rpcd-dir/b.txt") }
+                    val _ = runCatching { channel.remove("/tmp/rd-test-rpcd-dir") }
                     session.close()
                 }
             }

@@ -254,7 +254,7 @@ class ResourceBarTest {
 
     private fun SkikoComposeUiTest.firstLine(text: String): String {
         val layout = mutableListOf<TextLayoutResult>()
-        onNodeWithText(text).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layout)
+        val _ = onNodeWithText(text).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layout)
         return text.substring(0, layout.single().getLineEnd(0, visibleEnd = true))
     }
 

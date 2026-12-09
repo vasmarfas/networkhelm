@@ -50,7 +50,7 @@ class ConsoleFilesLabTest {
                 val after = (session.watch(files).first() as ListEvent.Snapshot).items
                 assertEquals(false, after.any { it["name"] == name })
             } finally {
-                runCatching { ssh.sftp().remove("/$name") }
+                val _ = runCatching { ssh.sftp().remove("/$name") }
                 session.close()
             }
         }

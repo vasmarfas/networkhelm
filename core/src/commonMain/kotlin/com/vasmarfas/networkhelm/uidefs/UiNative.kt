@@ -54,7 +54,7 @@ private fun UiNode.inheriting(postfix: String?): UiNode =
 
 internal fun UiNode.handler(): List<Long>? = (attrs["path"] as? JgList)?.items?.map { (it as? JgNumber)?.value?.toLong() ?: return null }?.takeIf { it.isNotEmpty() }
 
-internal fun handlers(windows: List<UiNode>): Map<List<Long>, UiNode> = buildMap { windows.forEach { window -> window.handler()?.let { getOrPut(it) { window } } } }
+internal fun handlers(windows: List<UiNode>): Map<List<Long>, UiNode> = buildMap { windows.forEach { window -> window.handler()?.let { val _ = getOrPut(it) { window } } } }
 
 internal fun nameOf(title: String): String? =
     title.lowercase().map { if (it.isLetterOrDigit()) it else '-' }.joinToString("").replace(Regex("-+"), "-").trim('-').takeIf { it.isNotEmpty() }

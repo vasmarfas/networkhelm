@@ -220,7 +220,7 @@ internal fun SavedTree(
     }
     val choose by rememberUpdatedState { row: SavedRow ->
         selected = row.key
-        row.router?.let(onPick)
+        if (row.router != null) onPick(row.router)
     }
     // a folder opens and closes with one press: the second press of a double click leaves it as the first one made it
     val press by rememberUpdatedState { row: SavedRow, opens: Boolean, again: Boolean ->

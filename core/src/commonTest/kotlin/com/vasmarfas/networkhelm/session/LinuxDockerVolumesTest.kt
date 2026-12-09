@@ -85,7 +85,7 @@ class LinuxDockerVolumesTest {
             body(host, "POST /v1.56/containers/create"),
         )
         // the window says it is done with the volume it asked to browse, as the lab did
-        run("unbrowse", mapOf("id" to "nh-sample-vol"))
+        val _ = run("unbrowse", mapOf("id" to "nh-sample-vol"))
         assertEquals(
             listOf(
                 "GET /v1.56/containers/json?all=1&filters=" + urlEncoded("""{"label":["networkhelm.browse=nh-sample-vol"]}"""),

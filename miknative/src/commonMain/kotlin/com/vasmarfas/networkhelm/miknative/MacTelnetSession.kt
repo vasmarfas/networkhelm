@@ -389,7 +389,7 @@ class MacTelnetSession internal constructor(
                 readyDeferred.completeExceptionally(DeviceException(ErrorCategory.ConnectionLost, "MAC-Telnet session closed before ready"))
             }
             previousPending?.ackDeferred?.completeExceptionally(DeviceException(ErrorCategory.ConnectionLost, "MAC-Telnet session closed"))
-            runCatching { emit(packet(MacTelnetPacketType.END, outCounter)) }
+            val _ = runCatching { emit(packet(MacTelnetPacketType.END, outCounter)) }
             sink.close()
             incomingChunks.close()
             closedDeferred.complete(Unit)
