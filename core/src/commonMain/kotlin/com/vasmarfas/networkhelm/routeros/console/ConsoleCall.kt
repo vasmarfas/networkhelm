@@ -49,7 +49,14 @@ private val READS = setOf("print", "export", "get", "find", "inspect", "ping", "
 private const val ROWS = "options=json.no-string-conversion"
 private const val HEX = "0123456789ABCDEF"
 
-internal fun consoleCall(words: List<String>, yesNo: Set<String>, refused: Map<String, Set<String>> = emptyMap(), encoding: ApiEncoding = ApiEncoding.Utf8, portion: IntRange? = null): ConsoleCall {
+internal fun consoleCall(
+    words: List<String>,
+    yesNo: Set<String>,
+    refused: Map<String, Set<String>> = emptyMap(),
+    encoding: ApiEncoding = ApiEncoding.Utf8,
+    portion: IntRange? = null,
+    switches: Map<String, Set<String>> = emptyMap(),
+): ConsoleCall {
     val call = Words(words, encoding)
     val path = call.path
     val menu = "/" + path.joinToString("/")
@@ -58,11 +65,12 @@ internal fun consoleCall(words: List<String>, yesNo: Set<String>, refused: Map<S
     val numbers = call.numbers
     val proplist = call.proplist
     val named = call.named
-    fun given(skip: Set<String> = emptySet()) = named.filter { it.first !in skip }.joinToString("") { (name, value) -> " " + argument(name, value, name in yesNo, encoding) }
+    val key = "/" + path.dropLast(1).joinToString("/")
+    val bare = switches[key].orEmpty() + switches[menu].orEmpty()
+    fun given(skip: Set<String> = emptySet()) = named.filter { it.first !in skip }.joinToString("") { (name, value) -> " " + argument(name, value, name in yesNo, encoding, name in bare) }
     val select = where(call.query, encoding = encoding)
     val list = if (proplist.isEmpty()) "" else " proplist=" + proplist.joinToString(",") { name(it) }
     val changes = verb !in READS
-    val key = "/" + path.dropLast(1).joinToString("/")
     val refusals = refused[key].orEmpty()
     return when {
         // a count refuses the words of the views at once, a portion only after a pass over the whole table
@@ -83,7 +91,7 @@ internal fun consoleCall(words: List<String>, yesNo: Set<String>, refused: Map<S
         verb in CHANGES -> ConsoleCall("$menu$numbers${given()}", Reply.Nothing, changes = true)
         verb == "unset" -> {
             val cleared = call.arguments.first { it.first == "value-name" }.second
-            ConsoleCall("/" + path.dropLast(1).joinToString("/") + "/set$numbers ${name(cleared)}=\"\"", Reply.Nothing, changes = true)
+            ConsoleCall("$key/set$numbers ${emptied(cleared, cleared in bare)}", Reply.Nothing, changes = true)
         }
         verb == "export" -> ConsoleCall("$menu${given()}", Reply.Text)
         // :serialize cuts the time of a reply to whole seconds, :put keeps the microseconds
@@ -96,13 +104,21 @@ internal fun consoleCall(words: List<String>, yesNo: Set<String>, refused: Map<S
     }
 }
 
-internal fun classicCall(words: List<String>, yesNo: Set<String>, refused: Map<String, Set<String>>, encoding: ApiEncoding = ApiEncoding.Utf8, portion: IntRange? = null): ConsoleCall {
+internal fun classicCall(
+    words: List<String>,
+    yesNo: Set<String>,
+    refused: Map<String, Set<String>>,
+    encoding: ApiEncoding = ApiEncoding.Utf8,
+    portion: IntRange? = null,
+    switches: Map<String, Set<String>> = emptyMap(),
+): ConsoleCall {
     val call = Words(words, encoding)
     if (call.command == "/execute") return ConsoleCall(call.arguments.first { it.first == "script" }.second, Reply.Text, changes = true)
     val menu = "/" + call.path.dropLast(1).joinToString(" ")
     val verb = call.path.last()
     val named = call.named
-    fun given() = named.joinToString("") { (name, value) -> " " + argument(name, value, name in yesNo, encoding) }
+    val bare = switches["/" + call.path.dropLast(1).joinToString("/")].orEmpty()
+    fun given() = named.joinToString("") { (name, value) -> " " + argument(name, value, name in yesNo, encoding, name in bare) }
     val select = where(call.query, classic = true, encoding = encoding)
     return when {
         call.command == "/password" -> ConsoleCall("/password${given()}", Reply.Nothing, changes = true)
@@ -117,7 +133,7 @@ internal fun classicCall(words: List<String>, yesNo: Set<String>, refused: Map<S
         verb in CHANGES -> ConsoleCall(":put [$menu $verb${call.numbers}${given()}]", Reply.Nothing, changes = true)
         verb == "unset" -> {
             val cleared = call.arguments.first { it.first == "value-name" }.second
-            ConsoleCall(":put [$menu set${call.numbers} ${name(cleared)}=\"\"]", Reply.Nothing, changes = true)
+            ConsoleCall(":put [$menu set${call.numbers} ${emptied(cleared, cleared in bare)}]", Reply.Nothing, changes = true)
         }
         verb == "monitor-traffic" -> {
             val names = call.arguments.firstOrNull { it.first == "interface" }?.second?.split(',')?.filter { it.isNotEmpty() }
@@ -157,10 +173,14 @@ private fun name(text: String): String {
     return text
 }
 
-private fun argument(name: String, value: String, asYesNo: Boolean, encoding: ApiEncoding): String = when {
+// a switch of the router, as fib of a routing table, is a word without a value: the console stops at fib=yes, and !fib clears it
+private fun argument(name: String, value: String, asYesNo: Boolean, encoding: ApiEncoding, switch: Boolean): String = when {
     value.isEmpty() && name in FLAGS -> name(name)
+    switch -> if (value == "no" || value == "false") "!" + name(name) else name(name)
     else -> name(name) + "=" + token(value, asYesNo, encoding)
 }
+
+private fun emptied(name: String, switch: Boolean) = if (switch) "!" + name(name) else name(name) + "=\"\""
 
 private fun token(value: String, asYesNo: Boolean, encoding: ApiEncoding): String {
     val text = when {

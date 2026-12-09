@@ -15,6 +15,7 @@ import com.vasmarfas.networkhelm.model.MenuSchema
 import com.vasmarfas.networkhelm.model.NodeKind
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.SafeModeKind
+import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.packs.Pack
 import com.vasmarfas.networkhelm.packs.PackNative
 import com.vasmarfas.networkhelm.packs.bundledMenu
@@ -149,11 +150,14 @@ class RouterOsSession(
     @Volatile
     private var ownWindows = false
 
-    // a menu described tells the console which of its numbers :serialize gives under a scale
+    // a menu described tells the console which of its numbers :serialize gives under a scale and which of its arguments are switches
     private val schema: suspend (MenuPath) -> MenuSchema = inspect?.let { inspect ->
         { path ->
             inspect.describe(path, nativeWindows.typed(path)).also { described ->
-                (client as? ConsoleClient)?.scale(path, described.arguments.mapNotNull { argument -> decimalScale(argument.type)?.let { argument.name to it } }.toMap())
+                (client as? ConsoleClient)?.let { console ->
+                    console.scale(path, described.arguments.mapNotNull { argument -> decimalScale(argument.type)?.let { argument.name to it } }.toMap())
+                    console.switches(path, described.arguments.filter { it.type == ValueType.Switch }.mapTo(HashSet()) { it.name })
+                }
             }
         }
     } ?: printing::describe

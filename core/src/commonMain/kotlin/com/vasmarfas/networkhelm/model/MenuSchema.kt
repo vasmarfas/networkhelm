@@ -148,10 +148,13 @@ sealed interface ValueType {
         val on = setOf("1", "yes", "on", "true", "enabled")
     }
 
-    // the router takes any value given, even no, as the flag set
+    // the router takes any value given, even no, as the flag set, and clears it with unset. A row has the flag while it is set:
+    // empty over the API and REST, true in the console
     @Serializable
     @SerialName("switch")
-    data object Switch : ValueType
+    data object Switch : ValueType {
+        fun on(value: String?) = value != null && value != "false" && value != "no"
+    }
 
     @Serializable
     @SerialName("port-list")

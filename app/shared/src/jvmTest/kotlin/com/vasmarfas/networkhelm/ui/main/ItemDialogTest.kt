@@ -6,12 +6,15 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.SkikoComposeUiTest
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -111,6 +114,35 @@ class ItemDialogTest {
         onNodeWithText("accept").performMouseInput { doubleClick() }
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Firewall Rule <!192.0.2.0/24->8080>")).fetchSemanticsNodes().isNotEmpty() }
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("8080") and hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun aSwitchIsOnWhileTheRowHasItAndGoesOffWithUnset() = runDesktopComposeUiTest(1200, 800) {
+        val tables = MenuPath.parse("routing/table")
+        val schema = MenuSchema(
+            tables, NodeKind.List, emptyList(), listOf("add", "print", "remove", "set", "unset"),
+            listOf(Argument("name", ValueType.Text()), Argument("fib", ValueType.Switch, optional = true)),
+        )
+        // the API prints fib of a table empty, and leaves it out where it is off
+        val rows = listOf(Item("*400", mapOf("name" to "office", "fib" to "")), Item("*401", mapOf("name" to "lab")))
+        val router = FakeRouter(mapOf(tables.toString() to rows), schemas = mapOf(tables.toString() to schema))
+        Locale.setDefault(Locale.ENGLISH)
+        val storage = MemoryStorage()
+        val tab = RouterTab(router, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}) } }
+        tab.open(MenuEntry("Tables", tables.toString()))
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("yes")).fetchSemanticsNodes().size == 1 }
+        val fib = isToggleable() and hasAnyAncestor(hasTestTag("field-fib"))
+        for ((name, on) in listOf("office" to true, "lab" to false)) {
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText(name)).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(name).performMouseInput { doubleClick() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(fib).fetchSemanticsNodes().isNotEmpty() }
+            if (on) onNode(fib).assertIsOn() else onNode(fib).assertIsOff()
+            onNode(fib).performClick()
+            onNodeWithText("OK").performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(fib).fetchSemanticsNodes().isEmpty() }
+        }
+        assertEquals(listOf("*400" to mapOf("fib" to null), "*401" to mapOf("fib" to "yes")), router.changed.map { it.first to it.second })
     }
 
     @Test

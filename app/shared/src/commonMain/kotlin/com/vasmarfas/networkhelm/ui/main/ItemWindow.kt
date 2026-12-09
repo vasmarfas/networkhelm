@@ -1158,8 +1158,9 @@ internal fun FieldRow(
     // what the router holds it takes, whatever its syntax told: auto of a frequency on a RouterOS that names it in no rule
     val wrong = value != null && value != form.router[name] && argument.misfits(value)
     val hidden = LocalSettings.current.hidePasswords && argument.sensitive()
+    val switch = argument.type == ValueType.Switch
     val title = labels[name] ?: argument.label ?: label(name)
-    val beside = title.takeIf { Theme.classic && !LocalCompact.current && argument.type in switches && !(value == null && argument.optional) && waits == null }
+    val beside = title.takeIf { Theme.classic && !LocalCompact.current && argument.type in switches && !(value == null && argument.optional && !switch) && waits == null }
     val placed = extra
     var inside by remember { mutableStateOf(false) }
     FieldLine(if (beside != null) "" else title, form.touched(name), changed, faded = waits != null && value == null, wrong = wrong, focused = inside) {
@@ -1168,17 +1169,21 @@ internal fun FieldRow(
                 when {
                     fold && value == null -> IconButton(Lucide.ChevronDown, waits ?: stringResource(Res.string.form_set), { form.edit(name, "true") }, Modifier.testTag("set-$name"), enabled = waits == null)
                     fold -> IconButton(Lucide.ChevronUp, stringResource(Res.string.form_unset), { form.edit(name, null) }, Modifier.testTag("unset-$name"))
-                    value == null && (waits != null || argument.optional && (!open || argument.type in switches)) ->
+                    value == null && (waits != null || argument.optional && !switch && (!open || argument.type in switches)) ->
                         IconButton(Lucide.Plus, waits ?: stringResource(Res.string.form_set), { form.edit(name, "") }, Modifier.testTag("set-$name"), enabled = waits == null)
                     else -> {
                         val negated = argument.negatable && value.orEmpty().startsWith("!")
                         val text = if (argument.negatable) value.orEmpty().removePrefix("!") else value.orEmpty()
                         if (argument.negatable) NegationToggle(negated) { form.edit(name, (if (it) "!" else "") + text) }
-                        val shown = if (limit && !form.touched(name)) typed(text) else text
+                        val shown = when {
+                            switch -> if (ValueType.Switch.on(value)) "yes" else ""
+                            limit && !form.touched(name) -> typed(text)
+                            else -> text
+                        }
                         val focus = remember { FocusRequester() }
                         if (firstFocus != null && !argument.radio) LaunchedEffect(Unit) { if (firstFocus.claim()) focus.requestFocus() }
-                        FieldEditor(argument, shown, { form.edit(name, (if (negated) "!" else "") + it) }, Modifier.weight(1f).testTag("field-$name").focusRequester(focus), beside)
-                        if (argument.optional && value != null) {
+                        FieldEditor(argument, shown, { form.edit(name, if (switch) it.ifEmpty { null } else (if (negated) "!" else "") + it) }, Modifier.weight(1f).testTag("field-$name").focusRequester(focus), beside)
+                        if (argument.optional && value != null && !switch) {
                             IconButton(Lucide.Minus, stringResource(Res.string.form_unset), { form.edit(name, null) }, Modifier.testTag("unset-$name"))
                         }
                     }

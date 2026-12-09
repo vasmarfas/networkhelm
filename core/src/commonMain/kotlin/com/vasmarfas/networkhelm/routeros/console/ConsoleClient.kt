@@ -73,6 +73,9 @@ class ConsoleClient internal constructor(
     // the decimal numbers of each menu by their scale, as the schema of the menu tells them
     private val scales = MutableStateFlow(emptyMap<String, Map<String, Int>>())
 
+    // the switches of each menu and command, as the schema tells them
+    private val switches = MutableStateFlow(emptyMap<String, Set<String>>())
+
     private val refused = MutableStateFlow(emptyMap<String, Set<String>>())
     private val tables = BigTables()
     private val link = MutableStateFlow(LinkState.Up)
@@ -201,8 +204,8 @@ class ConsoleClient internal constructor(
 
     private fun translate(words: List<String>, portion: IntRange? = null) = try {
         when (dialect) {
-            Dialect.Serialize -> consoleCall(words, yesNo.value, refused.value, encoding, portion)
-            Dialect.Classic -> classicCall(words, yesNo.value, refused.value, encoding, portion)
+            Dialect.Serialize -> consoleCall(words, yesNo.value, refused.value, encoding, portion, switches.value)
+            Dialect.Classic -> classicCall(words, yesNo.value, refused.value, encoding, portion, switches.value)
         }
     } catch (e: IllegalArgumentException) {
         throw DeviceException(ErrorCategory.ArgumentValue, e.message.orEmpty(), e)
@@ -445,6 +448,10 @@ class ConsoleClient internal constructor(
     // :serialize gives a decimal number as the integer under its scale: 2437000 for the 2437 MHz of a channel of CAPsMAN
     fun scale(menu: MenuPath, fields: Map<String, Int>) {
         if (fields.isNotEmpty()) scales.update { it + ("/" + menu.segments.joinToString("/") to fields) }
+    }
+
+    fun switches(menu: MenuPath, names: Set<String>) {
+        if (names.isNotEmpty()) switches.update { it + ("/" + menu.segments.joinToString("/") to names) }
     }
 
     private fun unscaled(menu: String?, rows: List<Map<String, String>>): List<Map<String, String>> {

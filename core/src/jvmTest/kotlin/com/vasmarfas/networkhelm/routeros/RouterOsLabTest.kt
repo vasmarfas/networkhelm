@@ -17,6 +17,7 @@ import com.vasmarfas.networkhelm.packs.PackTab
 import com.vasmarfas.networkhelm.packs.bundledMenu
 import com.vasmarfas.networkhelm.packs.bundledPacks
 import com.vasmarfas.networkhelm.routeros.api.ApiTrapException
+import com.vasmarfas.networkhelm.routeros.console.connectRouterOsConsole
 import com.vasmarfas.networkhelm.search.Finding
 import com.vasmarfas.networkhelm.search.find
 import com.vasmarfas.networkhelm.search.lookup
@@ -133,6 +134,51 @@ class RouterOsLabTest {
         val lab = Lab.require("chr6.host")
         val login = RouterOsLogin(lab.getValue("chr6.host"), "rd-test", "", RouterOsProtocol.Rest)
         runBlocking { assertFailsWith<ApiTrapException> { connectRouterOs(login, TrustPolicy(MemoryTrustStore()) { false }, this) } }
+    }
+
+    @Test
+    fun aSwitchIsSetAndClearedOverTheApi() = chr(RouterOsProtocol.Api) { session -> tableSwitch(session) }
+
+    @Test
+    fun aSwitchIsSetAndClearedOverRest() = chr(RouterOsProtocol.Rest) { session -> tableSwitch(session) }
+
+    @Test
+    fun aSwitchIsSetAndClearedOverTheConsole() = runBlocking {
+        val lab = Lab.require("chr.host", "chr.user", "chr.password", "chr.ssh.hostKey")
+        val ssh = connectSsh(
+            lab.getValue("chr.host"), 22, lab.getValue("chr.user"), SshAuth.Password(lab.getValue("chr.password")),
+            acceptHostKey = { it.fingerprint == lab.getValue("chr.ssh.hostKey") },
+        )
+        val scope = CoroutineScope(Dispatchers.Default)
+        try {
+            val session = assertNotNull(connectRouterOsConsole(ssh, lab.getValue("chr.user"), scope))
+            try {
+                withTimeout(60.seconds) { tableSwitch(session) }
+            } finally {
+                session.close()
+            }
+        } finally {
+            ssh.close()
+            scope.cancel()
+        }
+    }
+
+    // fib of a routing table is a word without a value: the console stops at fib=yes, the API and REST print it empty
+    private suspend fun tableSwitch(session: RouterOsSession) {
+        val tables = MenuPath.parse("routing/table")
+        val mine = Filter.Equals("name", "rd-test-fib")
+        session.removeAll(tables, mine)
+        try {
+            assertEquals(ValueType.Switch, session.describe(tables).argument("fib")?.type)
+            val id = session.add(tables, mapOf("name" to "rd-test-fib", "fib" to "yes"))
+            assertTrue("fib" in assertNotNull(session.get(tables, id)).values)
+            session.set(tables, id, mapOf("fib" to null))
+            assertFalse("fib" in assertNotNull(session.get(tables, id)).values)
+            session.set(tables, id, mapOf("fib" to "yes"))
+            assertTrue("fib" in assertNotNull(session.get(tables, id)).values)
+        } finally {
+            session.removeAll(tables, mine)
+        }
     }
 
     private suspend fun RouterOsSession.removeAll(path: MenuPath, filter: Filter) {

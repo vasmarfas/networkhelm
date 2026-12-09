@@ -98,6 +98,21 @@ class ConsoleCallTest {
     }
 
     @Test
+    fun aSwitchOfTheSchemaGoesAsABareWordAndIsClearedWithAnExclamationMark() {
+        val switches = mapOf("/routing/table" to setOf("fib"), "/tool/ping" to setOf("do-not-fragment"))
+        fun line(vararg words: String) = consoleCall(words.asList(), emptySet(), switches = switches).line
+        assertEquals(":put [/routing/table/add name=office fib]", line("/routing/table/add", "=name=office", "=fib=yes"))
+        assertEquals(":put [/routing/table/add name=office fib]", line("/routing/table/add", "=name=office", "=fib="))
+        assertEquals("/routing/table/set numbers=*400 !fib", line("/routing/table/set", "=.id=*400", "=fib=false"))
+        assertEquals("/routing/table/set numbers=*400 !fib", line("/routing/table/unset", "=.id=*400", "=value-name=fib"))
+        assertEquals("/routing/table/set numbers=*400 comment=\"\"", line("/routing/table/unset", "=.id=*400", "=value-name=comment"))
+        assertEquals(":put [/tool/ping address=192.0.2.1 do-not-fragment as-value]", line("/tool/ping", "=address=192.0.2.1", "=do-not-fragment=yes"))
+        assertEquals(":put [/ip/route/add fib=yes]", line("/ip/route/add", "=fib=yes"))
+        assertEquals(":put [/routing table add name=office fib]", classicCall(listOf("/routing/table/add", "=name=office", "=fib=yes"), emptySet(), emptyMap(), switches = switches).line)
+        assertEquals(":put [/routing table set numbers=*400 !fib]", classicCall(listOf("/routing/table/unset", "=.id=*400", "=value-name=fib"), emptySet(), emptyMap(), switches = switches).line)
+    }
+
+    @Test
     fun aValueGoesByTheCodesOfTheEncodingOfTheRouter() {
         val comment = listOf("/ip/address/add", "=comment=Привет")
         assertEquals(":put [/ip/address/add comment=\"\\D0\\9F\\D1\\80\\D0\\B8\\D0\\B2\\D0\\B5\\D1\\82\"]", consoleCall(comment, emptySet()).line)

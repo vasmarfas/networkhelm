@@ -710,6 +710,7 @@ private fun ListView(
             val rate = column.endsWith("bits-per-second") || column in pack?.bits.orEmpty()
             // a row without the option has the default of its form: a rule of fw4 without enabled is enabled
             val flag = argument?.type == ValueType.Flag
+            val bare = argument?.type == ValueType.Switch
             val each = argument?.labels.orEmpty().takeIf { (argument?.type as? ValueType.Enumeration)?.multiple == true }.orEmpty()
             TableColumn<Item>(column, named(column), null, {
                 when {
@@ -720,7 +721,13 @@ private fun ListView(
                 }
             }, widest = if (rate) "1999.9 Mbps" else null, icon = { row, value ->
                 icons["value/$column=$value"]?.takeIf { column != pack?.iconBy } ?: pack?.iconBy?.takeIf { place == 0 }?.let { property -> row[property]?.let { icons["value/$property=$it"] } }
-            }) { row -> if (gates.hides(column, row::get)) "" else row[column] ?: argument?.default?.takeIf { flag || argument.type is ValueType.Enumeration }.orEmpty() }
+            }) { row ->
+                when {
+                    gates.hides(column, row::get) -> ""
+                    bare -> if (ValueType.Switch.on(row[column])) "yes" else ""
+                    else -> row[column] ?: argument?.default?.takeIf { flag || argument.type is ValueType.Enumeration }.orEmpty()
+                }
+            }
         }
 
     fun comment() {
