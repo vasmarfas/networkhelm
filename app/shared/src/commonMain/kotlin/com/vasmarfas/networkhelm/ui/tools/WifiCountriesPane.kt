@@ -14,8 +14,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.unit.dp
 import com.composeunstyled.Text
 import com.vasmarfas.networkhelm.model.DeviceException
@@ -177,7 +177,7 @@ internal fun WifiCountriesPane(router: DeviceSession? = null, regdb: suspend () 
         problem = failed.replace("%s", e.message.orEmpty())
         null
     }
-    val russian = Locale.current.language == "ru"
+    val russian = LocalLocale.current.language == "ru"
     val world = stringResource(Res.string.reg_world)
     val domains = remember(linux) { linux?.domains.orEmpty().associateBy { it.code } }
     val countries = if (fromRouter) {

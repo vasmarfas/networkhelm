@@ -8,7 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.text.intl.Locale
 import com.vasmarfas.networkhelm.app.Access
 import com.vasmarfas.networkhelm.app.BOOK_FORMAT
 import com.vasmarfas.networkhelm.app.DeviceKind
@@ -216,6 +215,7 @@ class ConnectState(
     private val questions: TrustQuestions,
 ) {
     val secretProtection get() = services.secrets.protection
+    var language = "en"
 
     val address = TextFieldState()
     val port = TextFieldState()
@@ -695,9 +695,9 @@ class ConnectState(
         Access.Pfsense -> Login.Pfsense(host, user, secret, port)
         Access.KeeneticSsl, Access.Keenetic -> {
             val ssh = parseAddress(sshAddress.text.toString())
-            Login.Keenetic(host, user, secret, access == Access.KeeneticSsl, port, Locale.current.language, ssh?.host.orEmpty(), ssh?.port ?: 22)
+            Login.Keenetic(host, user, secret, access == Access.KeeneticSsl, port, language, ssh?.host.orEmpty(), ssh?.port ?: 22)
         }
-        Access.KeeneticSsh -> Login.Keenetic(host, user, secret, false, port, Locale.current.language, tunnel = true)
+        Access.KeeneticSsh -> Login.Keenetic(host, user, secret, false, port, language, tunnel = true)
         Access.Vyos -> Login.Vyos(host, secret, port)
         Access.Snmp -> Login.Snmp(host, secret, port)
         Access.Snmp3 -> Login.Snmp(host, "", port, snmp)

@@ -653,7 +653,7 @@ private fun DateTimeField(value: String, onChange: (String) -> Unit, modifier: M
 
 // a new value gets a new state in the composition that brings it; set from an effect it is drawn a frame late
 @Composable
-private fun synced(value: String, onChange: (String) -> Unit): TextFieldState {
+internal fun synced(value: String, onChange: (String) -> Unit): TextFieldState {
     val field = remember { Synced(value) }
     val state = field.follow(value)
     val current by rememberUpdatedState(value)

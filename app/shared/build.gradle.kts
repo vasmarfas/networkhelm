@@ -98,7 +98,9 @@ kotlin {
 
     android {
        namespace = "com.vasmarfas.networkhelm.app.shared"
-       compileSdk = libs.versions.android.compileSdk.get().toInt()
+       compileSdk {
+           version = release(libs.versions.android.compileSdk.get().toInt()) { minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt() }
+       }
        minSdk = libs.versions.android.minSdk.get().toInt()
     
        compilerOptions {
@@ -159,10 +161,11 @@ kotlin {
                 exclude(group = "io.ktor")
                 exclude(group = "org.jetbrains.compose.material", module = "material-icons-extended")
                 exclude(group = "org.jetbrains.compose.material", module = "material-icons-extended-desktop")
-                // it pulls the Compose runtime of macOS on ARM onto every OS; the app takes the one of its own OS
+                // it pulls the Compose runtime of macOS on ARM onto every OS, and with it Material 2, which it draws with
                 exclude(group = "org.jetbrains.compose.desktop", module = "desktop-jvm-macos-arm64")
                 exclude(group = "org.jetbrains.skiko", module = "skiko-awt-runtime-macos-arm64")
             }
+            implementation(libs.compose.material)
         }
         webMain.dependencies {
             npm("@xterm/xterm", "6.0.0")
@@ -174,7 +177,6 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation(libs.compose.uiTest)
-            implementation(compose.desktop.currentOs)
         }
     }
 }

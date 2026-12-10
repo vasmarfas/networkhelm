@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,13 +20,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.ui.theme.Palette
@@ -44,8 +40,7 @@ internal val ScriptProperties = setOf(
 internal fun ScriptEditor(value: String, onChange: (String) -> Unit, support: ScriptSupport, modifier: Modifier = Modifier, console: Boolean = true) {
     val palette = Theme.palette
     val shape = RoundedCornerShape(Theme.metrics.radius)
-    var field by remember { mutableStateOf(TextFieldValue(value)) }
-    if (field.text != value) field = field.copy(text = value)
+    val state = synced(value, onChange)
     var classes by remember { mutableStateOf<List<String>?>(null) }
     LaunchedEffect(value) {
         val highlight = support.highlight?.takeIf { console } ?: return@LaunchedEffect
@@ -59,26 +54,21 @@ internal fun ScriptEditor(value: String, onChange: (String) -> Unit, support: Sc
     val shown = classes?.takeIf { it.size == value.length }
     DisableSelection {
         BasicTextField(
-            value = field,
-            onValueChange = {
-                field = it
-                if (it.text != value) onChange(it.text)
-            },
+            state,
+            modifier.heightIn(min = 160.dp).background(palette.surface, shape).border(1.dp, palette.line, shape).padding(6.dp),
             textStyle = Theme.type.mono.copy(color = palette.text),
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
             cursorBrush = SolidColor(palette.accent),
-            visualTransformation = VisualTransformation { text -> TransformedText(coloured(text.text, shown, palette), OffsetMapping.Identity) },
-            modifier = modifier.heightIn(min = 160.dp).background(palette.surface, shape).border(1.dp, palette.line, shape).padding(6.dp),
+            outputTransformation = remember(shown, palette) { OutputTransformation { paint(shown, palette) } },
         )
     }
 }
 
-private fun coloured(text: String, classes: List<String>?, palette: Palette): AnnotatedString = buildAnnotatedString {
-    append(text)
-    if (classes == null) return@buildAnnotatedString
+private fun TextFieldBuffer.paint(classes: List<String>?, palette: Palette) {
+    if (classes == null || classes.size != length) return
     var start = 0
-    for (end in 1..text.length) {
-        if (end < text.length && classes[end] == classes[start]) continue
+    for (end in 1..length) {
+        if (end < length && classes[end] == classes[start]) continue
         colour(classes[start], palette)?.let { addStyle(SpanStyle(color = it), start, end) }
         start = end
     }
