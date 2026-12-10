@@ -207,10 +207,11 @@ fun materialPalette(accent: Color, dark: Boolean): Palette {
         onAccent = Color(scheme.onPrimary),
         selection = Color(scheme.secondaryContainer),
         badge = Color(scheme.surfaceContainerHighest),
-        danger = Color(scheme.error),
+        // error of the dark scheme and primaryContainer give less than 4.5:1 under the texts of the theme
+        danger = Color(if (dark) scheme.onErrorContainer else scheme.error),
         success = if (dark) Color(0xFF9CD67D) else Color(0xFF386A20),
         warning = if (dark) Color(0xFFF8BD49) else Color(0xFF7D5700),
-        title = Color(scheme.primaryContainer),
+        title = Color(scheme.secondaryContainer),
         grid = Color(scheme.surfaceContainerHighest),
         inactiveTitle = Color(scheme.surfaceContainerHigh),
         container = Color(scheme.surfaceContainer),

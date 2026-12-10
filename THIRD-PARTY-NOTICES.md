@@ -26,7 +26,7 @@ The text of the license is in [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt)
 | AndroidX annotation, arch.core, collection, concurrent, core (including core-ktx), resourceinspection, tracing and versionedparcelable | The Android Open Source Project |
 | AndroidX appcompat, autofill, cardview, constraintlayout, coordinatorlayout, cursoradapter, customview, drawerlayout, fragment, loader, recyclerview, viewpager, viewpager2 and window | The Android Open Source Project |
 | AndroidX documentfile, dynamicanimation, emoji2, exifinterface, graphics, interpolator, transition and vectordrawable | The Android Open Source Project |
-| CameraX 1.6.2 (`androidx.camera`: camera-core, camera-camera2, camera-camera2-pipe, camera-lifecycle, camera-compose, viewfinder-core, viewfinder-compose and featurecombinationquery), the camera that reads the QR code of synchronisation on Android | The Android Open Source Project |
+| CameraX 1.7.0 (`androidx.camera`: camera-core, camera-camera2, camera-camera2-pipe, camera-lifecycle, camera-compose, viewfinder-core, viewfinder-compose and featurecombinationquery), the camera that reads the QR code of synchronisation on Android | The Android Open Source Project |
 | AutoValue annotations (`com.google.auto.value:auto-value-annotations`), pulled in by CameraX | Google LLC |
 | ZXing core (`com.google.zxing:core` 3.5.4), the decoder of the QR code on Android | Copyright 2007-2024 ZXing authors |
 | JetBrains annotations (`org.jetbrains:annotations`) | JetBrains s.r.o. |
@@ -59,7 +59,7 @@ The text of the license is in [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt)
 
 | Component | Copyright |
 |---|---|
-| SwiftTerm 1.99.1, the terminal of the iOS application, through Swift Package Manager | Copyright (c) 2019-2026 Miguel de Icaza; Copyright (c) 2017-2019 The xterm.js authors; Copyright (c) 2014-2016 SourceLair Private Company; Copyright (c) 2012-2013 Christopher Jeffrey |
+| SwiftTerm 1.99.6, the terminal of the iOS application, through Swift Package Manager | Copyright (c) 2019-2026 Miguel de Icaza; Copyright (c) 2017-2019 The xterm.js authors; Copyright (c) 2014-2016 SourceLair Private Company; Copyright (c) 2012-2013 Christopher Jeffrey |
 
 Swift Package Manager also fetches swift-png, h and swift-argument-parser (Apache-2.0) for SwiftTerm; they serve its build tools and its graphics on Linux, Windows and Android and are not built into the iOS application.
 
