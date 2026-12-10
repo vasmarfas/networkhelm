@@ -783,7 +783,7 @@ private val HOST_TOOLS = listOf(
 )
 
 private val TOOLS = "for t in ${(HOST_TOOLS + VPN_TOOLS + DOCKER_TOOLS + PROXMOX_TOOLS).joinToString(" ")}; do " +
-    $$"""for d in $(echo "$PATH" | tr : ' ') /usr/local/sbin /usr/sbin /sbin /usr/bin /bin; do if [ -x "$d/$t" ]; then echo "$t"; break; fi; done; done"""
+    $$"""for d in $(echo "$PATH" | tr : ' ') /usr/local/sbin /usr/local/bin /usr/sbin /sbin /usr/bin /bin; do if [ -f "$d/$t" ]; then echo "$t"; break; fi; done; done"""
 
 private val blanks = Regex("\\s+")
 

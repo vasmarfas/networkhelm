@@ -16,9 +16,11 @@ import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.SafeModeKind
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.model.matches
+import com.vasmarfas.networkhelm.ssh.ExecResult
 import com.vasmarfas.networkhelm.ssh.SshAuth
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.ssh.connectSshTrusted
+import com.vasmarfas.networkhelm.transport.ByteStream
 import com.vasmarfas.networkhelm.transport.TrustPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onCompletion
 import kotlin.concurrent.Volatile
+import kotlin.io.encoding.Base64
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
@@ -224,6 +227,17 @@ suspend fun connectSshHost(host: String, port: Int, user: String, auth: SshAuth,
         throw e
     }
     val named = uname.size >= 4
+    val linux = named && uname[0] == "Linux"
+    val session = if (linux) {
+        try {
+            posixSsh(ssh)
+        } catch (e: Exception) {
+            ssh.close()
+            throw e
+        }
+    } else {
+        ssh
+    }
     val device = DeviceInfo(
         Platform.Ssh,
         if (named) uname[1] else host,
@@ -233,5 +247,28 @@ suspend fun connectSshHost(host: String, port: Int, user: String, auth: SshAuth,
         emptySet(),
         setOf("read", "write"),
     )
-    return SshHostSession(ssh, device, linux = named && uname[0] == "Linux", password = password) { connectSshTrusted(host, port, user, auth, trust).close() }
+    return SshHostSession(session, device, linux = linux, password = password) { connectSshTrusted(host, port, user, auth, trust).close() }
 }
+
+// non-POSIX login shells (fish, zsh, tcsh, nushell) differ in syntax, word splitting or single-quote escaping, so exec and process go
+// through /bin/sh with the command carried in base64 while shell(), sftp() and forward() stay on the login itself
+internal class PosixSsh(private val ssh: SshSession) : SshSession by ssh {
+    override suspend fun exec(command: String): ExecResult = ssh.exec(wrapPosix(command))
+
+    override suspend fun exec(command: String, input: String): ExecResult = ssh.exec(wrapPosix(command), input)
+
+    override suspend fun process(command: String): ByteStream = ssh.process(wrapPosix(command))
+}
+
+internal fun wrapPosix(command: String): String =
+    "/bin/sh -c '_nh=\$(printf %s \"\$1\" | base64 -d) || exit 1; shift; eval \" \$_nh\"' _ '${Base64.encode(command.encodeToByteArray())}'"
+
+internal suspend fun posixSsh(ssh: SshSession): SshSession {
+    val probe = ssh.exec(POSIX_PROBE)
+    if (probe.exitStatus == 0 && probe.output.trim() == POSIX_MARK) return ssh
+    val check = ssh.exec(wrapPosix("echo $POSIX_MARK"))
+    return if (check.exitStatus == 0 && check.output.lines().any { it.trim() == POSIX_MARK }) PosixSsh(ssh) else ssh
+}
+
+private const val POSIX_MARK = "nh_posix"
+private const val POSIX_PROBE = $$"""_nh='a b'; set -- $_nh; [ $# = 2 ] && [ -z "${ZSH_VERSION:-}" ] && echo """ + POSIX_MARK

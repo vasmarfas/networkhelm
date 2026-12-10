@@ -18,9 +18,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
+import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LinuxHostTest {
@@ -287,5 +290,94 @@ class LinuxHostTest {
         }
         val session = SshHostSession(host, device)
         assertEquals(ErrorCategory.ConnectionLost, assertFailsWith<DeviceException> { session.rows("file") }.category)
+    }
+
+    @Test
+    fun aPosixLoginShellIsNotWrapped() = runTest {
+        val ran = mutableListOf<String>()
+        val host = object : SshSession by Host(emptyList()) {
+            override suspend fun exec(command: String): ExecResult {
+                ran += command
+                return ExecResult("nh_posix\n", "", 0)
+            }
+        }
+        assertSame(host, posixSsh(host))
+        assertEquals(1, ran.size)
+    }
+
+    @Test
+    fun aNonPosixLoginShellRunsExecAndProcessThroughSh() = runTest {
+        val decoded = mutableListOf<Pair<String, String?>>()
+        var openedShell = false
+        val raw = object : SshSession by Host(emptyList()) {
+            private fun unwrap(command: String): String? {
+                val prefix = "/bin/sh -c '_nh=\$(printf %s \"\$1\" | base64 -d) || exit 1; shift; eval \" \$_nh\"' _ '"
+                if (!command.startsWith(prefix) || !command.endsWith("'")) return null
+                return Base64.decode(command.removePrefix(prefix).removeSuffix("'")).decodeToString()
+            }
+
+            override suspend fun exec(command: String): ExecResult {
+                val inner = unwrap(command) ?: return ExecResult("", "fish: Unsupported use of '='", 127)
+                decoded += inner to null
+                return when {
+                    inner == "echo nh_posix" -> ExecResult("nh_posix\n", "", 0)
+                    inner.startsWith("for t in") -> ExecResult("ufw\nss\ndocker\n", "", 0)
+                    else -> ExecResult("", "", 0)
+                }
+            }
+
+            override suspend fun exec(command: String, input: String): ExecResult {
+                val inner = unwrap(command) ?: return ExecResult("", "fish error", 127)
+                decoded += inner to input
+                return ExecResult("ok\n", "", 0)
+            }
+
+            override suspend fun process(command: String): ByteStream {
+                val inner = unwrap(command) ?: error("not wrapped: $command")
+                decoded += inner to null
+                return object : ByteStream {
+                    override suspend fun read(buffer: ByteArray, offset: Int, length: Int) = -1
+                    override suspend fun write(bytes: ByteArray) = Unit
+                    override fun close() = Unit
+                }
+            }
+
+            override suspend fun shell(term: String, columns: Int, rows: Int): ShellChannel {
+                openedShell = true
+                return object : ShellChannel {
+                    override fun resize(columns: Int, rows: Int) = Unit
+                    override suspend fun read(buffer: ByteArray, offset: Int, length: Int) = -1
+                    override suspend fun write(bytes: ByteArray) = Unit
+                    override fun close() = Unit
+                }
+            }
+        }
+
+        val wrapped = posixSsh(raw)
+        assertNotSame(raw, wrapped)
+        assertTrue(wrapped is PosixSsh)
+
+        val tricky = "echo 'hi' && printf 'a\\nb\\n' # кириллица"
+        assertEquals(0, wrapped.exec(tricky, "pw\n").exitStatus)
+        assertEquals(tricky to "pw\n", decoded.last())
+
+        val relay = wrapped.process("docker system dial-stdio")
+        relay.close()
+        assertEquals("docker system dial-stdio" to null, decoded.last())
+
+        val interactive = wrapped.shell("xterm", 80, 24)
+        interactive.close()
+        assertTrue(openedShell)
+
+        val session = SshHostSession(wrapped, device, linux = true)
+        assertTrue("ufw" in session.describe(MenuPath.parse("firewall")).children)
+        assertTrue("listen" in session.describe(MenuPath.parse("ip/socket")).children)
+        assertTrue("container" in session.describe(MenuPath.Root).children)
+    }
+
+    @Test
+    fun aLoginShellWithoutBase64FallsBackToTheRawSession() = runTest {
+        val host = Host(emptyList())
+        assertSame(host, posixSsh(host))
     }
 }

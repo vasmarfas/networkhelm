@@ -97,6 +97,7 @@ private const val START = "if command -v systemctl >/dev/null 2>&1; then systemc
 // the login reads what is installed: the version of each engine and what the first Compose that answers says of its version, the plugin
 // before the program
 private val ENGINES = $$"""[ ! -f /etc/os-release ] || . /etc/os-release; echo "--nh-os-- $ID $ID_LIKE"
+PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin"
 for c in docker podman; do v=$($c --version 2>/dev/null | head -n 1) && [ -n "$v" ] && echo "--nh-$c-- $v"; done
 for c in "docker compose" docker-compose "podman compose" podman-compose; do v=$($c version 2>/dev/null) && [ -n "$v" ] && { printf '%s\n' "$v" | sed 's/^/--nh-compose-- /'; break; }; done
 true"""
