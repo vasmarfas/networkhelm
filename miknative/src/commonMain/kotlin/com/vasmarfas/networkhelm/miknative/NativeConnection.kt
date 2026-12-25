@@ -2,6 +2,7 @@ package com.vasmarfas.networkhelm.miknative
 
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
+import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
 import com.vasmarfas.networkhelm.transport.ByteStream
 import com.vasmarfas.networkhelm.transport.openTcp
 import kotlinx.coroutines.CancellationException
@@ -68,6 +69,7 @@ class NativeConnection private constructor(
     private val frames: FrameReader,
     private val channel: SecureChannel,
     internal val scope: CoroutineScope,
+    private val encoding: ApiEncoding,
 ) {
     internal val macTransport = stream is MacTelnetSession
     private val writeLock = Mutex()
@@ -100,7 +102,13 @@ class NativeConnection private constructor(
     }
 
     internal suspend fun send(message: M2Message, waitForAck: Boolean = true) {
-        val bytes = channel.seal(message.encode())
+        val body = try {
+            message.encode(encoding::encode)
+        } catch (e: IllegalArgumentException) {
+            // Windows-1251 lacks the letter
+            throw DeviceException(ErrorCategory.ArgumentValue, e.message.orEmpty(), e)
+        }
+        val bytes = channel.seal(body)
         val ack = writeLock.withLock {
             registry.value.failure?.let { throw it }
             try {
@@ -118,6 +126,9 @@ class NativeConnection private constructor(
         if (waitForAck) ack?.await()
     }
 
+    // the login proves the password in UTF-8, so it goes that way later too, whatever the texts of the router are in
+    internal fun credential(text: String) = M2Value.Text(encoding.decode(text.encodeToByteArray()))
+
     suspend fun relay(target: RomonTarget) {
         val source = newSource()
         try {
@@ -125,8 +136,8 @@ class NativeConnection private constructor(
                 listOf(PROXY),
                 M2Value.U32(CONNECT),
                 CONNECT_FLAG to M2Value.Bool(true),
-                TARGET_PASSWORD to M2Value.Text(target.password),
-                TARGET_USER to M2Value.Text(target.user),
+                TARGET_PASSWORD to credential(target.password),
+                TARGET_USER to credential(target.user),
                 TARGET_ID to M2Value.Raw(target.idBytes),
             )
             when (reply.number(M2Key.ErrorCode)?.takeIf { it != 0L }) {
@@ -167,7 +178,7 @@ class NativeConnection private constructor(
                 val frame = frames.next() ?: break
                 for (body in channel.open(frame.payload)) {
                     val message = try {
-                        M2Message.decode(body)
+                        M2Message.decode(body, encoding::decode)
                     } catch (e: M2FormatException) {
                         continue
                     }
@@ -203,13 +214,13 @@ class NativeConnection private constructor(
     companion object {
         // a router with too many logins at once says so or closes the connection, and such a login is tried again;
         // a refusal of the name or the password is believed at once: a wrong password is tried once
-        suspend fun open(host: String, user: String, password: String, scope: CoroutineScope, port: Int = DEFAULT_PORT, radius: Boolean = false): NativeConnection {
+        suspend fun open(host: String, user: String, password: String, scope: CoroutineScope, port: Int = DEFAULT_PORT, radius: Boolean = false, encoding: ApiEncoding = ApiEncoding.Utf8): NativeConnection {
             var dropped: LoginDropped? = null
             repeat(LOGIN_ATTEMPTS) { attempt ->
                 if (attempt > 0) delay(100L shl attempt)
                 val stream = openTcp(host, port)
                 try {
-                    return open(stream, user, password, scope, radius = radius)
+                    return open(stream, user, password, scope, radius = radius, encoding = encoding)
                 } catch (e: LoginDropped) {
                     stream.close()
                     dropped = e
@@ -228,6 +239,7 @@ class NativeConnection private constructor(
             scope: CoroutineScope,
             loginTimeoutMillis: Long = LOGIN_TIMEOUT_MILLIS,
             radius: Boolean = false,
+            encoding: ApiEncoding = ApiEncoding.Utf8,
         ): NativeConnection {
             val frames = FrameReader(stream)
             val keys = try {
@@ -239,7 +251,7 @@ class NativeConnection private constructor(
             } catch (e: Exception) {
                 throw LoginDropped(cause = e)
             }
-            return NativeConnection(stream, frames, SecureChannel(keys), scope)
+            return NativeConnection(stream, frames, SecureChannel(keys), scope, encoding)
         }
 
         private class Deadline {

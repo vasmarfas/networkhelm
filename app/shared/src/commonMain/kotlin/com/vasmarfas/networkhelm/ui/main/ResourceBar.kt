@@ -241,7 +241,7 @@ private fun trafficOf(tab: RouterTab, named: String, received: Series, sent: Ser
 }.onEach { rates ->
     rates.received.toDoubleOrNull()?.let(received.ring::add)
     rates.sent.toDoubleOrNull()?.let(sent.ring::add)
-}.onTheSecond().catch { }
+}.onTheSecond().again()
 
 // without an interface of its own the route names it in the gateway: after the %, or as the bare name
 private suspend fun uplink(session: DeviceSession): String? {

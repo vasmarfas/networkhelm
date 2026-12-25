@@ -5,6 +5,8 @@ import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.ValueType
+import com.vasmarfas.networkhelm.nettools.Ipv4
+import com.vasmarfas.networkhelm.nettools.Ipv6Address
 import com.vasmarfas.networkhelm.openwrt.quote
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.urlEncoded
@@ -17,7 +19,8 @@ import kotlinx.serialization.json.putJsonObject
 
 // the networks of the engine with the containers on them. A macvlan or ipvlan network on the interface this session came in by
 // is made, and a container joins one, under the guard of the host: a container that takes an address the host or its gateway has
-// cuts the host off its network, and the guard takes the change back when the session stops answering
+// cuts the host off its network, and the guard takes the change back when the session stops answering. So does a bridge over the
+// network the session comes from: its route has no metric, and that of NetworkManager and netplan has one
 internal class DockerNetworks(private val ssh: SshSession, private val api: DockerApi, private val guard: LinuxGuard) {
     // a container on a network by the ID of the network, empty while a stopped container of Docker holds no endpoint, and its name
     private class Attachment(val id: String, val network: String, val row: Item) {
@@ -54,7 +57,7 @@ internal class DockerNetworks(private val ssh: SshSession, private val api: Dock
         if (name.isEmpty()) throw DeviceException(ErrorCategory.ArgumentValue, "the network needs a name")
         val driver = values["driver"]?.ifEmpty { null } ?: "bridge"
         val body = networkBody(values, driver, api.isPodman())
-        if (!guarded(driver, values["parent"].orEmpty())) return api.created("/networks/create", body).text("Id")
+        if (!guarded(driver, values["parent"].orEmpty()) && !covers(driver, values)) return api.created("/networks/create", body).text("Id")
         // the guard takes the network back by its name, which must not be that of a network made before
         if (objects(api.get("/networks"), "/networks").any { it.text("Name") == name }) throw DeviceException(ErrorCategory.ArgumentValue, "the engine has a network $name already")
         val cli = api.bareCli()
@@ -142,6 +145,13 @@ internal class DockerNetworks(private val ssh: SshSession, private val api: Dock
         return !api.rootless()
     }
 
+    private suspend fun covers(driver: String, values: Map<String, String>): Boolean {
+        val subnets = listOf("subnet", "ipv6-subnet").mapNotNull { values[it]?.ifEmpty { null } }
+        if (driver in SHARING || subnets.isEmpty()) return false
+        val peer = ssh.exec("echo \"\$SSH_CONNECTION\"").output.trim().substringBefore(' ').removePrefix("::ffff:")
+        return subnets.any { holds(it, peer) } && !api.rootless()
+    }
+
     // the interface with the address this session came to
     private suspend fun sessionInterface(): String? {
         val lines = ssh.exec("echo \"\$SSH_CONNECTION\"; ip -o addr show").output.lines()
@@ -174,6 +184,13 @@ internal fun networkRow(network: JsonObject, containers: Int, offset: String): I
         "labels" to pairsOf(network.inner("Labels")),
         "id" to network.text("Id"),
     ))
+}
+
+private fun holds(subnet: String, address: String): Boolean {
+    val v4 = Ipv4.parse(address)
+    if (v4 != null) return Ipv4.parseSubnet(subnet)?.let { v4 in it.network..it.broadcast } == true
+    val (network, prefix) = Ipv6Address.parseWithPrefix(subnet) ?: return false
+    return Ipv6Address.parse(address)?.withPrefix(prefix)?.groups.contentEquals(network.withPrefix(prefix).groups)
 }
 
 // a container on a network as docker network inspect shows it, with the aliases it asked for: Podman adds the short ID by itself

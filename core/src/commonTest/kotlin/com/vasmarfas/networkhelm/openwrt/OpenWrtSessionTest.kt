@@ -2,14 +2,27 @@ package com.vasmarfas.networkhelm.openwrt
 
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
+import com.vasmarfas.networkhelm.model.LINK_LOST
+import com.vasmarfas.networkhelm.model.LinkState
+import com.vasmarfas.networkhelm.model.ListEvent
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.NodeKind
 import com.vasmarfas.networkhelm.model.ValueType
+import com.vasmarfas.networkhelm.ssh.ExecResult
+import com.vasmarfas.networkhelm.ssh.SftpClient
+import com.vasmarfas.networkhelm.ssh.ShellChannel
+import com.vasmarfas.networkhelm.ssh.SshSession
+import com.vasmarfas.networkhelm.transport.ByteStream
+import com.vasmarfas.networkhelm.transport.RequestOutcomeUnknownException
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -98,6 +111,42 @@ class OpenWrtSessionTest {
         val session = session(Router { """{"values":{"lan":"not a section"}}""" })
         val failure = assertFailsWith<DeviceException> { session.get(MenuPath.parse("network/interface"), null) }
         assertEquals(ErrorCategory.Api, failure.category)
+    }
+
+    private class Ssh(override val status: Flow<LinkState>) : SshSession {
+        override suspend fun exec(command: String): ExecResult = error("no exec")
+        override suspend fun process(command: String): ByteStream = error("no process")
+        override suspend fun shell(term: String, columns: Int, rows: Int): ShellChannel = error("no shell")
+        override suspend fun sftp(): SftpClient = error("no sftp")
+        override suspend fun forward(host: String, port: Int): ByteStream = error("no forward")
+        override fun close() = Unit
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun overSshAListOutlivesTheConnectionAndAnEditCutOffHasNoKnownOutcome() = runTest {
+        val link = MutableStateFlow(LinkState.Up)
+        var reads = 0
+        val router = Router { call ->
+            if (call == "uci add" || call == "uci get" && ++reads == 2) {
+                link.value = LinkState.Reconnecting
+                throw DeviceException(ErrorCategory.ConnectionLost, LINK_LOST)
+            }
+            """{"values":{"lan$reads":{".anonymous":false,".type":"interface",".name":"lan$reads"}}}"""
+        }
+        val session = OpenWrtSession(router, RpcdUci(router), OpenWrtFacts(empty, empty, empty, setOf("uci"), emptySet(), emptySet(), true), Ssh(link), encrypted = true)
+        val interfaces = MenuPath.parse("network/interface")
+        val names = mutableListOf<String>()
+        val watch = backgroundScope.launch { session.watch(interfaces).collect { names += (it as ListEvent.Snapshot).items.single().id } }
+        advanceTimeBy(60_000)
+        assertEquals(listOf("lan1"), names)
+        assertEquals(LinkState.Reconnecting, session.link.first())
+        link.value = LinkState.Up
+        advanceTimeBy(1_000)
+        assertEquals(listOf("lan1", "lan3"), names)
+        watch.cancel()
+
+        assertFailsWith<RequestOutcomeUnknownException> { session.add(interfaces, mapOf("proto" to "none")) }
     }
 
     @Test

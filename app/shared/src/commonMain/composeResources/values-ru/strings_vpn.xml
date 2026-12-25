@@ -46,6 +46,7 @@
     <string name="vpn_error_ovpn_password_break">пароль не может содержать перевод строки</string>
     <string name="vpn_error_user_exists">на хосте уже есть пользователь VPN %1$s</string>
     <string name="vpn_error_no_user">на хосте нет пользователя VPN %1$s</string>
+    <string name="vpn_error_no_limit">ограничение скорости ставится только на адрес в туннеле WireGuard</string>
     <string name="vpn_error_collector_runner">на хосте нет ни systemd, ни crontabs у cron, сборщику нечем запускаться</string>
     <string name="vpn_error_collector_command">у сборщика нет команды %1$s</string>
     <string name="vpn_error_ipsec_exists">на хосте уже есть соединение IPsec %1$s</string>
@@ -62,7 +63,7 @@
     <string name="vpn_error_ipsec_client_kept">%1$s — клиентское подключение, его меняют на вкладке клиентов</string>
     <string name="vpn_error_openconnect_exists">на хосте уже есть подключение OpenConnect %1$s</string>
     <string name="vpn_error_openconnect_no_connection">на хосте нет подключения OpenConnect %1$s</string>
-    <string name="vpn_error_no_device">%1$s не создал устройство %2$s за 20 с</string>
+    <string name="vpn_error_no_address">%1$s не получил адрес для %2$s за 20 с</string>
     <string name="vpn_error_geneve_nm">туннель создан, но до перезагрузки: NetworkManager не хранит туннели GENEVE</string>
     <string name="vpn_error_geneve_netplan">туннель создан, но до перезагрузки: netplan не хранит туннели GENEVE</string>
     <string name="vpn_error_ts_no_peer">в сети Tailscale нет узла %1$s</string>

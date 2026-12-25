@@ -7,6 +7,7 @@ import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.ssh.ExecResult
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -73,11 +74,9 @@ class LinuxProxyClientTest {
         val inbound = config.getValue("inbounds").jsonArray.single().jsonObject
         assertEquals(listOf("socks", "127.0.0.1", "10808", "true"), listOf(inbound.at("protocol"), inbound.at("listen"), inbound.at("port"), inbound.at("settings", "udp")))
         val outbound = config.getValue("outbounds").jsonArray.single().jsonObject
-        val server = outbound.getValue("settings").jsonObject.getValue("vnext").jsonArray.single().jsonObject
-        val user = server.getValue("users").jsonArray.single().jsonObject
         assertEquals(
             listOf("vless", "192.0.2.10", "8443", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "none", "xtls-rprx-vision"),
-            listOf(outbound.at("protocol"), server.at("address"), server.at("port"), user.at("id"), user.at("encryption"), user.at("flow")),
+            listOf(outbound.at("protocol")) + listOf("address", "port", "id", "encryption", "flow").map { outbound.at("settings", it) },
         )
         assertEquals(
             listOf("tcp", "reality", "dl.google.com", "chrome", "Gk3-h_0x-QpWb3K2X_9mJcN8kH3ZqVYxRrT1uEoP0lA", "0123456789abcdef"),
@@ -85,6 +84,36 @@ class LinuxProxyClientTest {
         )
         assertTrue("ExecStart=/usr/local/bin/xray run -config /etc/networkhelm/xray/home.json" in host.ran.single { it.startsWith("if command -v systemctl") }, "${host.ran}")
         assertTrue(host.ran.any { it.startsWith("systemctl start xray-client-home") } && host.ran.none { it.startsWith("systemctl enable") }, "${host.ran}")
+    }
+
+    // Xray 26.12.22 refuses vnext and servers, Xray before 25.10.15 reads nothing else
+    @Test
+    fun theServerOfALinkStandsWhereTheVersionOfXrayReadsIt() = runTest {
+        suspend fun settings(version: String, link: String): JsonObject {
+            val host = host("xray version" to ok("$version (Xray, Penetrates Everything.) 1a2b3c4 (go1.26.3 linux/amd64)\n"))
+            SshHostSession(host, device, linux = true).add(MenuPath.parse("proxy/xray/client"), mapOf("name" to "home", "link" to link))
+            return written(host).getValue("outbounds").jsonArray.single().jsonObject.getValue("settings").jsonObject
+        }
+        val trojan = "trojan://rd-test-trojan@192.0.2.10:8443?security=tls&sni=dl.google.com#bob"
+        assertEquals(setOf("vnext"), settings("Xray 25.9.11", vless).keys)
+        assertEquals(setOf("servers"), settings("Xray 1.8.24", trojan).keys)
+        assertEquals(setOf("address", "port", "id", "encryption", "flow"), settings("Xray 25.10.15", vless).keys)
+        assertEquals("""{"address":"192.0.2.10","port":8443,"password":"rd-test-trojan"}""", settings("Xray 26.12.22", trojan).toString())
+    }
+
+    @Test
+    fun aClientMadeWithAnOlderXrayIsWrittenAnewBeforeItStarts() = runTest {
+        val file = "/etc/networkhelm/xray/home.json"
+        val old = """{ "inbounds": [ { "port": 1080 } ], "outbounds": [ { "protocol": "vless", "settings": { "vnext": [ { "address": "192.0.2.10", "port": 8443, "users": [ { "id": "rd-test-id", "encryption": "none" } ] } ] } } ] }"""
+        suspend fun started(version: String) = host("s() {" to ok("--nh-client-- home failed enabled\n$old\n"), "cat '$file'" to ok(old), "xray version" to ok("$version\n")).also {
+            SshHostSession(it, device, linux = true).run(MenuPath.parse("proxy/xray/client"), "up", mapOf("numbers" to "home")).toList()
+        }
+        val host = started("Xray 26.12.22")
+        val settings = written(host).getValue("outbounds").jsonArray.single().jsonObject.getValue("settings")
+        assertEquals("""{"address":"192.0.2.10","port":8443,"id":"rd-test-id","encryption":"none"}""", settings.toString())
+        val steps = listOf("umask 077; mkdir -p", "systemctl start xray-client-home").map { step -> host.ran.indexOfFirst { it.startsWith(step) } }
+        assertTrue(steps[0] in 0 until steps[1] && "xray run -test -c '$file'" in host.ran[steps[0]], "${host.ran}")
+        assertTrue(started("Xray 25.9.11").given.isEmpty())
     }
 
     // the case of 18.11 on the lab: sing-box 1.14.4 on 39002 against the wizard of Xray 26.11.9 on 39001 got reality verification failed, as its

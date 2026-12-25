@@ -61,7 +61,7 @@ class LinuxVpnTailscaleTest {
             host.ran.any { it.startsWith("umask 077; f=\$(mktemp) && cat > \"\$f\" && tailscale up --auth-key=\"file:\$f\" --timeout=30s >&2; s=\$?; rm -f \"\$f\"") },
             "${host.ran}",
         )
-        assertTrue("sleep 60; tailscale down;" in host.ran.single { it.startsWith("B=") }, "${host.ran}")
+        assertTrue("{ tailscale down; }" in host.ran.single { it.startsWith("B=") }, "${host.ran}")
         assertTrue(host.sent.none { key in it }, "the key is on no command line")
         assertEquals("tailscale up: invalid key tskey-(hidden)", hidden("tailscale up: invalid key $key"))
 

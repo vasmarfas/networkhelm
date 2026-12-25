@@ -2,6 +2,7 @@ package com.vasmarfas.networkhelm.ui.main
 
 import com.vasmarfas.networkhelm.routeros.RouterComments
 import com.vasmarfas.networkhelm.session.TextStore
+import com.vasmarfas.networkhelm.session.filled
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -70,7 +71,7 @@ internal class CommentBackupFailed : IllegalStateException()
 internal class CommentMigration(private val store: TextStore, device: String) {
     private val file = "comments-$device.json"
 
-    suspend fun backups(): List<CommentBackup> = store.read(file)?.let { Json.decodeFromString<List<CommentBackup>>(it) }.orEmpty()
+    suspend fun backups(): List<CommentBackup> = store.filled(file)?.let { Json.decodeFromString<List<CommentBackup>>(it) }.orEmpty()
 
     private suspend fun save(edits: List<CommentEdit>) = writing.withLock {
         require(edits.isNotEmpty())

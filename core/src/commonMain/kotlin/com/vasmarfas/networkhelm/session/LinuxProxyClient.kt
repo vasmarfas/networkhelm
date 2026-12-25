@@ -59,7 +59,7 @@ internal class LinuxProxyClient(private val ssh: SshSession, private val root: R
             given.toIntOrNull()?.takeIf { it in 1..65535 } ?: throw DeviceException(ErrorCategory.ArgumentValue, "local-port: $given is not a value it takes")
         } ?: freePort(clients, listening)
         if ("$port/tcp" in listening || clients.any { it["local-port"] == "$port" }) throw DeviceException(ErrorCategory.ArgumentValue, "port $port is taken on the host")
-        val text = PRETTY.encodeToString(JsonObject.serializer(), if (kind.sing) singBoxClient(link, port) else xrayClient(link, port))
+        val text = PRETTY.encodeToString(JsonObject.serializer(), if (kind.sing) singBoxClient(link, port) else kind.fitted(xrayClient(link, port), xrayVersion()))
         val program = ssh.exec("command -v ${kind.id}").output.trim().ifEmpty { throw DeviceException(ErrorCategory.Unsupported, "the login finds no ${kind.id} on its PATH") }
         val file = "${clientDir(kind)}/$name.json"
         root.write(file, text, checkLine(kind, file))
@@ -86,10 +86,20 @@ internal class LinuxProxyClient(private val ssh: SshSession, private val root: R
         val names = clients(kind).map { it.id }
         for (name in numbers.split(',').filter { it.isNotEmpty() }) {
             if (name !in names) throw DeviceException(ErrorCategory.MissingItem, "${kind.id} has no client $name")
+            if (command == "up" && !kind.sing) refit(kind, "${clientDir(kind)}/$name.json")
             ProxyService(root, tools, serviceOf(kind, name)).bring(command)
         }
         return emptyList()
     }
+
+    // a client made with an older Xray gets its file written anew before it starts, where the Xray of the host no longer takes the old one
+    private suspend fun refit(kind: JsonKind, file: String) {
+        val config = configJson(root.output("cat ${quote(file)}"), file)
+        val fitted = kind.fitted(config, xrayVersion())
+        if (fitted != config) root.write(file, PRETTY.encodeToString(JsonObject.serializer(), fitted), checkLine(kind, file))
+    }
+
+    private suspend fun xrayVersion() = ssh.exec("xray version").output
 
     // 1080, the port of SOCKS, then 10808, then a port above 20000 nothing has taken
     private fun freePort(clients: List<Item>, listening: Set<String>) =
@@ -213,7 +223,7 @@ private fun xrayClient(link: ProxyLink, port: Int) = buildJsonObject {
     putJsonArray("outbounds") { add(xrayOutbound(link, "proxy")) }
 }
 
-// vnext and servers, which all versions of Xray read; Xray has no client of Hysteria 2 here
+// vnext and servers, which fitted() turns into what a newer Xray takes; Xray has no client of Hysteria 2 here
 internal fun xrayOutbound(link: ProxyLink, tag: String) = buildJsonObject {
     // Xray 26 has no allowInsecure: a certificate it cannot check goes by its pin alone
     if (link.type in TRANSPORTED && link.security == "tls" && (link.query["allowInsecure"] == "1" || link.query["insecure"] == "1") && link.query["pcs"] == null) {
@@ -279,6 +289,21 @@ internal fun xrayOutbound(link: ProxyLink, tag: String) = buildJsonObject {
     }
 }
 
+// the config the way the version of the program takes it: Xray reads the server of an outbound and its user in the settings themselves since
+// 25.10.15, and since 26.12.22 it refuses vnext and servers, the only way of the versions before
+internal fun JsonKind.fitted(config: JsonObject, version: String): JsonObject {
+    val flat = XRAY_VERSION.find(version)?.destructured?.let { (year, month, day) -> year.toInt() * 10_000 + month.toInt() * 100 + day.toInt() >= 251_015 } ?: true
+    val outbounds = config.listed("outbounds")
+    return if (sing || !flat || outbounds.isEmpty()) config else JsonObject(config + ("outbounds" to JsonArray(outbounds.map(::flattened))))
+}
+
+private fun flattened(outbound: JsonObject): JsonObject {
+    val settings = (outbound["settings"] as? JsonObject).orEmpty()
+    val server = ((settings["vnext"] ?: settings["servers"]) as? JsonArray)?.singleOrNull() as? JsonObject ?: return outbound
+    val user = ((server["users"] as? JsonArray)?.firstOrNull() as? JsonObject).orEmpty()
+    return JsonObject(outbound + ("settings" to JsonObject(settings - "vnext" - "servers" + (server - "users") + user)))
+}
+
 // a client in the table: what its file says, masked, and the state of its service
 private fun parseClients(text: String, kind: JsonKind): List<Item> = text.split("--nh-client-- ").drop(1).map { section ->
     val head = section.substringBefore('\n').trim().split(' ')
@@ -299,7 +324,7 @@ private fun parseClients(text: String, kind: JsonKind): List<Item> = text.split(
 // the server an outbound dials, as host:port
 internal fun JsonKind.serverOf(outbound: JsonObject?): String {
     val settings = outbound?.get("settings") as? JsonObject
-    val target = if (sing) outbound else ((settings?.get("vnext") ?: settings?.get("servers")) as? JsonArray)?.firstOrNull() as? JsonObject
+    val target = if (sing) outbound else ((settings?.get("vnext") ?: settings?.get("servers")) as? JsonArray)?.firstOrNull() as? JsonObject ?: settings
     val host = target.str(if (sing) "server" else "address")
     return if (host.isEmpty()) "" else "${if (':' in host) "[$host]" else host}:${target.str(if (sing) "server_port" else "port")}"
 }
@@ -342,6 +367,7 @@ private val LINK_TYPES = mapOf("vless" to "vless", "trojan" to "trojan", "ss" to
 private val TRANSPORTED = setOf("vless", "vmess", "trojan")
 private val CLIENT_NAME = Regex("[A-Za-z0-9_-]{1,32}")
 private val SING_BOX_VERSION = Regex("(\\d+)\\.(\\d+)\\.(\\d+)(?:-alpha\\.(\\d+))?")
+private val XRAY_VERSION = Regex("(\\d+)\\.(\\d+)\\.(\\d+)")
 private const val MLKEM_DROPPED = "leaves X25519MLKEM768 out of its Client Hello of Reality, and servers of Xray refuse such a client"
 private val CLIENT_FIELDS = listOf("name", "type", "server", "local-port", "state", "autostart", "config")
 private val PRETTY = Json { prettyPrint = true }

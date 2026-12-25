@@ -76,7 +76,7 @@ class HttpUbus(private val user: String, private val password: String, private v
         false
     }
 
-    // a subscription the session may not have gets 200 and a JSON-RPC error in place of the events
+    // a subscription the session may not have gets 200 and, in place of the events, a code and a message without the envelope of JSON-RPC
     private fun events(obj: String, sid: String): Flow<JsonObject> = flow {
         var event = "message"
         val data = StringBuilder()
@@ -92,7 +92,10 @@ class HttpUbus(private val user: String, private val password: String, private v
                     data.append(line.substringAfter(':').trim())
                     if (data.length > MAX_EVENT_CHARS) throw DeviceException(ErrorCategory.Api, "an event exceeds $MAX_EVENT_CHARS characters")
                 }
-                line.startsWith("{") -> Json.parseToJsonElement(line).jsonObject["error"]?.jsonObject?.let { throw error(it) }
+                line.startsWith("{") -> {
+                    val answer = Json.parseToJsonElement(line).jsonObject
+                    throw error(answer["error"]?.jsonObject ?: answer)
+                }
             }
         }
     }
@@ -159,7 +162,7 @@ class HttpUbus(private val user: String, private val password: String, private v
     private fun error(error: JsonObject): Exception {
         val message = error["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
         return when (error["code"]?.jsonPrimitive?.intOrNull) {
-            -32001, -32002 -> Denied(message)
+            -32001, -32002, -EACCES -> Denied(message)
             -32000 -> UbusException(UbusStatus.NOT_FOUND, message)
             -32003 -> UbusException(UbusStatus.TIMEOUT, message)
             -32601 -> UbusException(UbusStatus.METHOD_NOT_FOUND, message)
@@ -174,6 +177,7 @@ class HttpUbus(private val user: String, private val password: String, private v
 
     private companion object {
         const val ANONYMOUS = "00000000000000000000000000000000"
+        const val EACCES = 13
         const val MAX_EVENT_CHARS = 16 * 1024 * 1024
     }
 }

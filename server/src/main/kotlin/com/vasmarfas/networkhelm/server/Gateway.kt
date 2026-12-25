@@ -1,6 +1,7 @@
 package com.vasmarfas.networkhelm.server
 
 import com.vasmarfas.networkhelm.routeros.schema.FileSchemaCache
+import com.vasmarfas.networkhelm.session.writeToDisk
 import com.vasmarfas.networkhelm.transport.FileTrustStore
 import io.ktor.network.tls.certificates.buildKeyStore
 import io.ktor.network.tls.certificates.saveToFile
@@ -244,7 +245,7 @@ class Gateway private constructor(val home: File, val public: Boolean, val asksC
         private fun write(home: File, account: Account): Account {
             home.mkdirs()
             val temporary = File(home, ".gateway.json.new")
-            temporary.writeText(json.encodeToString(Account.serializer(), account))
+            temporary.writeToDisk(json.encodeToString(Account.serializer(), account).encodeToByteArray())
             ownerOnly(temporary)
             Files.move(temporary.toPath(), File(home, "gateway.json").toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
             return account

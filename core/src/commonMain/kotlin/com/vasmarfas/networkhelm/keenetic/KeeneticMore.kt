@@ -50,7 +50,7 @@ internal class Tunnels(private val api: KeeneticCall) : Node("vpn") {
     override val commands = listOf("print", "add", "set", "remove")
 
     override suspend fun arguments() = listOf(
-        Argument("type", ValueType.Enumeration(closed = true), MADE, default = MADE.first()),
+        Argument("type", ValueType.Enumeration(closed = true), MADE, default = MADE.first(), fixed = true),
         Argument("description", ValueType.Text()),
         Argument("server", ValueType.Text(), optional = true),
         Argument("user", ValueType.Text(), optional = true),
@@ -176,7 +176,7 @@ internal class Policies(private val api: KeeneticCall) : Node("ip/policy") {
     override val commands = listOf("print", "add", "set", "remove")
 
     override suspend fun arguments() = listOf(
-        Argument("name", ValueType.Text()),
+        Argument("name", ValueType.Text(), fixed = true),
         Argument("description", ValueType.Text(), optional = true),
         Argument("multipath", ValueType.YesNo),
         Argument("connections", ValueType.Text(), readOnly = true),

@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class SavedRoutersTest {
 
@@ -41,6 +42,24 @@ class SavedRoutersTest {
         assertNotNull(routers.failure)
         assertFailsWith<IllegalStateException> { routers.save(SavedRouter("192.0.2.1", "admin")) }
         assertEquals("[{\"address\": ", storage.read("routers.json"))
+    }
+
+    // the file of another user, as a start with the rights of root may leave it
+    @Test
+    fun aFileTheSystemDoesNotGiveIsToldAndReadOnceItDoes() = runTest {
+        var refused = false
+        val kept = MemoryStorage()
+        val storage = object : Storage by kept {
+            override suspend fun read(name: String): String? = if (refused && name == SavedRouters.FILE) error("Permission denied") else kept.read(name)
+        }
+        SavedRouters(storage).save(SavedRouter("192.0.2.1", "admin"))
+        refused = true
+        val routers = SavedRouters(storage).also { it.load() }
+        assertEquals("Permission denied", routers.failure?.message)
+        refused = false
+        routers.load()
+        assertNull(routers.failure)
+        assertEquals(listOf("192.0.2.1"), routers.routers.value.map { it.address })
     }
 
     @Test

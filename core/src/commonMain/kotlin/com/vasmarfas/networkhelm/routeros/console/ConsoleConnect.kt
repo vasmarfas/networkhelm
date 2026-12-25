@@ -32,6 +32,8 @@ internal const val CONSOLE_COLUMNS = 4000
 internal const val CONSOLE_ROWS = 100
 
 internal val SERIALIZING = RouterOsVersion(7, 17)
+// the first version whose print as-value gives the states of a row, as disabled, without being asked for them
+internal val STATING = RouterOsVersion(7, 20)
 private const val SERIALIZE_TRIES = 3
 
 suspend fun connectRouterOsConsole(
@@ -189,7 +191,7 @@ private fun capabilities(device: DeviceInfo, dialect: Dialect): Capabilities {
         terminal = true,
         files = true,
         export = version != null && version.major >= 7,
-        menuContents = dialect == Dialect.Serialize,
+        menuContents = dialect == Dialect.Serialize || version != null && version.major >= 7,
     )
 }
 

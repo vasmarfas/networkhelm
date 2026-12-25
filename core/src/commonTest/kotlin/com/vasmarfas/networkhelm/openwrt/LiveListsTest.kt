@@ -33,8 +33,6 @@ class LiveListsTest {
         val calls = mutableListOf<String>()
         val files = mutableMapOf(
             "/tmp/dhcp.leases" to "1792679000 aa:bb:cc:00:00:01 192.168.99.100 laptop 01:aa:bb:cc:00:00:01\n0 aa:bb:cc:00:00:02 192.168.99.101 * *\n",
-            "/proc/net/arp" to "IP address       HW type     Flags       HW address            Mask     Device\n" +
-                "192.0.2.1        0x1         0x2         aa:bb:cc:00:00:03     *        eth1\n",
             "/proc/net/nf_conntrack" to
                 "ipv4     2 tcp      6 300 ESTABLISHED src=192.0.2.10 dst=192.168.99.1 sport=26760 dport=22 packets=10 bytes=2012 " +
                 "src=192.168.99.1 dst=192.0.2.10 sport=22 dport=26760 packets=13 bytes=1534 [ASSURED] mark=0 zone=0 use=2\n" +
@@ -61,6 +59,7 @@ class LiveListsTest {
                 "file exec" -> {
                     val params = args["params"].toString()
                     val stdout = when {
+                        "\"-4\",\"neigh\"" in params -> "192.0.2.1 dev eth1 lladdr aa:bb:cc:00:00:04 REACHABLE\n192.0.2.2 dev eth1 lladdr aa:bb:cc:00:00:06 PERMANENT\n192.0.2.3 dev eth1 FAILED\n"
                         "neigh" in params -> "fe80::1 dev br-lan lladdr aa:bb:cc:00:00:05 router STALE\nfe80::2 dev eth1 FAILED\n"
                         "\"-4\",\"route\"" in params -> "default via 192.0.2.1 dev eth1  src 192.0.2.10 \n192.168.99.0/24 dev br-lan scope link  src 192.168.99.1 \n" +
                             "local 127.0.0.1 dev lo table local scope host  src 127.0.0.1 \n"
@@ -95,7 +94,8 @@ class LiveListsTest {
                     """"public_key":"phonekey","endpoint":"192.0.2.30:41000","allowed_ips":["10.0.0.2/32"],"latest_handshake":"1792675200","transfer_rx":"1000",""" +
                     """"transfer_tx":"2000","persistent_keepalive":"25"},{"public_key":"idlekey","endpoint":"(none)","allowed_ips":[],"latest_handshake":"0",""" +
                     """"transfer_rx":"0","transfer_tx":"0","persistent_keepalive":"off"}]}}"""
-                "luci-rpc getDHCPLeases" -> """{"dhcp_leases":[],"dhcp6_leases":[{"expires":3725,"hostname":"laptop","duid":"000100012a3b4c5d","iaid":"1",""" +
+                "luci-rpc getDHCPLeases" -> """{"dhcp_leases":[{"expires":3600,"hostname":"laptop","macaddr":"AA:BB:CC:00:00:01","ipaddr":"192.168.99.100"},""" +
+                    """{"expires":false,"macaddr":"aa:bb:cc:00:00:02","ipaddr":"192.168.99.101"}],"dhcp6_leases":[{"expires":3725,"hostname":"laptop","duid":"000100012a3b4c5d","iaid":"1",""" +
                     """"ip6addrs":["fd12:3456:789a::10/128"],"interface":"br-lan"},{"expires":false,"duid":"0004ffff","ip6addr":"fd12:3456:789a::11/128"}]}"""
                 "dhcp ipv6leases" -> """{"device":{"br-lan":{"leases":[{"duid":"000100012a3b4c5d","iaid":1,"hostname":"-","valid":7200,"ipv6-addr":[{"address":"fd12:3456:789a::10"}]}]}}}"""
                 "hostapd.phy0-ap0 get_clients" -> """{"freq":2412,"clients":{"aa:bb:cc:00:00:09":{"authorized":true,"signal":-48,"bytes":{"rx":1000,"tx":2000}}}}"""
@@ -139,6 +139,16 @@ class LiveListsTest {
     }
 
     @Test
+    fun aLoginOfLuciTakesTheLeasesFromLuci() = runTest {
+        val luci = LiveLists(router, RpcdUci(router), OpenWrtFacts(board, empty, empty, setOf("file", "luci-rpc"), emptySet(), emptySet(), true))
+        val (laptop, phone) = luci.read(MenuPath.parse("status/dhcp-leases"))
+        assertEquals("192.168.99.100", laptop.id)
+        assertEquals(listOf("aa:bb:cc:00:00:01", "laptop", "1h"), listOf("mac-address", "host-name", "expires").map { laptop[it] })
+        assertEquals(listOf("192.168.99.101", null, null), listOf("address", "host-name", "expires").map { phone[it] })
+        assertTrue(router.calls.none { "dhcp.leases" in it }, "${router.calls}")
+    }
+
+    @Test
     fun theTablesOfTheKernelAndNetifdAreRead() = runTest {
         val bare = LiveLists(router, RpcdUci(router), OpenWrtFacts(board, empty, empty, setOf("file"), emptySet(), emptySet(), true))
         val (tcp, ping, again) = bare.read(MenuPath.parse("status/connections"))
@@ -147,13 +157,30 @@ class LiveListsTest {
         assertNull(ping["tcp-state"])
         assertEquals("0", ping["reply-type"])
         assertEquals(ping.id + " #2", again.id)
-        assertEquals("aa:bb:cc:00:00:03", lists.read(MenuPath.parse("status/neighbors")).single()["mac-address"])
+        val near = lists.read(MenuPath.parse("status/neighbors"))
+        assertEquals(listOf("192.0.2.1 eth1", "192.0.2.2 eth1", "192.0.2.3 eth1"), near.map { it.id })
+        assertEquals(listOf("aa:bb:cc:00:00:04" to "0x2", "aa:bb:cc:00:00:06" to "0x6", null to "0x0"), near.map { it["mac-address"] to it["flags"] })
         assertEquals(listOf("192.168.99.1/24", "fd12:3456:789a::1/60"), lists.read(MenuPath.parse("status/addresses")).map { it["address"] })
         val (gateway, failed) = lists.read(MenuPath.parse("status/neighbors6"))
         assertEquals(listOf("aa:bb:cc:00:00:05", "br-lan", "STALE", "true"), listOf(gateway["mac-address"], gateway["interface"], gateway["status"], gateway["router"]))
         assertEquals(listOf(null, "FAILED"), listOf(failed["mac-address"], failed["status"]))
         val flow = lists.read(MenuPath.parse("status/connections")).single()
         assertEquals(listOf("tcp 192.0.2.10 26760 192.168.99.1 22", "ipv4", "0"), listOf(flow.id, flow["family"], flow["connection-mark"]))
+    }
+
+    @Test
+    fun aConnectionInTheFlowTableAndATunnelKeepTheirOwnAddresses() = runTest {
+        router.files["/proc/net/nf_conntrack"] =
+            "ipv4     2 tcp      6 src=192.0.2.10 dst=198.51.100.20 sport=40001 dport=80 packets=14 bytes=772 " +
+            "src=198.51.100.20 dst=198.51.100.1 sport=80 dport=40001 packets=8 bytes=460 [OFFLOAD] mark=0 zone=0 use=3\n" +
+            "ipv4     2 gre      47 29 timeout=30, stream_timeout=180 src=192.0.2.10 dst=198.51.100.20 srckey=0x0 dstkey=0x9 packets=1 bytes=36 " +
+            "[UNREPLIED] src=198.51.100.20 dst=198.51.100.1 srckey=0x9 dstkey=0x0 packets=0 bytes=0 mark=0 zone=0 use=2\n"
+        val bare = LiveLists(router, RpcdUci(router), OpenWrtFacts(board, empty, empty, setOf("file"), emptySet(), emptySet(), true))
+        val (flow, tunnel) = bare.read(MenuPath.parse("status/connections"))
+        assertEquals("tcp 192.0.2.10 40001 198.51.100.20 80", flow.id)
+        assertEquals(listOf(null, null, "OFFLOAD", "772", "198.51.100.1", "460"), listOf("timeout", "tcp-state", "flags", "bytes", "reply-dst-address", "reply-bytes").map { flow[it] })
+        assertEquals("gre 192.0.2.10 198.51.100.20", tunnel.id)
+        assertEquals(listOf("29", null, "0x9", "UNREPLIED"), listOf("timeout", "tcp-state", "dstkey", "flags").map { tunnel[it] })
     }
 
     @Test

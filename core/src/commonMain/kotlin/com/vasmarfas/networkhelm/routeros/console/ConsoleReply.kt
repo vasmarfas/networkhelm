@@ -3,12 +3,15 @@ package com.vasmarfas.networkhelm.routeros.console
 import com.vasmarfas.networkhelm.model.duration
 import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
 import com.vasmarfas.networkhelm.routeros.api.ApiTrapException
+import com.vasmarfas.networkhelm.routeros.api.micros
+import com.vasmarfas.networkhelm.routeros.api.routerTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlin.math.abs
 
 private val ESCAPES = Regex("\u001b(?:\\[[0-9;?]*[ -/]*[@-~]|[()*+][0-9A-Za-z]|[=>78DEHMNOZc])")
 private val SINCE_EPOCH = Regex("(19[7-9][0-9])-(\\d\\d)-(\\d\\d) (\\d\\d):(\\d\\d):(\\d\\d)")
@@ -55,6 +58,7 @@ private val STOPPED = Regex("expected end of command \\(line 1 column (\\d+)\\)"
 internal fun stoppedAt(text: String, line: String, before: Int): String? {
     val at = (STOPPED.find(text)?.groupValues?.get(1)?.toIntOrNull() ?: return null) - 1 - before
     if (at !in line.indices) return null
+    if (line[at] == '=') return line.substring(0, at).substringAfterLast(' ') + "="
     return line.substring(at).takeWhile { !it.isWhitespace() && it != ']' && it != ';' }.substringBefore('=').ifEmpty { null }
 }
 
@@ -122,6 +126,33 @@ internal fun unscaled(value: String, scale: Int): String = value.split(',').join
     val fraction = (number % scale).toString().removePrefix("-").padStart(scale.toString().length - 1, '0').trimEnd('0')
     val sign = if (number < 0 && number / scale == 0L) "-" else ""
     sign + (number / scale) + if (fraction.isEmpty()) "" else ".$fraction"
+}
+
+// :serialize, and get of RouterOS 6, give the number the router keeps where print has a word for it, and an offset of the clock in seconds
+internal fun word(menu: String, name: String, value: String): String? = when (name.substringAfterLast('.')) {
+    "mtu", "max-mtu", "max-mru" -> "auto".takeIf { value == "0" }
+    "mrru", "sae-max-failure-rate" -> "disabled".takeIf { value == "0" }
+    "max-sessions" -> "unlimited".takeIf { value == "0" }
+    "horizon", "bridge-horizon" -> "none".takeIf { value == "0" }
+    "dscp" -> "inherit".takeIf { value == "256" }
+    "cpu", "metric-bgp", "metric-other-ospf" -> "auto".takeIf { value == LARGEST }
+    "compute-checksum-from-offset" -> "no-checksum".takeIf { value == LARGEST }
+    "sae-anti-clogging-threshold" -> "disabled".takeIf { value == LARGEST }
+    "transition-request-count" -> "unlimited".takeIf { value == LARGEST }
+    "ttl" -> "auto".takeIf { value == "0" && menu == "/interface/vxlan" }
+    "bandwidth-limit" -> "disabled".takeIf { value == "0" && menu == "/interface/traffic-eng" }
+    "vlan-id" -> "none".takeIf { value == "0" && menu.startsWith("/interface/wifi") }
+    "src-port", "dst-port" -> "any".takeIf { value == "0" && menu == "/ip/ipsec/policy" }
+    "gmt-offset", "time-zone", "dst-delta" -> value.toIntOrNull()?.takeIf { menu.startsWith("/system/clock") }?.let(::offset)
+    // 00:00:00.100 is 100ms
+    else -> value.takeIf { menu in FINE && ':' in it && '.' in it }?.let(::micros)?.let(::routerTime)
+}
+
+private const val LARGEST = "4294967295"
+
+private fun offset(seconds: Int): String {
+    val minutes = abs(seconds) / 60
+    return (if (seconds < 0) "-" else "+") + "${minutes / 60}".padStart(2, '0') + ":" + "${minutes % 60}".padStart(2, '0')
 }
 
 // :put writes the elements of an array one after another, each starting where a key comes again

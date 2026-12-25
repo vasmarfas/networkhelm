@@ -41,11 +41,14 @@ class RpcdFilesTest {
                 }
                 "read" -> JsonObject(mapOf("data" to JsonPrimitive(Base64.encode(files[path] ?: throw UbusException(UbusStatus.NOT_FOUND)))))
                 "stat" -> when {
-                    path in folders -> JsonObject(mapOf("type" to JsonPrimitive("directory")))
+                    (links[path] ?: path) in folders -> JsonObject(mapOf("type" to JsonPrimitive("directory")))
                     path in files -> JsonObject(mapOf("type" to JsonPrimitive("file")))
+                    path in links -> throw UbusException(UbusStatus.PERMISSION_DENIED)
                     else -> throw UbusException(UbusStatus.NOT_FOUND)
                 }
                 "remove" -> {
+                    check(path !in folders) { "rpcd removes $path with all that is in it" }
+                    links.remove(path)
                     files.remove(path)
                     JsonObject(emptyMap())
                 }
@@ -90,6 +93,7 @@ class RpcdFilesTest {
     fun aFolderIsMadeMovedIntoAndRemovedByTheCommands() = runTest {
         val rpcd = Rpcd()
         val channel = RpcdFiles(rpcd)
+        rpcd.folders += "/tmp"
         channel.mkdir("/tmp/dir")
         channel.write("/tmp/a.txt", "a".encodeToByteArray())
         channel.rename("/tmp/a.txt", "/tmp/dir/b.txt")
@@ -120,5 +124,23 @@ class RpcdFilesTest {
         rpcd.links["/localtime"] = "/tmp/localtime"
         assertEquals(listOf("var" to true, "localtime" to false), channel.list("/").map { it.name to it.directory })
         assertEquals(listOf("/", "/var", "/localtime"), rpcd.listed)
+        assertTrue(channel.list("/").all { it.link })
+    }
+
+    @Test
+    fun aLinkToAFolderIsRemovedAsALink() = runTest {
+        val rpcd = Rpcd()
+        val channel = RpcdFiles(rpcd)
+        rpcd.folders += listOf("/tmp", "/srv")
+        rpcd.links["/tmp/data"] = "/srv"
+        channel.remove("/tmp/data")
+        assertEquals(emptyMap(), rpcd.links)
+        assertEquals(setOf("/tmp", "/srv"), rpcd.folders)
+        assertEquals(emptyList(), rpcd.ran)
+
+        rpcd.links["/tmp/gone"] = "/nowhere"
+        channel.remove("/tmp/gone")
+        assertEquals(emptyMap(), rpcd.links)
+        assertFailsWith<DeviceException> { channel.remove("/tmp/none") }
     }
 }

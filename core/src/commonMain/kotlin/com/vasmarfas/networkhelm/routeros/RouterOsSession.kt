@@ -34,6 +34,8 @@ import com.vasmarfas.networkhelm.routeros.api.gone
 import com.vasmarfas.networkhelm.routeros.console.ConsoleClient
 import com.vasmarfas.networkhelm.routeros.console.Dialect
 import com.vasmarfas.networkhelm.routeros.console.LINE_LIMIT
+import com.vasmarfas.networkhelm.routeros.console.STATES
+import com.vasmarfas.networkhelm.routeros.console.STATING
 import com.vasmarfas.networkhelm.routeros.rest.RestClient
 import com.vasmarfas.networkhelm.routeros.rest.RestLink
 import com.vasmarfas.networkhelm.routeros.schema.InspectSchema
@@ -120,6 +122,7 @@ class RouterOsSession(
     native: NativeSide? = null,
 ) : DeviceSession {
 
+    internal val dialect get() = (client as? ConsoleClient)?.dialect
     private val nativeWindows = NativeWindows(native, ::nativePort, pollInterval)
     private val sharedNative = native?.sessionPort != null && client is ConsoleClient
 
@@ -155,6 +158,8 @@ class RouterOsSession(
             release?.let { store -> releasing.withLock { store.keep(releaseName, encodeAgreements(decodeAgreements(store.read(releaseName)) + (key to rows))) } }
         }
     }
+
+    private val unstated = (client as? ConsoleClient)?.takeIf { it.dialect == Dialect.Serialize && RouterOsVersion.parse(device.version)?.let { version -> version < STATING } == true }
 
     // how many times each menu was changed, so that its list is read again at once, also after a change that fell into a read of it
     private val touched = MutableStateFlow(emptyMap<String, Int>())
@@ -382,7 +387,7 @@ class RouterOsSession(
 
     // the rows of a mirrored menu the console prints to check them, the one record of settings whole, or null where it cannot print them now
     private suspend fun printed(api: RouterOsLink, path: MenuPath, ids: List<String>): List<Map<String, String>>? = try {
-        api.call(listOf(path.apiCommand("print")) + if (ids.all { it.isEmpty() }) emptyList() else listOf("=from=" + ids.joinToString(","))).rows
+        api.call(print(path, null) + if (ids.all { it.isEmpty() }) emptyList() else listOf("=from=" + ids.joinToString(","))).rows
     } catch (e: ApiTrapException) {
         null
     }
@@ -829,7 +834,18 @@ class RouterOsSession(
         return ListEvent.Upsert(item, event[".nextid"]?.let { if (it == END) "" else it })
     }
 
-    private suspend fun print(path: MenuPath, properties: List<String>?) = listOf(path.apiCommand("print")) + proplist(path, properties)
+    private suspend fun print(path: MenuPath, properties: List<String>?): List<String> {
+        if (properties == null) unstated?.states(path, states(path))
+        return listOf(path.apiCommand("print")) + proplist(path, properties)
+    }
+
+    private suspend fun states(path: MenuPath): Set<String> = try {
+        inspect?.properties(path).orEmpty().intersect(STATES)
+    } catch (e: DeviceException) {
+        // print tells of a missing menu itself
+        if (e.category != ErrorCategory.MissingItem) throw e
+        emptySet()
+    }
 
     private suspend fun proplist(path: MenuPath, properties: List<String>?): List<String> {
         properties ?: return emptyList()
@@ -857,7 +873,7 @@ class RouterOsSession(
     }
 
     private companion object {
-        const val UI_PACKS = 47
+        const val UI_PACKS = 50
         const val WALK_REST = 4
         // the way the windows are checked: the verdicts kept before it changed are made again
         const val UI_VERDICTS = 2

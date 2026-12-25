@@ -30,11 +30,22 @@ class LinuxVpnTest {
     fun theRowsChosenGoToTheManagerOfTheHostAndItsOutputComesBack() = runTest {
         val host = VpnHost(listOf("for t in" to ok("apt-get\nsystemctl\n"), "id -u" to ok("0\n"), "DEBIAN_FRONTEND=noninteractive apt-get" to ok("Setting up rd-test (1.0) ...\n")))
         assertEquals("Setting up rd-test (1.0) ...", install(host, "openvpn,wireguard").single()["output"])
-        assertEquals("DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 install 'wireguard-tools' 'openvpn' 'easy-rsa' 'socat' 2>&1", host.ran.last())
+        assertEquals("DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold install 'wireguard-tools' 'openvpn' 'easy-rsa' 'socat' 2>&1", host.ran.last())
 
         val rows = SshHostSession(VpnHost(listOf("for t in" to ok("apk\nawg\n"), "id -u" to ok("0\n"))), device, linux = true).rows("vpn/overview")
         val amnezia = rows.single { it.id == "amneziawg" }
         assertEquals(listOf("AmneziaWG", "true", "amneziawg-tools amneziawg-go"), listOf("name", "installed", "packages").map { amnezia[it] })
+    }
+
+    // sstp-client of Debian 13 recommends its plugin of NetworkManager, 161 packages with the desktop, ModemManager and wpasupplicant
+    @Test
+    fun theSstpClientComesWithoutNetworkManager() = runTest {
+        val host = VpnHost(listOf("for t in" to ok("apt-get\nsystemctl\n"), "id -u" to ok("0\n"), "DEBIAN_FRONTEND=noninteractive apt-get" to ok()))
+        install(host, "sstp")
+        assertTrue(host.ran.last().endsWith(" install 'sstp-client' 'network-manager-sstp-' 'network-manager-sstp-gnome-' 2>&1"), host.ran.last())
+        val fedora = VpnHost(listOf("for t in" to ok("dnf\n"), "id -u" to ok("0\n"), "dnf -y install" to ok()))
+        install(fedora, "sstp")
+        assertEquals("dnf -y install 'sstp-client' 2>&1", fedora.ran.last())
     }
 
     // no distribution of the lab packages AmneziaWG: its tools and amneziawg-go come by a script of their own, after the packages of the
@@ -49,7 +60,7 @@ class LinuxVpnTest {
         )
         val output = install(host, "openvpn,amneziawg").single()["output"].orEmpty()
         assertTrue(output.startsWith("Setting up openvpn (2.6.3-1+deb12u3) ...\n\namneziawg-tools v3.1.20260812"), output)
-        assertEquals("DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 install 'openvpn' 'easy-rsa' 'socat' 2>&1", host.ran[host.ran.size - 2])
+        assertEquals("DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold install 'openvpn' 'easy-rsa' 'socat' 2>&1", host.ran[host.ran.size - 2])
         assertEquals("$AWG_INSTALL 2>&1", host.ran.last())
         assertTrue("add-apt-repository -y ppa:amnezia/ppa" in AWG_INSTALL && "sha256sum -c -" in AWG_INSTALL && "amneziawg-go/v3@latest" in AWG_INSTALL, AWG_INSTALL)
     }

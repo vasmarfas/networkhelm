@@ -2,6 +2,7 @@ package com.vasmarfas.networkhelm.miknative
 
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
+import com.vasmarfas.networkhelm.nettools.Ipv4
 import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
 import com.vasmarfas.networkhelm.routeros.schema.MemorySchemaCache
 import com.vasmarfas.networkhelm.routeros.schema.SchemaCache
@@ -30,8 +31,9 @@ fun listBroadcastInterfaces(): List<MacBroadcastInterface> {
             if (hw.size != 6 || hw.all { it == 0.toByte() }) continue
             val mac = MacAddress(hw)
             for (binding in iface.interfaceAddresses) {
-                val broadcast = binding.broadcast?.hostAddress ?: continue
+                val given = binding.broadcast?.hostAddress ?: continue
                 val address = binding.address?.takeIf { it.address.size == 4 }?.hostAddress ?: continue
+                val broadcast = broadcastOf(given, address, binding.networkPrefixLength.toInt()) ?: continue
                 result.add(MacBroadcastInterface(iface.name, iface.displayName ?: iface.name, address, broadcast, mac))
             }
         } catch (e: SocketException) {
@@ -39,6 +41,13 @@ fun listBroadcastInterfaces(): List<MacBroadcastInterface> {
         }
     }
     return result
+}
+
+// Linux gives 0.0.0.0 for an address set without its broadcast, as ip address add does, and takes the last address of the subnet for it all the same
+internal fun broadcastOf(given: String, address: String, prefix: Int): String? = when {
+    given != "0.0.0.0" -> given
+    prefix < 31 -> Ipv4.parseSubnet("$address/$prefix")?.let { Ipv4.format(it.broadcast) }
+    else -> null
 }
 
 class UdpMacTelnetTransport(

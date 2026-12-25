@@ -737,6 +737,20 @@ class WindowKindsTest {
     }
 
     @Test
+    fun theSumRouterOs6SendsAfterTheFlowsOfTorchIsNotAddedToThem() = runDesktopComposeUiTest(1100, 700) {
+        val torch = MenuPath.parse("tool/torch")
+        val schema = MenuSchema(torch, NodeKind.Command, emptyList(), emptyList(), listOf(Argument("interface", ValueType.Text())))
+        fun row(tx: String, vararg flow: Pair<String, String>) = Item("", mapOf("tx" to tx, "rx" to "0", "tx-packets" to "1", "rx-packets" to "0", ".section" to "1") + flow)
+        val table = listOf(row("64000", "src-address" to "192.0.2.10"), row("2720", "src-address" to "192.0.2.11"), row("66720"))
+        show(FakeRouter(schemas = mapOf(torch.toString() to schema), output = mapOf(torch.toString() to table)), MenuEntry("Torch", torch.toString()))
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Start")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Start").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("192.0.2.11")).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Total Tx Rate: 66.7 kbps")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("command-count").assertTextEquals("2 items")
+    }
+
+    @Test
     fun theFlowsOfTorchFadeWhenItFallsQuiet() = runDesktopComposeUiTest(1100, 700) {
         val torch = MenuPath.parse("tool/torch")
         val schema = MenuSchema(torch, NodeKind.Command, emptyList(), emptyList(), listOf(Argument("interface", ValueType.Text())))

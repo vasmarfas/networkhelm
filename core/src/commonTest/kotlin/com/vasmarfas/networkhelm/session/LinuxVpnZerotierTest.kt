@@ -87,7 +87,7 @@ class LinuxVpnZerotierTest {
         val session = SshHostSession(host, device, linux = true)
         assertEquals("8056c2e21c123456", session.add(networks, mapOf("id" to "8056C2E21C123456", "allow-default" to "yes")))
         assertTrue("zerotier-cli join 8056c2e21c123456 >&2" in host.ran, "${host.ran}")
-        assertTrue("sleep 60; zerotier-cli set 8056c2e21c123456 allowDefault=0;" in host.ran.single { it.startsWith("B=") }, "${host.ran}")
+        assertTrue("{ zerotier-cli set 8056c2e21c123456 allowDefault=0; }" in host.ran.single { it.startsWith("B=") }, "${host.ran}")
         assertTrue("zerotier-cli set 8056c2e21c123456 allowDefault=1 >/dev/null" in host.ran, "${host.ran}")
 
         val over = host("echo \"\$SSH_CONNECTION\"; ip -o addr show" to ok("10.147.17.9 50000 10.147.17.5 22\n7: ztabcdef12    inet 10.147.17.5/24 scope global ztabcdef12\n"))

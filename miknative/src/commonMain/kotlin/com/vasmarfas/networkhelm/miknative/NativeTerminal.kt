@@ -23,6 +23,10 @@ private const val CONNECTION_TYPE = 8
 private const val SETTINGS = 0x0B
 private const val SETTING = 1
 private const val WRITE_CHUNK = 1024
+private const val NOT_PERMITTED = 0xFE0009L
+
+// the login itself needs the winbox right and is refused without it as if the password were wrong
+internal const val NO_TELNET_RIGHT = "the console over the WinBox port needs the telnet right, which the group of this user lacks. Add it to the group or connect over the API"
 
 // the router sends about 8 KB at a time and waits for the byte count of what arrived before it sends more
 class NativeTerminal private constructor(
@@ -37,6 +41,8 @@ class NativeTerminal private constructor(
     private var acknowledged = 0L
     private var sent = 0L
     private var ended = false
+
+    override val connected get() = connection.alive
 
     override suspend fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         while (pendingOffset == pending.size) {
@@ -119,7 +125,7 @@ class NativeTerminal private constructor(
             val source = connection.newSource()
             try {
                 source.request(SYSTEM_INFO, M2Value.U8(7))
-                val reply = source.request(
+                val reply = source.exchange(
                     listOf(MEPTY),
                     M2Value.U32(MEPTY_LOGIN),
                     COLUMNS to M2Value.U32(columns.toLong()),
@@ -127,8 +133,10 @@ class NativeTerminal private constructor(
                     TERMINAL_TYPE to M2Value.Text(term),
                     CONNECTION_TYPE to M2Value.U32(0),
                     SETTINGS to M2Value.Message(M2Message.of(SETTING to M2Value.U32(0))),
-                    PASSWORD to M2Value.Text(password),
+                    PASSWORD to connection.credential(password),
                 )
+                if (reply.number(M2Key.ErrorCode) == NOT_PERMITTED && reply.text(M2Key.Error) == null) throw DeviceException(ErrorCategory.PermissionDenied, NO_TELNET_RIGHT)
+                reply.refusal()?.let { throw it }
                 val sessionId = reply.number(M2Key.SessionId)
                     ?: throw DeviceException(ErrorCategory.PermissionDenied, "the router refused to open a console")
                 return NativeTerminal(connection, source, sessionId).also { it.acknowledge() }

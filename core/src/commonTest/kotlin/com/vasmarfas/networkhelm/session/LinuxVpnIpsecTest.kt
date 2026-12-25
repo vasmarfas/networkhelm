@@ -220,6 +220,15 @@ class LinuxVpnIpsecTest {
         assertTrue(listOf(taken, bare).all { tried -> tried.ran.none { it.startsWith("umask 077; command -v pki") } })
     }
 
+    // a client behind no NAT sends ESP past UDP 4500, and with the ports alone open it was connected while nothing it sent came in
+    @Test
+    fun aServerBehindUfwLetsEspInBesideItsPorts() = runTest {
+        val host = host(false, "for t in" to ok("swanctl\nsystemctl\nufw\n"), "LC_ALL=C ufw status" to ok("Status: active\n"), "for n in" to ok())
+        SshHostSession(host, device, linux = true).add(ipsec, mapOf("name" to "rw", "server-id" to "vpn.example.net"))
+        val mark = "comment networkhelm-port-ipsec-rw"
+        assertTrue(host.ran.last().endsWith(" && ufw allow 500/udp $mark && ufw allow 4500/udp $mark && ufw allow proto esp from any to any $mark"), host.ran.last())
+    }
+
     // charon of the lab ran from before libcharon-extauth-plugins came, and answered EAP_FAILURE until it started again
     @Test
     fun charonWithoutEapMschapv2StartsAgainAndSaysWhatItLacksIfItStillDoes() = runTest {
@@ -228,6 +237,16 @@ class LinuxVpnIpsecTest {
         assertEquals("charon has no plugin eap-identity, eap-mschapv2, which libcharon-extauth-plugins brings on Debian and Ubuntu", lacking.message)
         assertTrue("systemctl restart 'strongswan.service'" in host.ran, "${host.ran}")
         assertTrue(host.ran.last().startsWith("cd /etc/swanctl && rm -f conf.d/networkhelm-rw.conf networkhelm/networkhelm-rw-ca.key"), host.ran.last())
+    }
+
+    @Test
+    fun charonOfOpenRcIsAskedOnceItAnswers() = runTest {
+        val stopped = state(false).substringBefore("--nh-unit--") + "--nh-unit-- - service\n"
+        val host = host(false, "echo --nh-loaded--" to ok(stopped), "rc-service strongswan start" to ok())
+        SshHostSession(host, device, linux = true).add(ipsec, mapOf("name" to "rw", "server-id" to "vpn.example.net"))
+        val started = host.ran.indexOf("rc-service strongswan start && for i in \$(seq 20); do swanctl --stats >/dev/null 2>&1 && break; sleep 1; done")
+        assertTrue(host.ran[started + 1].startsWith("swanctl --stats"), "${host.ran}")
+        assertTrue(host.ran.none { "restart" in it }, "${host.ran}")
     }
 
     // in the lab on 18.11 a server of the first round with the same identity answered the client of a new one, and its CA failed the check
@@ -336,6 +355,22 @@ class LinuxVpnIpsecTest {
         session.set(users, "alice", mapOf("disabled" to "yes"))
         assertTrue("#[disabled]     eap-alice {" in host.given.last(), host.given.last())
         assertEquals("swanctl --terminate --ike-id 7 --force >/dev/null", host.ran.last())
+        host.ran.clear()
+        session.remove(users, listOf("alice"))
+        assertEquals("swanctl --terminate --ike-id 7 --force >/dev/null", host.ran.last())
+    }
+
+    // charon keeps the sessions of a connection that is gone, and a client of a removed server stayed in
+    @Test
+    fun aServerGoesWithItsSessionsUnlessThisOneIsAmongThem() = runTest {
+        val host = host()
+        SshHostSession(host, device, linux = true).remove(ipsec, listOf("rw"))
+        assertTrue(host.ran.last().endsWith(" && swanctl --load-all >/dev/null && ${ikeTerminate("rw")}"), host.ran.last())
+
+        val over = host(true, "echo \"\$SSH_CONNECTION\"" to ok("10.10.10.4 50000 192.168.10.250 22\n"))
+        val kept = assertFailsWith<DeviceException> { SshHostSession(over, device, linux = true).remove(ipsec, listOf("rw")) }
+        assertEquals("this session goes over rw, and it would end with it", kept.message)
+        assertTrue(over.ran.none { "rm -f" in it }, "${over.ran}")
     }
 
     @Test

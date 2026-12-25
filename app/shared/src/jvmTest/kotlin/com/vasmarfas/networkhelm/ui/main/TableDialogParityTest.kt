@@ -179,6 +179,9 @@ class TableDialogParityTest {
         assertEquals(listOf(listOf("*2")), router.removed)
         assertTrue(store.current.confirmRemoval)
 
+        // a removed row is not chosen any more. A click right after the first one would be a double click
+        mainClock.advanceTimeBy(1_000)
+        onNodeWithText("drop").performClick()
         onNodeWithTag("table").performKeyInput { pressKey(Key.Delete) }
         waitUntil(timeoutMillis = 5_000) { seen(question) }
         onNodeWithTag("ask-again").performClick()
@@ -251,7 +254,7 @@ class TableDialogParityTest {
         onNodeWithText("OK").assertIsEnabled()
         onNodeWithText("OK").performClick()
         waitUntil(timeoutMillis = 5_000) { router.added.isNotEmpty() }
-        assertEquals(mapOf("src-address" to "192.0.2.0/24"), router.added.single())
+        assertEquals(mapOf("src-address" to "192.0.2.0/24", "disabled" to "no"), router.added.single())
     }
 
     @Test
@@ -276,7 +279,7 @@ class TableDialogParityTest {
         field("chain").performTextInput("input")
         field("chain").performKeyInput { pressKey(Key.Enter) }
         waitUntil(timeoutMillis = 5_000) { router.added.isNotEmpty() }
-        assertEquals(mapOf("chain" to "input"), router.added.single())
+        assertEquals(mapOf("chain" to "input", "disabled" to "no"), router.added.single())
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("field-chain")).fetchSemanticsNodes().isEmpty() }
     }
 
@@ -309,7 +312,7 @@ class TableDialogParityTest {
         onNodeWithText("Apply").assertIsEnabled()
         onNodeWithText("OK").performClick()
         waitUntil(timeoutMillis = 5_000) { router.added.isNotEmpty() }
-        assertEquals(emptyMap(), router.added.single())
+        assertEquals(mapOf("disabled" to "no"), router.added.single())
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("field-chain")).fetchSemanticsNodes().isEmpty() }
     }
 
@@ -322,7 +325,7 @@ class TableDialogParityTest {
         field("chain").performTextInput("input")
         onNodeWithText("Apply").performClick()
         waitUntil(timeoutMillis = 5_000) { router.added.isNotEmpty() && seen("Remove") }
-        assertEquals(mapOf("chain" to "input"), router.added.single())
+        assertEquals(mapOf("chain" to "input", "disabled" to "no"), router.added.single())
         assertTrue(!seen("New Firewall Rule"), "the title is the record's now")
         onNodeWithText("Apply").assertIsNotEnabled()
         assertTrue(onAllNodes(hasTestTag("field-chain")).fetchSemanticsNodes().isNotEmpty(), "the dialog stays")
@@ -357,7 +360,7 @@ class TableDialogParityTest {
         assertEquals(1, slow.asked)
         slow.answer.complete(Unit)
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("field-chain")).fetchSemanticsNodes().isEmpty() }
-        assertEquals(listOf(mapOf("chain" to "input")), fake.added.toList())
+        assertEquals(listOf(mapOf("chain" to "input", "disabled" to "no")), fake.added.toList())
     }
 
     @Test
@@ -377,7 +380,7 @@ class TableDialogParityTest {
         assertTrue(onAllNodes(hasText("On the router", substring = true)).fetchSemanticsNodes().isEmpty(), "the value just written is not one the router changed")
         onNodeWithText("Apply").performClick()
         waitUntil(timeoutMillis = 5_000) { fake.changed.isNotEmpty() }
-        assertEquals(listOf(mapOf("chain" to "input")), fake.added.toList())
+        assertEquals(listOf(mapOf("chain" to "input", "disabled" to "no")), fake.added.toList())
         assertEquals(listOf("*99" to mapOf<String, String?>("chain" to "output")), fake.changed.toList())
     }
 

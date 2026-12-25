@@ -19,7 +19,7 @@ internal class LinuxProxyDante(private val root: Root, private val tools: suspen
             commands = listOf("up", "down"), run = { command, _ -> ProxyService(root, tools, server().first).bring(command); emptyList() }, present = ::dante,
         ),
         "proxy/dante/rule" to HostTable(
-            RULE_FIELDS, { state().rules().mapIndexed { index, rule -> Item("${index + 1}", rule.row()) } }, slow = true, arguments = { RULE_ARGUMENTS },
+            RULE_FIELDS, { state().rules() }, slow = true, arguments = { RULE_ARGUMENTS },
             add = ::addRule, set = ::setRule, remove = ::removeRules, move = ::moveRules, present = ::dante,
         ),
         "proxy/dante/user" to HostTable(
@@ -57,13 +57,13 @@ internal class LinuxProxyDante(private val root: Root, private val tools: suspen
     private suspend fun addRule(values: Map<String, String>): String {
         val rule = danteRule(values["kind"].orEmpty(), values["action"].orEmpty(), values["from"].orEmpty(), values["to"].orEmpty(), values["options"] ?: RULE_LOG)
         var id = ""
-        edit { text -> id = "${text.insert(rule)}" }
+        edit { text -> id = text.insert(rule) }
         return id
     }
 
     private suspend fun setRule(id: String?, changes: Map<String, String?>) = edit { text ->
         val rules = text.rules()
-        val number = numbers(rules.size, listOf(id.orEmpty())).single()
+        val number = numbers(text, listOf(id.orEmpty())).single()
         val old = rules[number - 1]
         val rule = danteRule(
             changes["kind"] ?: old.kind, changes["action"] ?: old.action, changes["from"] ?: old.from, changes["to"] ?: old.to,
@@ -74,16 +74,16 @@ internal class LinuxProxyDante(private val root: Root, private val tools: suspen
 
     private suspend fun removeRules(ids: List<String>) = edit { text ->
         val rules = text.rules()
-        val gone = numbers(rules.size, ids)
+        val gone = numbers(text, ids)
         text.replace(rules.mapIndexed { index, rule -> rule.takeIf { index + 1 !in gone } })
     }
 
     // the rules keep the places of the file the rules had and take them in the new order
     private suspend fun moveRules(ids: List<String>, before: String?) = edit { text ->
         val rules = text.rules()
-        val moved = numbers(rules.size, ids)
+        val moved = numbers(text, ids)
         val order = rules.indices.map { it + 1 }.filter { it !in moved }.toMutableList()
-        val at = before?.let { numbers(rules.size, listOf(it)).single() }?.let { order.indexOf(it) }?.takeIf { it >= 0 } ?: order.size
+        val at = before?.let { numbers(text, listOf(it)).single() }?.let { order.indexOf(it) }?.takeIf { it >= 0 } ?: order.size
         order.addAll(at, moved)
         text.replace(order.map { rules[it - 1] })
     }
@@ -129,7 +129,7 @@ $$PASSWORD""",
         // the method username checks a password against /etc/shadow, which the user of privileged operations reads only as root, and
         // Debian gives proxy there
         if (text.username() && text.values("user.privileged") != listOf("root")) text.set("user.privileged", listOf("root"))
-        if (text.text() != before) ProxyService(root, tools, name).rewrite(conf, before, text.text(), running(host.state), "644", "$name -V -f ${quote(conf)} 2>&1")
+        if (text.text() != before) ProxyService(root, tools, name).rewrite(conf, before, text.text(), running(host.state), "644", danteFileCheck(name, conf))
     }
 }
 
@@ -144,7 +144,7 @@ internal class DanteRule(val kind: String, val action: String, val from: String,
 // what the host has of Dante at one read: the state of its service, its config file and version, its lines without comments and the
 // accounts of its users
 internal class DanteState(val state: String, val autostart: Boolean, val config: String?, val version: String, private val text: DanteText, val users: List<String>) {
-    fun rules() = text.rules()
+    fun rules() = text.known().zip(text.rules()) { id, rule -> Item(id, rule.row()) }
 
     fun row(): Item? = config?.let { file ->
         Item("dante", linkedMapOf("state" to state, "autostart" to "$autostart", "version" to version, "config" to file) + DANTE_KEYS.mapValues { (_, key) -> text.values(key).joinToString("; ") })
@@ -227,6 +227,8 @@ internal class DanteText(text: String) {
         DanteRule(kind, action, route.substringAfter("from:").substringBefore("to:").trim(), route.substringAfter("to:", "").trim(), body.filter { it != route })
     }
 
+    fun known() = knownBy(rules().map { it.row().values.joinToString(" ") })
+
     // the rules in their places in the file, each one given in its place or left out where it is null
     fun replace(rules: List<DanteRule?>) {
         val ranges = ruleBlocks()
@@ -241,7 +243,7 @@ internal class DanteText(text: String) {
         lines = out
     }
 
-    fun insert(rule: DanteRule): Int {
+    fun insert(rule: DanteRule): String {
         val rules = rules()
         val ranges = ruleBlocks()
         val catchAll = rules.indexOfFirst { it.kind == rule.kind && it.from == ANY && it.to == ANY }
@@ -253,12 +255,11 @@ internal class DanteText(text: String) {
             else -> end()
         }
         lines = lines.toMutableList().also { it.addAll(at, rule.lines()) }
-        return ruleBlocks().indexOfFirst { it.first == at } + 1
+        return known()[ruleBlocks().indexOfFirst { it.first == at }]
     }
 }
 
-private fun numbers(count: Int, ids: List<String>) =
-    ids.map { id -> id.toIntOrNull()?.takeIf { it in 1..count } ?: throw DeviceException(ErrorCategory.MissingItem, "Dante has no rule $id") }
+private fun numbers(text: DanteText, ids: List<String>) = placesOf(ids, text.known(), "Dante has no rule")
 
 private fun danteRule(kind: String, action: String, from: String, to: String, options: String): DanteRule {
     if (kind !in listOf("client", "socks")) throw DeviceException(ErrorCategory.ArgumentValue, "kind: $kind is not a value it takes")
@@ -325,6 +326,14 @@ private val RULE_ARGUMENTS = listOf(
     Argument("options", ValueType.Text(), optional = true, default = RULE_LOG, placeholder = "log: error connect disconnect; socksmethod: username"),
 )
 private val DANTE_USER_ARGUMENTS = listOf(Argument("name", ValueType.Text(), fixed = true), Argument("password", ValueType.Secret, optional = true))
+
+// Dante says what is wrong with its file where the logoutput of that file goes, on Debian to syslog alone: a file it refused without a word
+// is checked again as a copy with stderr there
+internal fun danteFileCheck(name: String, conf: String) = $$"""o=$($$name -V -f $$conf 2>&1); r=$?
+if [ $r != 0 ] && [ -z "$o" ] && t=$(mktemp); then
+sed 's/^[[:space:]]*logoutput[[:space:]]*:.*/logoutput: stderr/' $$conf > "$t"; o=$($$name -V -f "$t" 2>&1 | sed "s#$t#$$conf#g"); rm -f "$t"
+fi
+printf '%s\n' "$o"; exit $r"""
 
 private fun danteState(name: String, conf: String) = $$"""c=$$conf
 [ -f "$c" ] || exit 0

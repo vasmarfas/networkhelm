@@ -2,6 +2,7 @@ package com.vasmarfas.networkhelm.miknative
 
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
+import com.vasmarfas.networkhelm.packs.NATIVE_NO_KEY
 import com.vasmarfas.networkhelm.packs.PackNativeField
 
 private const val WORD = 0xFFFFFFFFL
@@ -11,15 +12,19 @@ private const val KIBI = 1024L
 private val yes = setOf("true", "yes", "on", "1", "enabled")
 private val no = setOf("false", "no", "off", "0", "disabled")
 
+private val texts = setOf("string", "script", "multilinestring")
+
 // the fields of a request that a value typed for a native field stands for: the inverse of written(), and a flag of presence or of negation beside it
 internal fun encoded(field: PackNativeField, text: String?, resolved: Map<Long, String>?): List<Pair<Int, M2Value>> {
     if (!field.writable) throw rejected(field, "is read-only")
     val fields = ArrayList<Pair<Int, M2Value>>()
-    var body = if (field.kind == "tags") text else text?.trim()
+    // a space at the end of a password is a part of it
+    val whole = field.kind == "tags" || field.kind in texts
+    var body = if (whole) text else text?.trim()
     field.negation?.let { key ->
         val negated = body?.startsWith("!") == true
         fields += key to M2Value.Bool(negated)
-        if (negated) body = body.drop(1).trim()
+        if (negated) body = body.drop(1).let { if (whole) it else it.trim() }
     }
     field.flag?.let { key ->
         fields += key to M2Value.Bool(!body.isNullOrEmpty())
@@ -34,6 +39,7 @@ internal fun encoded(field: PackNativeField, text: String?, resolved: Map<Long, 
 internal fun cleared(field: PackNativeField): List<Pair<Int, M2Value>> {
     if (field.kind == "union") return field.members.flatMap(::cleared).distinctBy { (key, value) -> key to M2Message.typeOf(value) }
     if (field.kind == "tuple") return field.parts.flatMap(::cleared)
+    field.unset?.let { return listOf(field.key to wire(field, it)) }
     val empty = when (field.letter) {
         "b" -> M2Value.Bool(false)
         "u" -> M2Value.U32(0)
@@ -52,7 +58,12 @@ internal fun cleared(field: PackNativeField): List<Pair<Int, M2Value>> {
         else -> throw rejected(field, "cannot be taken off")
     }
     val second = field.pair ?: return listOf(field.key to empty)
-    return listOf(field.key to empty, second to if (field.kind == "network6") M2Value.U32(0) else empty)
+    val beside = when (field.kind) {
+        "network6" -> M2Value.U32(0)
+        "multinetwork6" -> M2Value.U32s(LongArray(0))
+        else -> empty
+    }
+    return listOf(field.key to empty, second to beside)
 }
 
 // a value with a second number beside it, the mask of a network or the top of a range, takes two keys of the request
@@ -74,36 +85,80 @@ private fun valued(field: PackNativeField, text: String, resolved: Map<Long, Str
         }
         field.kind == "multi" -> listOf(field.key to M2Value.Messages(listed(text).map { element -> M2Message(encoded(field.parts.single(), element, resolved).map { M2Field(it.first, it.second) }) }))
         // the parts of a tuple stand in the text as the reader joins them, Nth of a rule as 3 1
-        field.kind == "tuple" -> {
-            val texts = text.split(field.separator?.trim()?.ifEmpty { null } ?: " ").map { it.trim() }.filter { it.isNotEmpty() }
-            if (texts.size != field.parts.size) throw rejected(field, "takes ${field.parts.size} values, not \"$text\"")
-            field.parts.zip(texts).flatMap { (part, typed) -> valued(part, typed, resolved) }
-        }
+        field.kind == "tuple" -> shared(field, field.parts, text.trim(), resolved)
+        // an address of a list is the whole message of its element
+        field.key == NATIVE_NO_KEY -> addressOf(field, text, resolved)
         second == null -> listOf(field.key to scalar(field, text, resolved))
         field.kind == "macnetwork" -> listOf(
             field.key to M2Value.Raw(macOf(field, text.substringBefore('/'))),
             second to M2Value.Raw(if ('/' in text) macOf(field, text.substringAfter('/')) else ByteArray(6) { -1 }),
         )
-        field.kind == "numberrange" -> bounds(field, text).let { (low, high) -> listOf(field.key to wire(field, low), second to wire(field, high)) }
+        field.kind == "numberrange" || field.kind == "bignumberrange" -> bounds(field, text).let { (low, high) -> listOf(field.key to wire(field, low), second to wire(field, high)) }
         field.kind == "network" -> network(field, text).let { (address, other) -> listOf(field.key to M2Value.U32(address), second to M2Value.U32(other)) }
         // a flag named alone is up, one behind ! is down, and the mask holds every flag the text names, as syn,!ack of a rule
         field.kind == "multitristate" -> listed(text).fold(0L to 0L) { (up, named), word ->
             val bit = bits(field, word.removePrefix("!").trim())
             (if (word.startsWith("!")) up else up or bit) to (named or bit)
         }.let { (up, named) -> listOf(field.key to M2Value.U32(up), second to M2Value.U32(named)) }
-        field.kind == "network6" -> listOf(
-            field.key to M2Value.Address6(ipv6Of(field, text.substringBefore('/'))),
-            second to M2Value.U32(prefixOf(field, text.substringAfter('/', IPV6_BITS.toString()), IPV6_BITS)),
-        )
+        field.kind == "network6" -> network6(field, text).let { (address, length) -> listOf(field.key to M2Value.Address6(address), second to M2Value.U32(length)) }
+        field.kind == "multinetwork" -> listed(text).map { network(field, it) }.let { ends ->
+            listOf(field.key to M2Value.U32s(ends.map { it.first }.toLongArray()), second to M2Value.U32s(ends.map { it.second }.toLongArray()))
+        }
+        field.kind == "multinetwork6" -> listed(text).map { network6(field, it) }.let { networks ->
+            listOf(field.key to M2Value.Address6s(networks.map { it.first }), second to M2Value.U32s(networks.map { it.second }.toLongArray()))
+        }
+        // the topics a rule of the log takes lie under one key and those behind ! under the other, firewall,!debug
+        field.kind == "multitristatearray" -> listed(text).partition { !it.startsWith("!") }.let { (taken, left) ->
+            listOf(
+                field.key to M2Value.U32s(taken.map { number(field, it, resolved) }.toLongArray()),
+                second to M2Value.U32s(left.map { number(field, it.drop(1), resolved) }.toLongArray()),
+            )
+        }
         else -> listOf(field.key to scalar(field, text, resolved))
     }
 }
+
+// each part takes as many words as its value has, greater than 5 is a name of two words and a number, and the last one takes the rest, 1:2 of 65001:1:2
+private fun shared(field: PackNativeField, parts: List<PackNativeField>, text: String, resolved: Map<Long, String>?): List<Pair<Int, M2Value>> {
+    val part = parts.first()
+    if (parts.size == 1) return valued(part, text, resolved.of(part))
+    var failure: DeviceException? = null
+    for (mark in marks(field)) {
+        var at = text.indexOf(mark, 1)
+        while (at > 0 && at + mark.length < text.length) {
+            try {
+                return valued(part, text.take(at).trim(), resolved.of(part)) + shared(field, parts.drop(1), text.drop(at + mark.length).trim(), resolved)
+            } catch (e: DeviceException) {
+                if (e.category != ErrorCategory.ArgumentValue) throw e
+                failure = failure ?: e
+            }
+            at = text.indexOf(mark, at + mark.length)
+        }
+    }
+    // the last parts may be left out, as Sub AS of an AS
+    if (failure == null && parts.drop(1).all { it.optional }) return valued(part, text, resolved.of(part))
+    throw failure ?: rejected(field, "takes ${field.parts.size} values, not \"$text\"")
+}
+
+// a blank alone does not tell how to write the pair, so it is also taken as the console writes it: 12M/30M of a queue and 2,1 of Nth
+private fun marks(field: PackNativeField): List<String> {
+    val own = field.separator?.trim()
+    return when {
+        !own.isNullOrEmpty() -> listOf(own)
+        own != null -> listOf(" ", "/")
+        field.parts.all { it.kind == "number" } -> listOf(" ", ",")
+        else -> listOf(" ")
+    }
+}
+
+// the names are of the table a shape refers to: the address that stands beside a pool in one field takes none of them
+private fun Map<Long, String>?.of(shape: PackNativeField) = takeIf { shape.refers != null || shape.members.isNotEmpty() || shape.parts.isNotEmpty() }
 
 // the member of a union that takes the text: a name of its list, or else a value of its own kind, an IPv4 or IPv6 network with its mask
 private fun member(field: PackNativeField, text: String, resolved: Map<Long, String>?): List<Pair<Int, M2Value>> {
     for (member in field.members) {
         try {
-            return valued(member, text, resolved)
+            return valued(member, text, resolved.of(member))
         } catch (e: DeviceException) {
             if (e.category != ErrorCategory.ArgumentValue) throw e
         }
@@ -112,12 +167,18 @@ private fun member(field: PackNativeField, text: String, resolved: Map<Long, Str
 }
 
 private fun scalar(field: PackNativeField, text: String, resolved: Map<Long, String>?): M2Value = when (field.kind) {
-    "string", "script" -> M2Value.Text(text)
+    in texts -> M2Value.Text(text)
     // a group is opened by the flag under its id, as Connection Limit of a rule
     "bool", "flag", "group" -> flag(field, text)
     // a list of ranges goes out as the pairs of their ends, a single port as a pair of equal numbers
     "numberrangelist", "multinumberrange" -> M2Value.U32s(listed(text).flatMap { bounds(field, it).toList() }.toLongArray())
+    // so do a list of networks, an address and its mask or the last address, and the hours of a day
+    "multinetwork" -> M2Value.U32s(listed(text).flatMap { network(field, it).toList() }.toLongArray())
+    "multiintervalrange" -> M2Value.U32s(listed(text).flatMap { hours(field, it) }.toLongArray())
     "macaddr" -> M2Value.Raw(macOf(field, text))
+    "multimacaddr" -> M2Value.Raws(listed(text).map { macOf(field, it) })
+    "raw" -> M2Value.Raw(hexOf(field, text))
+    "multiraw" -> M2Value.Raws(listed(text).map { hexOf(field, it) })
     "ip6addr" -> M2Value.Address6(ipv6Of(field, text))
     "multistring" -> M2Value.Texts(listed(text))
     "multiip6addr" -> M2Value.Address6s(listed(text).map { ipv6Of(field, it) })
@@ -174,14 +235,16 @@ private fun numberOf(field: PackNativeField, text: String, resolved: Map<Long, S
 
 private fun number(field: PackNativeField, text: String, resolved: Map<Long, String>?): Long {
     val digits = text.trim()
-    return (if (digits.startsWith("0x")) digits.drop(2).toLongOrNull(16) else digits.toLongOrNull())
-        ?: named(field, digits, resolved)
+    return named(field, digits, resolved)
+        ?: (if (digits.startsWith("0x")) digits.drop(2).toLongOrNull(16) else digits.toLongOrNull())
         ?: throw rejected(field, "takes a number, not \"$text\"")
 }
 
 // a name of the list the field offers stands for its number, in the static map of the node or in the table the node refers to
-private fun named(field: PackNativeField, text: String, resolved: Map<Long, String>?): Long? =
-    (field.names.entries + resolved?.entries.orEmpty()).firstOrNull { it.value.equals(text, ignoreCase = true) }?.key
+private fun named(field: PackNativeField, text: String, resolved: Map<Long, String>?): Long? = (field.names.entries + resolved?.entries.orEmpty()).called(text)
+
+// the router tells LAN and lan apart, so a name that differs in case is taken only where there is no other
+private fun Collection<Map.Entry<Long, String>>.called(name: String): Long? = (firstOrNull { it.value == name } ?: firstOrNull { it.value.equals(name, ignoreCase = true) })?.key
 
 private fun bits(field: PackNativeField, text: String): Long = listed(text).fold(0L) { mask, word ->
     val bit = named(field, word, null) ?: word.toLongOrNull() ?: throw rejected(field, "has no flag \"$word\"")
@@ -249,6 +312,12 @@ private fun macOf(field: PackNativeField, text: String): ByteArray {
     return ByteArray(6) { at -> parts[at].takeIf { it.length in 1..2 }?.toIntOrNull(16)?.toByte() ?: throw rejected(field, "takes an address like 00:0C:42:AA:BB:CC, not \"$text\"") }
 }
 
+private fun hexOf(field: PackNativeField, text: String): ByteArray {
+    val digits = text.trim().removePrefix("0x")
+    if (digits.length % 2 != 0 || digits.any { it !in "0123456789abcdefABCDEF" }) throw rejected(field, "takes pairs of hexadecimal digits like 0A1B, not \"$text\"")
+    return ByteArray(digits.length / 2) { at -> digits.substring(at * 2, at * 2 + 2).toInt(16).toByte() }
+}
+
 private fun ipv6Of(field: PackNativeField, text: String): ByteArray {
     val halves = text.trim().split("::")
     fun groups(part: String): List<Int>? = if (part.isEmpty()) emptyList() else part.split(':').map { group -> group.takeIf { it.length in 1..4 }?.toIntOrNull(16) ?: return null }
@@ -303,8 +372,17 @@ private fun bounds(field: PackNativeField, text: String): Pair<Long, Long> {
     }
 }
 
+// 8h-21h, both ends in seconds from the start of the day
+private fun hours(field: PackNativeField, text: String): List<Long> {
+    val ends = text.split(field.separator ?: "-").map { interval(field, it) / 1_000 }
+    return if (ends.size == 2) ends else throw rejected(field, "takes a range like 8h-21h, not \"$text\"")
+}
+
 private fun prefixOf(field: PackNativeField, text: String, most: Int): Long =
     text.trim().toIntOrNull()?.takeIf { it in 0..most }?.toLong() ?: throw rejected(field, "takes a prefix length up to $most, not \"$text\"")
+
+private fun network6(field: PackNativeField, text: String): Pair<ByteArray, Long> =
+    ipv6Of(field, text.substringBefore('/')) to prefixOf(field, text.substringAfter('/', IPV6_BITS.toString()), IPV6_BITS)
 
 // the address and the mask in the byte order of the address; with a range the first and the last address
 private fun network(field: PackNativeField, text: String): Pair<Long, Long> {
@@ -341,7 +419,7 @@ private fun addressOf(field: PackNativeField, text: String, resolved: Map<Long, 
     val groups = rest.split(':')
     val fields = ArrayList<Pair<Int, M2Value>>()
     // a word that names an interface of the router is that interface, as the console takes gateway=ether1
-    val named = resolved?.entries?.firstOrNull { it.value.equals(rest, ignoreCase = true) }?.key?.takeIf { interfaceName.isEmpty() }
+    val named = resolved?.entries?.called(rest)?.takeIf { interfaceName.isEmpty() }
     when {
         rest.isEmpty() && interfaceName.isNotEmpty() -> Unit
         rest.isEmpty() -> throw rejected(field, "takes an address")
@@ -349,12 +427,13 @@ private fun addressOf(field: PackNativeField, text: String, resolved: Map<Long, 
         groups.size == 6 && groups.all { it.length == 2 } -> fields += ADDRESS_MAC to M2Value.Raw(macOf(field, rest))
         groups.size > 2 -> fields += ADDRESS_V6 to M2Value.Address6(ipv6Of(field, rest))
         named != null -> fields += ADDRESS_INTERFACE to M2Value.U32(named)
+        // 65001:7 is a route distinguisher or a target of routes
+        groups.size == 2 -> fields += ADDRESS_DISTINGUISHER to M2Value.Text(rest)
         else -> fields += ADDRESS_NAME to M2Value.Text(rest)
     }
     if (length.isNotEmpty()) fields += ADDRESS_LENGTH to M2Value.U32(prefixOf(field, length, IPV6_BITS))
     if (interfaceName.isNotEmpty()) {
-        val number = interfaceName.toLongOrNull() ?: resolved?.entries?.firstOrNull { it.value.equals(interfaceName, ignoreCase = true) }?.key
-            ?: throw rejected(field, "has no interface \"$interfaceName\"")
+        val number = resolved?.entries?.called(interfaceName) ?: interfaceName.toLongOrNull() ?: throw rejected(field, "has no interface \"$interfaceName\"")
         fields += ADDRESS_INTERFACE to M2Value.U32(number)
     }
     if (vrf.isNotEmpty()) fields += ADDRESS_VRF to M2Value.U32(vrf.toLongOrNull() ?: throw rejected(field, "takes a number after @, not \"$vrf\""))

@@ -49,7 +49,8 @@ internal class LinuxProxy(
                 id,
                 linkedMapOf(
                     "name" to kind.title, "installed" to "${kind.tools.any { it in present }}",
-                    "state" to (states.firstOrNull { it.firstOrNull() !in IDLE }?.firstOrNull() ?: states.firstOrNull()?.firstOrNull().orEmpty()),
+                    // OpenRC knows nothing of a service by the name another distribution gives it
+                    "state" to (states.firstOrNull { it.firstOrNull() !in IDLE } ?: states.firstOrNull { it.firstOrNull() != "unknown" } ?: states.firstOrNull())?.firstOrNull().orEmpty(),
                     "autostart" to "${states.any { it.getOrNull(1) == "enabled" }}", "ports" to ports.joinToString(", "),
                     "config" to kind.configs.firstOrNull { it in configs }.orEmpty(), "packages" to (manager?.let { kind.packages[it] } ?: kind.release.orEmpty()),
                 ),
@@ -205,21 +206,22 @@ if rc-service $name status >/dev/null 2>&1; then rc-service $name restart; fi
 fi"""
 
 // a service of a proxy under systemd or OpenRC; one not active 3 s after its start failed, and the end of its journal says why
-internal class ProxyService(private val root: Root, private val tools: suspend () -> Set<String>, private val name: String) {
-    suspend fun bring(command: String) {
+internal class ProxyService(private val root: Root, private val tools: suspend () -> Set<String>, private val name: String, private val log: String? = null) {
+    suspend fun bring(command: String, ready: String? = null) {
         val systemd = "systemctl" in tools()
-        if (command == "down") root.proxied(if (systemd) "systemctl stop $name" else "rc-service $name stop") else start(if (systemd) "systemctl start $name" else "rc-service $name start")
+        if (command == "down") root.proxied(if (systemd) "systemctl stop $name" else "rc-service $name stop") else start(if (systemd) "systemctl start $name" else "rc-service $name start", ready)
     }
 
-    suspend fun restart() = start(if ("systemctl" in tools()) "systemctl restart $name" else "rc-service $name restart")
+    suspend fun restart(ready: String? = null) = start(if ("systemctl" in tools()) "systemctl restart $name" else "rc-service $name restart", ready)
 
-    // a file the service reads at its start, through the check it has: a running service starts again with it, a stopped one too when
-    // asked to start, and when it does not come up the old file comes back and the service starts again with it or stays stopped
-    suspend fun rewrite(path: String, before: String, after: String, running: Boolean, mode: String, check: String = "true", start: Boolean = false) {
+    // a file the service reads at its start, through the check it has: a running service starts again with it or takes it the way given, a
+    // stopped one too when asked to start, and when it does not come up the old file comes back and the service starts again with it or
+    // stays stopped
+    suspend fun rewrite(path: String, before: String, after: String, running: Boolean, mode: String, check: String = "true", start: Boolean = false, take: suspend () -> Unit = ::restart) {
         root.write(path, after, check, mode = mode)
         if (!running && !start) return
         try {
-            restart()
+            take()
         } catch (e: DeviceException) {
             root.write(path, before, "true", mode = mode)
             try {
@@ -235,16 +237,33 @@ internal class ProxyService(private val root: Root, private val tools: suspend (
         root.proxied(if ("systemctl" in tools()) "systemctl ${if (on) "enable" else "disable"} $name" else "rc-update ${if (on) "add" else "del"} $name default")
     }
 
-    private suspend fun start(line: String) {
+    // ready is a command that succeeds once a service that is active long before it serves anyone is up, waited for 20 seconds at most
+    suspend fun start(line: String, ready: String? = null) {
         val systemd = "systemctl" in tools()
         val active = if (systemd) "systemctl is-active -q $name" else "rc-service $name status >/dev/null 2>&1"
-        val journal = if (systemd) "journalctl -u $name -n 12 --no-pager -o cat" else "tail -n 12 /var/log/messages"
-        val result = root.exec("$line >/dev/null 2>&1; sleep 3; if $active; then exit 0; fi; $journal 2>/dev/null; exit 1")
+        val journal = log ?: if (systemd) "journalctl -u $name -n 12 --no-pager -o cat" else "grep -F $name /var/log/messages | tail -n 12"
+        val wait = if (ready == null) "" else "n=0; while $active && ! $ready && [ \$n -lt 20 ]; do sleep 1; n=\$((n+1)); done; "
+        val up = if (ready == null) active else "$active && $ready"
+        val result = root.exec("$line >/dev/null 2>&1; sleep 3; ${wait}if $up; then exit 0; fi; $journal 2>/dev/null; exit 1")
         if (result.exitStatus != 0) throw DeviceException(ErrorCategory.Api, "$name did not start: ${proxyHidden(result.output.trim()).ifEmpty { "exit ${result.exitStatus}" }}")
     }
 }
 
 internal fun running(state: String) = state == "active" || state == "started"
+
+// a rule goes by its text, a twin by its count as well: a number goes to another rule once one above it comes, goes or moves
+internal fun knownBy(texts: List<String>): List<String> {
+    val seen = HashMap<String, Int>()
+    return texts.map { text ->
+        val count = (seen[text] ?: 0) + 1
+        seen[text] = count
+        if (count == 1) text else "$text#$count"
+    }
+}
+
+// the places of the ids among those of the list, counted from 1
+internal fun placesOf(ids: List<String>, known: List<String>, missing: String): List<Int> =
+    ids.map { id -> (known.indexOf(id) + 1).takeIf { it > 0 } ?: throw DeviceException(ErrorCategory.MissingItem, "$missing $id") }
 
 // a command as root on the files of proxies: what it says when it fails comes with the passwords in it masked
 internal suspend fun Root.proxied(command: String, input: String? = null): String {
@@ -264,7 +283,7 @@ private val PROXY_SECRETS = listOf(
     Regex("(proxy_password\\s*=).*") to "\$1 (hidden)",
     Regex("(cachemgr_passwd\\s+)\\S+") to "\$1(hidden)",
     Regex("(:[A-Z]{2}:)[^\\s\"]+") to "\$1(hidden)",
-    Regex("(\"(?:password|uuid|id|private_key|privateKey|psk)\"\\s*:\\s*\")[^\"]*\"") to "\$1(hidden)\"",
+    Regex("(\"(?:password|uuid|id|private_key|privateKey|psk)\"\\s*:\\s*\")[^\"\\\\]*(?:\\\\.[^\"\\\\]*)*\"") to "\$1(hidden)\"",
 )
 
 // the same masks on the host, for what a check prints
@@ -272,10 +291,10 @@ internal const val PROXY_MASK = """sed -e 's/\(login=\)[^[:space:]]*/\1(hidden)/
     """-e 's/\([Bb][Aa][Ss][Ii][Cc][Aa][Uu][Tt][Hh][[:space:]][[:space:]]*[^[:space:]][^[:space:]]*\)[[:space:]].*/\1 (hidden)/' """ +
     """-e 's/^\([[:space:]]*[Uu][Pp][Ss][Tt][Rr][Ee][Aa][Mm][[:space:]].*[[:space:]][^[:space:]:@]*:\)[^@[:space:]]*@/\1(hidden)@/' """ +
     """-e 's/\(proxy_password[[:space:]]*=\).*/\1 (hidden)/' -e 's/\(cachemgr_passwd[[:space:]][[:space:]]*\)[^[:space:]]*/\1(hidden)/' """ +
-    """-e 's/\("password"[[:space:]]*:[[:space:]]*"\)[^"]*"/\1(hidden)"/g' -e 's/\("uuid"[[:space:]]*:[[:space:]]*"\)[^"]*"/\1(hidden)"/g' -e 's/\("id"[[:space:]]*:[[:space:]]*"\)[^"]*"/\1(hidden)"/g' -e 's/\("private_key"[[:space:]]*:[[:space:]]*"\)[^"]*"/\1(hidden)"/g' -e 's/\("privateKey"[[:space:]]*:[[:space:]]*"\)[^"]*"/\1(hidden)"/g' -e 's/\("psk"[[:space:]]*:[[:space:]]*"\)[^"]*"/\1(hidden)"/g'"""
+    """-e 's/\("password"[[:space:]]*:[[:space:]]*"\)[^"\\]*\(\\.[^"\\]*\)*"/\1(hidden)"/g' -e 's/\("uuid"[[:space:]]*:[[:space:]]*"\)[^"\\]*\(\\.[^"\\]*\)*"/\1(hidden)"/g' -e 's/\("id"[[:space:]]*:[[:space:]]*"\)[^"\\]*\(\\.[^"\\]*\)*"/\1(hidden)"/g' -e 's/\("private_key"[[:space:]]*:[[:space:]]*"\)[^"\\]*\(\\.[^"\\]*\)*"/\1(hidden)"/g' -e 's/\("privateKey"[[:space:]]*:[[:space:]]*"\)[^"\\]*\(\\.[^"\\]*\)*"/\1(hidden)"/g' -e 's/\("psk"[[:space:]]*:[[:space:]]*"\)[^"\\]*\(\\.[^"\\]*\)*"/\1(hidden)"/g'"""
 
 // the state of a service and whether it starts at boot, as systemd or OpenRC tell them: active enabled, stopped disabled
-internal const val SERVICE_STATE = $$"""s() { x=$(systemctl is-active "$1" 2>/dev/null); [ -n "$x" ] || x=$(rc-service "$1" status 2>/dev/null | sed -n 's/.*status: *//p'); y=$(systemctl is-enabled "$1" 2>/dev/null); [ ! -e "/etc/runlevels/default/$1" ] || y=enabled; echo "${x:-unknown} ${y:-disabled}"; }"""
+internal const val SERVICE_STATE = $$"""s() { x=$(systemctl is-active "$1" 2>/dev/null); [ -n "$x" ] || x=$(rc-service "$1" status 2>&1 | sed -n 's/.*status: *//p'); y=$(systemctl is-enabled "$1" 2>/dev/null); [ ! -e "/etc/runlevels/default/$1" ] || y=enabled; echo "${x:-unknown} ${y:-disabled}"; }"""
 
 internal const val SQUID_CONF = "/etc/squid/squid.conf"
 

@@ -124,6 +124,21 @@ class LinuxNetworkConfigTest {
         assertEquals(ErrorCategory.MissingItem, assertFailsWith<DeviceException> { config.removeAddress("eth0", "192.0.2.5/24") }.category)
     }
 
+    // ifup makes eth0.10 by its name before the commands of pre-up, and one that fails there leaves the VLAN without its addresses
+    @Test
+    fun aVlanIfupHasMadeByItsNameIsNotMadeAgain() = runTest {
+        val start = "auto lo\niface lo inet loopback\n\nauto eth0\niface eth0 inet dhcp\n"
+        val host = Host(
+            listOf("PATH=\$PATH:/usr/sbin:/sbin ifup --version" to "ifup version 0.8.44\n--nh-file-- /etc/network/interfaces\n$start\n"),
+            mutableMapOf("/etc/network/interfaces" to start),
+        )
+        config(host, "ifup").addLink("vlan", "eth0.10", "eth0", 10)
+        assertEquals(
+            "$start\nauto eth0.10\niface eth0.10 inet manual\n    pre-up ip link show eth0.10 >/dev/null 2>&1 || ip link add link eth0 name eth0.10 type vlan id 10\n    post-down ip link del eth0.10\n",
+            host.files["/etc/network/interfaces"],
+        )
+    }
+
     @Test
     fun systemdNetworkdTakesADropInBesideTheFileOfTheInterface() = runTest {
         val pve = "[Match]\nName = eth0\n\n[Network]\nDescription = Interface eth0 autoconfigured by PVE\nDHCP = ipv4\nIPv6AcceptRA = false\n"
@@ -160,6 +175,11 @@ class LinuxNetworkConfigTest {
         config.addAddress("eth2", "192.0.2.7/24")
         assertEquals("[Match]\nName=eth2\n", host.files["/etc/systemd/network/00-networkhelm-eth2.network"])
         assertEquals("[Address]\nAddress=192.0.2.7/24\n", host.files["/etc/systemd/network/00-networkhelm-eth2.network.d/networkhelm.conf"])
+
+        // a bridge without ports has no carrier and gets its address all the same
+        config.addLink("bridge", "br-rd", "", null)
+        assertEquals("[NetDev]\nName=br-rd\nKind=bridge\n", host.files["/etc/systemd/network/00-networkhelm-br-rd.netdev"])
+        assertEquals("[Match]\nName=br-rd\n\n[Network]\nConfigureWithoutCarrier=yes\n", host.files["/etc/systemd/network/00-networkhelm-br-rd.network"])
 
         assertNull(config.manager("eth1"))
         assertTrue("more interfaces" in assertFailsWith<DeviceException> { config.addAddress("eth1", "192.0.2.6/24") }.message.orEmpty())

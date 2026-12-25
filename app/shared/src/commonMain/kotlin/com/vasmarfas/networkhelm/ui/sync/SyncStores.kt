@@ -59,6 +59,8 @@ internal class SyncStores(
 
     override val kinds = setOf("router", "snippet", "setting", "theme", "docker-template", "workspace", "tunnel") + SECRETS.keys + setOfNotNull("fingerprint".takeIf { trust != null })
 
+    override val lasting = setOf("setting")
+
     override fun leftOut(kind: String) = kind in out || kind in SECRETS && !withSecrets
 
     override suspend fun records(): List<Record> {

@@ -12,12 +12,12 @@ import com.vasmarfas.networkhelm.openwrt.quote
 // through squid -k parse and comes back when that fails; a running Squid takes it with squid -k reconfigure, a new cache_dir with a restart.
 // Sizes and times go with their units, as Squid takes a bare number for bytes or seconds and only warns of it
 internal class LinuxProxySquid(private val root: Root, private val tools: suspend () -> Set<String>) {
-    private val service = ProxyService(root, tools, "squid")
+    private val service = ProxyService(root, tools, "squid", SQUID_FAILURES)
 
     val tables: Map<String, HostTable> = mapOf(
         "proxy/squid" to HostTable(
             SQUID_FIELDS, { listOfNotNull(state().row()) }, settings = true, slow = true, arguments = { SQUID_ARGUMENTS }, set = ::set,
-            commands = listOf("up", "down"), run = { command, _ -> service.bring(command); emptyList() }, present = { "squid" in tools() },
+            commands = listOf("up", "down"), run = { command, _ -> service.bring(command, listens()); emptyList() }, present = { "squid" in tools() },
         ),
         "proxy/squid/access" to HostTable(
             listOf("action", "acls"), { state().access() }, slow = true, arguments = { ACCESS_ARGUMENTS }, add = ::addAccess, set = ::setAccess,
@@ -46,12 +46,14 @@ internal class LinuxProxySquid(private val root: Root, private val tools: suspen
         fields.forEach { (field, value) -> squidCheck(field, value) }
         val parent = changes.filterKeys { it in PARENT }.mapValues { (field, value) -> if (field == "parent-password") value.orEmpty() else value.orEmpty().trim() }
         parent.forEach { (field, value) -> parentCheck(field, value) }
+        val ports = fields["http-port"].orEmpty().split(SQUID_LIST).filter { it.isNotEmpty() && it !in host.ports() }
+        if (ports.isNotEmpty()) refuseTaken(ports)
         val auth = changes["auth"]?.let { it in ValueType.Flag.on }?.takeIf { it != host.auth() }
         val cache = changes["cache"]?.let { it in ValueType.Flag.on }
         val helper = if (auth == true) host.helper ?: throw DeviceException(ErrorCategory.Unsupported, "the host has no basic_ncsa_auth of Squid") else ""
         if (auth == true) root.proxied(passwdMade(PASSWD))
         if (fields.isNotEmpty() || auth != null || parent.isNotEmpty() || cache != null) {
-            edit(cacheDir = "cache-dir" in fields) { text ->
+            edit(listens(ports), cacheDir = "cache-dir" in fields) { text ->
                 fields.forEach { (field, value) -> text.put(field, value) }
                 when (auth) {
                     true -> text.authOn(helper)
@@ -65,29 +67,49 @@ internal class LinuxProxySquid(private val root: Root, private val tools: suspen
         changes["autostart"]?.let { service.autostart(it in ValueType.Flag.on) }
     }
 
-    // squid.conf read whole, as it is written, changed and written back through the check of Squid
-    private suspend fun edit(cacheDir: Boolean = false, change: (SquidText) -> Unit) {
+    private suspend fun refuseTaken(ports: List<String>) {
+        val others = parseListening(root.exec("ss -H -tulnp 2>/dev/null").output, "").filter { it["protocol"].orEmpty().startsWith("tcp") && "squid" !in it["process"].orEmpty() }
+        for (item in ports) {
+            val address = item.substringBeforeLast(':', "").removeSurrounding("[", "]")
+            val port = item.substringAfterLast(':')
+            if (others.any { it["port"] == port && (address.isEmpty() || it["address"] in listOf(address, "0.0.0.0", "::", "*")) }) {
+                throw DeviceException(ErrorCategory.ArgumentValue, "port $port is taken on the host")
+            }
+        }
+    }
+
+    // a Squid that ended over a port stays active for a while, as its master starts it again and again: it is up once it listens
+    private fun listens(ports: List<String> = emptyList()): String {
+        val sockets = ports.map { if (it.startsWith("[")) it.substringAfterLast(']') else if (':' in it) " $it" else ":$it" }
+        val each = sockets.map { " | grep -F '$it '" }.ifEmpty { listOf("") }.joinToString(" && ") { "ss -H -tlnp$it | grep -q squid" }
+        return "{ ! command -v ss >/dev/null || { $each; }; }"
+    }
+
+    // squid.conf read whole, as it is written, changed and written back through the check of Squid. The check passes an address the host does
+    // not have and a directory that cannot be made, and Squid ends over either, so after a change of the settings it is waited for
+    private suspend fun edit(ready: String? = null, cacheDir: Boolean = false, change: (SquidText) -> Unit) {
         val running = running(state().state)
         val before = root.output("cat $SQUID_CONF")
         val text = SquidText(before)
         change(text)
         if (text.text() == before) return
-        root.write(SQUID_CONF, text.text(), SQUID_CHECK, mode = "644", failed = { "FATAL" in it })
-        when {
-            cacheDir && running -> {
-                service.bring("down")
-                root.proxied("squid -N -z -f $SQUID_CONF >/dev/null")
-                service.bring("up")
+        service.rewrite(SQUID_CONF, before, text.text(), running, "644", SQUID_CHECK, start = cacheDir) {
+            when {
+                cacheDir -> {
+                    if (running) service.bring("down")
+                    root.proxied("squid -N -z -f $SQUID_CONF >/dev/null")
+                    if (running) service.bring("up", ready)
+                }
+                ready != null -> service.start(SQUID_RECONFIGURE, ready)
+                else -> root.proxied(SQUID_RECONFIGURE)
             }
-            cacheDir -> root.proxied("squid -N -z -f $SQUID_CONF >/dev/null")
-            running -> root.proxied("squid -k reconfigure -f $SQUID_CONF")
         }
     }
 
     private suspend fun addAccess(values: Map<String, String>): String {
         val line = accessLine(values["action"].orEmpty(), values["acls"].orEmpty())
         var id = ""
-        edit { text -> id = "${text.insert(HTTP_ACCESS, line, text.catchAll())}" }
+        edit { text -> id = text.insert(HTTP_ACCESS, line, text.newRule()) }
         return id
     }
 
@@ -104,7 +126,7 @@ internal class LinuxProxySquid(private val root: Root, private val tools: suspen
     private suspend fun addAcl(values: Map<String, String>): String {
         val line = aclLine(values["name"].orEmpty(), values["type"].orEmpty(), values["values"].orEmpty(), "")
         var id = ""
-        edit { text -> id = "${text.insert(ACL, line, null)}" }
+        edit { text -> id = text.insert(ACL, line, null) }
         return id
     }
 
@@ -124,6 +146,7 @@ internal class LinuxProxySquid(private val root: Root, private val tools: suspen
         val file = host.passwd ?: throw noUsers()
         if (name in host.users) throw DeviceException(ErrorCategory.ArgumentValue, "Squid has the user $name already")
         putUser(file, name, values["password"].orEmpty())
+        reread(host)
         return name
     }
 
@@ -131,14 +154,27 @@ internal class LinuxProxySquid(private val root: Root, private val tools: suspen
         val host = state()
         val file = host.passwd ?: throw noUsers()
         val name = id?.takeIf { it in host.users } ?: throw DeviceException(ErrorCategory.MissingItem, "Squid has no user $id")
-        changes["password"]?.ifEmpty { null }?.let { putUser(file, name, it) }
+        changes["password"]?.ifEmpty { null }?.let {
+            putUser(file, name, it)
+            reread(host)
+        }
     }
 
     private suspend fun removeUsers(ids: List<String>) {
-        val file = state().passwd ?: throw noUsers()
+        val host = state()
+        val file = host.passwd ?: throw noUsers()
         root.proxied(
             $$"""umask 077; t=$(mktemp) || exit 1; for u in $${ids.joinToString(" ") { quote(it) }}; do awk -F: -v u="$u" '$1 != u' $${quote(file)} > "$t" && cat "$t" > $${quote(file)} || { rm -f "$t"; exit 1; }; done; rm -f "$t"""",
         )
+        reread(host)
+    }
+
+    // Squid lets a login it knows in without a look at the file for two hours since its last request, and its helper misses the second of
+    // two changes made within a second. A reconfigure ends the login of a removed user and of an old password at once, from Squid 4 on
+    // only where authenticate_ttl is zero
+    private suspend fun reread(host: SquidState) {
+        if (!running(host.state)) return
+        if (host.value(LOGIN_TTL) == NO_TIME) root.proxied(SQUID_RECONFIGURE) else edit { it.forgetLogins() }
     }
 
     // the hash is made on the host from the input, by openssl or, on Alpine without it, by cryptpw of busybox; the file is written in place
@@ -169,12 +205,14 @@ internal class SquidState(
     // Squid takes the last line of a directive that holds one value
     fun value(key: String) = values(key).lastOrNull().orEmpty()
 
+    fun ports() = values("http_port").map { it.split(BLANKS).first() }
+
     fun auth() = values("auth_param").any { it.split(BLANKS).take(2) == listOf("basic", "program") }
 
     fun row(): Item? = if (!found) null else Item(
         "squid",
         linkedMapOf(
-            "state" to state, "autostart" to "$autostart", "version" to version, "http-port" to values("http_port").joinToString(", ") { it.split(BLANKS).first() },
+            "state" to state, "autostart" to "$autostart", "version" to version, "http-port" to ports().joinToString(", "),
             "auth" to "${auth()}", "users" to "${users.size}", "cache" to "${values("cache").none { it.split(BLANKS) == listOf("deny", "all") }}",
             "cache-dir" to values("cache_dir").joinToString("; "), "dns-nameservers" to values("dns_nameservers").flatMap { it.split(BLANKS) }.joinToString(", "),
             "access-log" to values("access_log").joinToString("; "),
@@ -187,15 +225,17 @@ internal class SquidState(
         return mapOf("parent" to words?.let { "${it[0]}:${it.getOrElse(2) { "" }}" }.orEmpty(), "parent-user" to parentUser, "parent-password" to "")
     }
 
-    fun access() = values(HTTP_ACCESS).mapIndexed { index, rest ->
+    fun access() = lines(HTTP_ACCESS) { rest ->
         val words = rest.split(BLANKS)
-        Item("${index + 1}", linkedMapOf("action" to words.first(), "acls" to words.drop(1).joinToString(" ")))
+        linkedMapOf("action" to words.first(), "acls" to words.drop(1).joinToString(" "))
     }
 
-    fun acls() = values(ACL).mapIndexed { index, rest ->
+    fun acls() = lines(ACL) { rest ->
         val words = rest.replace(COMMENT, "").split(BLANKS)
-        Item("${index + 1}", linkedMapOf("name" to words.first(), "type" to words.getOrElse(1) { "" }, "values" to words.drop(2).joinToString(" ")))
+        linkedMapOf("name" to words.first(), "type" to words.getOrElse(1) { "" }, "values" to words.drop(2).joinToString(" "))
     }
+
+    private fun lines(key: String, row: (String) -> Map<String, String>) = values(key).let { rests -> knownBy(rests).zip(rests) { id, rest -> Item(id, row(rest)) } }
 }
 
 // the clients or the sites by the bytes of the last day, week and month, as the host summed them up; a line of another kind or shape is
@@ -220,7 +260,7 @@ internal fun parseSquid(text: String): SquidState {
             mark == "--nh-squid--" -> head = rest.split(' ')
             mark == "--nh-squid-version--" -> version = rest
             mark == "--nh-squid-helper--" -> helper = rest
-            mark == "--nh-squid-parent-user--" -> parentUser = rest
+            mark == "--nh-squid-parent-user--" -> parentUser = rest.replace("%25", "%")
             mark == "--nh-squid-conf--" -> section = "conf"
             mark == "--nh-squid-users--" -> {
                 passwd = rest
@@ -248,6 +288,9 @@ private class SquidText(text: String) {
 
     private fun end() = lines.indexOfLast { it.isNotBlank() } + 1
 
+    // the lines of a directive by the ids the read gives them, which has the passwords masked
+    fun known(key: String) = knownBy(indices(key).map { proxyHidden(lines[it].trim().split(BLANKS, limit = 2).getOrElse(1) { "" }) })
+
     fun line(key: String, number: Int) = lines[indices(key)[number - 1]]
 
     fun words(key: String, number: Int) = line(key, number).trim().split(BLANKS)
@@ -262,7 +305,7 @@ private class SquidText(text: String) {
     }
 
     // a new line goes before the one of the number given; an acl without it after the last acl, before the rules, or at the end
-    fun insert(key: String, line: String, before: Int?): Int {
+    fun insert(key: String, line: String, before: Int?): String {
         val slots = indices(key)
         val at = when {
             before != null -> slots[before - 1]
@@ -270,7 +313,7 @@ private class SquidText(text: String) {
             else -> indices(HTTP_ACCESS).firstOrNull() ?: end()
         }
         lines.add(at, line)
-        return indices(key).indexOf(at) + 1
+        return known(key)[indices(key).indexOf(at)]
     }
 
     // the lines keep their places in the file and take the rules in the new order: the rules around an include stay around it
@@ -283,8 +326,18 @@ private class SquidText(text: String) {
         slots.forEachIndexed { index, slot -> lines[slot] = rules[order[index] - 1] }
     }
 
-    // the rule that takes every request, http_access deny all, closes the list, and a new rule goes before it
-    fun catchAll(): Int? = indices(HTTP_ACCESS).indexOfFirst { lines[it].trim().split(BLANKS).drop(2) == listOf("all") }.takeIf { it >= 0 }?.plus(1)
+    // the rule that takes every request, http_access deny all, closes the list
+    fun catchAll(): Int? = ruleOf(setOf("all"))
+
+    // a new rule goes before that one and before the one that lets every user in: a user Squid knows gets no further
+    fun newRule(): Int? {
+        val users = indices(ACL).map { lines[it].trim().split(BLANKS) }.filter { it.drop(2) == listOf("proxy_auth", "REQUIRED") }.map { it[1] }
+        return ruleOf(users.toSet() + "all")
+    }
+
+    // the first rule of one acl alone, one of those given
+    private fun ruleOf(acls: Set<String>): Int? =
+        indices(HTTP_ACCESS).indexOfFirst { lines[it].trim().split(BLANKS).drop(2).singleOrNull() in acls }.takeIf { it >= 0 }?.plus(1)
 
     // a directive of one value on one line, or of several values each on its line, at the place of its first line or at the end
     private fun set(key: String, values: List<String>) {
@@ -311,24 +364,27 @@ private class SquidText(text: String) {
     fun authOn(helper: String) {
         val first = indices(ACL).firstOrNull() ?: end()
         lines.addAll(first, listOf("auth_param basic program $helper $PASSWD", "auth_param basic realm proxy"))
+        forgetLogins()
         insert(ACL, "acl $USERS_ACL proxy_auth REQUIRED", null)
         insert(HTTP_ACCESS, "http_access allow $USERS_ACL", catchAll())
     }
 
-    // the first parent of cache_peer, through which never_direct sends every request; its login stays where the form leaves it, and its
-    // password where its user stays
+    fun forgetLogins() = set(LOGIN_TTL, listOf("$LOGIN_TTL $NO_TIME"))
+
+    // the first parent of cache_peer, through which never_direct sends every request; its login stays where the form leaves it, as one of
+    // login=PASS, and its password where its user stays. Squid reads %xx in a login as a character
     fun parent(target: String?, user: String?, password: String?) {
         val index = indices(PEER).firstOrNull { lines[it].trim().split(BLANKS).getOrNull(2) == "parent" }
         val words = index?.let { lines[it].trim().split(BLANKS) }.orEmpty()
-        val login = words.firstOrNull { it.startsWith("login=") }?.removePrefix("login=").orEmpty()
-        val oldUser = login.substringBefore(':', "")
+        val old = words.firstOrNull { it.startsWith("login=") }
+        val oldUser = old.orEmpty().removePrefix("login=").substringBefore(':')
         val newTarget = target ?: if (index == null) "" else "${words[1]}:${words.getOrElse(3) { "" }}"
-        val newUser = user ?: oldUser
-        val newPassword = password?.ifEmpty { null } ?: login.substringAfter(':', "").takeIf { newUser == oldUser }.orEmpty()
+        val newUser = user?.replace("%", "%25") ?: oldUser
+        val newPassword = password?.ifEmpty { null }?.replace("%", "%25") ?: old.orEmpty().substringAfter(':', "").takeIf { newUser == oldUser }.orEmpty()
+        val login = if (user == null && password.isNullOrEmpty()) old else newUser.ifEmpty { null }?.let { "login=$it:$newPassword" }
         val options = (if (index == null) listOf("0", "no-query", "default") else words.drop(4)).filterNot { it.startsWith("login=") }
         val line = newTarget.ifEmpty { null }?.let { address ->
-            (listOf(PEER, address.substringBeforeLast(':'), "parent", address.substringAfterLast(':')) + options + listOfNotNull(newUser.ifEmpty { null }?.let { "login=$it:$newPassword" }))
-                .joinToString(" ")
+            (listOf(PEER, address.substringBeforeLast(':'), "parent", address.substringAfterLast(':')) + options + listOfNotNull(login)).joinToString(" ")
         }
         when {
             index != null && line != null -> lines[index] = line
@@ -348,16 +404,13 @@ private class SquidText(text: String) {
     fun authOff() {
         lines.removeAll { line ->
             val words = line.trim().split(BLANKS)
-            words.take(2) == listOf("auth_param", "basic") || words.take(2) == listOf(ACL, USERS_ACL) || words.first() == HTTP_ACCESS && words.any { it.removePrefix("!") == USERS_ACL }
+            words.take(2) == listOf("auth_param", "basic") || words.take(2) == listOf(ACL, USERS_ACL) || line.trim() == "$LOGIN_TTL $NO_TIME" ||
+                words.first() == HTTP_ACCESS && words.any { it.removePrefix("!") == USERS_ACL }
         }
     }
 }
 
-// the numbers of the rows, each a line of the directive the file has
-private fun numbers(text: SquidText, key: String, ids: List<String>): List<Int> {
-    val count = text.indices(key).size
-    return ids.map { id -> id.toIntOrNull()?.takeIf { it in 1..count } ?: throw DeviceException(ErrorCategory.MissingItem, "Squid has no rule $id") }
-}
+private fun numbers(text: SquidText, key: String, ids: List<String>) = placesOf(ids, text.known(key), "Squid has no rule")
 
 private fun accessLine(action: String, acls: String): String {
     if (action !in listOf("allow", "deny")) throw DeviceException(ErrorCategory.ArgumentValue, "action: $action is not a value it takes")
@@ -411,6 +464,8 @@ private const val ACL = "acl"
 private const val USERS_ACL = "networkhelm_users"
 private const val PEER = "cache_peer"
 private const val PASSWD = "/etc/squid/passwords"
+private const val LOGIN_TTL = "authenticate_ttl"
+private const val NO_TIME = "0 seconds"
 
 private val BLANKS = Regex("\\s+")
 private val SQUID_LIST = Regex("[,;\\s]+")
@@ -513,5 +568,11 @@ for g in "$f" "$f".*; do [ -f "$g" ] || continue; case "$g" in *.gz) gzip -dc "$
 END { for (k in r) print k, r[k], y[k] + 0, w[k] + 0, m[k] }' | sort -k6,6nr | awk '++n[$1] <= 500'
 true"""
 
-// squid -k parse prints each line it reads; only what failed comes back, masked, with the status of Squid
-private val SQUID_CHECK = $$"""o=$(squid -k parse -f $$SQUID_CONF 2>&1); r=$?; printf '%s\n' "$o" | grep -E 'FATAL|ERROR|Bungled' | $$PROXY_MASK; exit $r"""
+private const val SQUID_RECONFIGURE = "squid -k reconfigure -f $SQUID_CONF"
+
+// what Squid said last of a failure, in its own log or, before it has one, in the journal
+private const val SQUID_FAILURES =
+    $$"""{ tail -n 60 /var/log/squid/cache.log; journalctl -u squid -n 60 --no-pager -o cat; } 2>/dev/null | grep -aoE '(FATAL|ERROR): .*' | tac | awk '!s[$0]++' | head -n 4 | tac"""
+
+// squid -k parse prints each line it reads; only what failed comes back, masked, with the status of Squid, which may be 0 all the same
+private val SQUID_CHECK = $$"""o=$(squid -k parse -f $$SQUID_CONF 2>&1); r=$?; case "$o" in *FATAL*) r=1;; esac; printf '%s\n' "$o" | grep -E 'FATAL|ERROR|Bungled' | $$PROXY_MASK; exit $r"""

@@ -61,6 +61,28 @@ class ConsoleCallTest {
     }
 
     @Test
+    fun theStatesOfARowAreNamedInAViewOfTheirOwn() {
+        fun addresses(vararg words: String, refused: Set<String> = emptySet()) = consoleCall(
+            listOf("/ip/address/print") + words, emptySet(), mapOf("/ip/address" to refused), states = mapOf("/ip/address" to setOf("disabled", "invalid")),
+        )
+        val select = " where interface=\"ether1\""
+        val call = addresses("?interface=ether1")
+        assertEquals(whole(select) + "; " + rows("/ip/address/print as-value proplist=disabled,invalid$select"), call.line)
+        assertTrue("proplist" in call.offered)
+        assertEquals(whole(""), addresses(refused = setOf("proplist")).line)
+        assertEquals(whole(" proplist=address"), addresses("=.proplist=address").line)
+    }
+
+    @Test
+    fun aMenuWithTimesBelowASecondMakesThemTextBeforeTheyAreSerialized() {
+        fun fine(command: String) = ":local rows [$command]; " +
+            ":foreach i,row in=\$rows do={ :foreach k,v in=\$row do={ :if ([:typeof \$v] = \"time\") do={ :set (\$rows->\$i->\$k) [:tostr \$v] } } }; " +
+            ":put [:serialize to=json options=json.no-string-conversion \$rows]"
+        val call = call("/interface/bonding/print", refused = mapOf("/interface/bonding" to setOf("stats-detail", "stats")))
+        assertEquals(listOf("", " detail show-sensitive").joinToString("; ") { fine("/interface/bonding/print as-value$it") }, call.line)
+    }
+
+    @Test
     fun aMenuThatRefusesProplistIsAskedWithoutItAndStillKeepsWhatWasAskedFor() {
         fun resource(vararg refused: String) = call("/system/resource/print", "=.proplist=.id,uptime,cpu-load", refused = mapOf("/system/resource" to refused.toSet()))
         val first = resource()

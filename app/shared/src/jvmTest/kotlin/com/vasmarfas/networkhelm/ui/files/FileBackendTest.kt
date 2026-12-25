@@ -243,6 +243,23 @@ class FileBackendTest {
     }
 
     @Test
+    fun aLinkToAFolderIsDeletedAndWhatItLeadsToStays() = runTest {
+        val sftp = Sftp(mapOf(
+            "/home" to listOf(RemoteFile("site", 0, true, 1_800_000_000), RemoteFile("photos", 4, true, 1_800_000_000, link = true)),
+            "/home/site" to listOf(RemoteFile("old", 0, true, 1_800_000_000), RemoteFile("data", 9, true, 1_800_000_000, link = true)),
+            "/home/site/old" to listOf(RemoteFile("a.txt", 1, false, 1_800_000_000)),
+            "/home/site/data" to listOf(RemoteFile("keep.txt", 1, false, 1_800_000_000)),
+            "/home/photos" to listOf(RemoteFile("keep.jpg", 1, false, 1_800_000_000)),
+        ))
+        val host = router(Ssh(sftp), platform = Platform.Ssh)
+        val backend = FileBackend(host, files)
+        val listed = backend.list("home")
+        assertTrue(listed.all { it.directory }, "a link opens as the folder")
+        backend.delete(listed, listed)
+        assertEquals(listOf(listOf("home/site/old/a.txt", "home/site/old", "home/site/data", "home/site", "home/photos")), host.removed)
+    }
+
+    @Test
     fun turningSshOnSetsTheServiceAndAsksAgain() = runTest {
         var on = false
         val ssh = Ssh(Sftp(), answer = { if (on) SshReach.Open else SshReach.Off })

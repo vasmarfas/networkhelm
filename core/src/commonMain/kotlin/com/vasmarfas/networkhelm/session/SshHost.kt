@@ -8,6 +8,8 @@ import com.vasmarfas.networkhelm.model.DeviceInfo
 import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.Filter
 import com.vasmarfas.networkhelm.model.Item
+import com.vasmarfas.networkhelm.model.LINK_LOST
+import com.vasmarfas.networkhelm.model.LinkState
 import com.vasmarfas.networkhelm.model.ListEvent
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.MenuSchema
@@ -17,10 +19,12 @@ import com.vasmarfas.networkhelm.model.SafeModeKind
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.model.matches
 import com.vasmarfas.networkhelm.ssh.ExecResult
+import com.vasmarfas.networkhelm.ssh.KeptSsh
 import com.vasmarfas.networkhelm.ssh.SshAuth
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.ssh.connectSshTrusted
 import com.vasmarfas.networkhelm.transport.ByteStream
+import com.vasmarfas.networkhelm.transport.RequestOutcomeUnknownException
 import com.vasmarfas.networkhelm.transport.TrustPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -59,6 +63,7 @@ class SshHostSession(
         menuContents = false,
     )
     override val safeMode: SafeMode? = null
+    override val link: Flow<LinkState> get() = ssh.status ?: super.link
 
     private val host = LinuxHost(ssh, password, login)
     private val files = HostFiles(ssh)
@@ -75,7 +80,7 @@ class SshHostSession(
         val shown = (if (linux) host.tables[path.toString()]?.shown else null) ?: return null
         // a value the host would refuse, as a form half filled in has, makes no command yet
         return try {
-            shown(kind, ids, values, seen.value[path.toString()].orEmpty().filter { it.id in ids })
+            shown(kind, ids, emptied(values), seen.value[path.toString()].orEmpty().filter { it.id in ids })
         } catch (e: DeviceException) {
             null
         }
@@ -121,7 +126,7 @@ class SshHostSession(
         emitAll(polled(if (table?.slow == true) SLOW else pollInterval, changed) {
             if (item != null && one != null) calls { listOfNotNull(item(one)) } else calls { read(path) }.filter { filter?.matches(it) != false }
         })
-    }
+    }.outliving(ssh.status)
 
     override suspend fun get(path: MenuPath, id: String?, properties: List<String>?): Item? = if (linux || path == FILES) calls {
         val item = if (path == FILES) null else table(path)?.item
@@ -140,7 +145,7 @@ class SshHostSession(
     override suspend fun add(path: MenuPath, values: Map<String, String>): String = changing { (writable(path).add ?: throw readOnly(path))(values) }
 
     override suspend fun set(path: MenuPath, id: String?, changes: Map<String, String?>) {
-        changing { (writable(path).set ?: throw readOnly(path))(id, changes) }
+        changing { (writable(path).set ?: throw readOnly(path))(id, emptied(changes)) }
     }
 
     override suspend fun remove(path: MenuPath, ids: List<String>) {
@@ -195,8 +200,11 @@ class SshHostSession(
 
     private suspend fun writable(path: MenuPath) = calls { table(path) } ?: throw readOnly(path)
 
+    // an edit that lost the connection may have been done, and a repeat could do it twice
     private suspend fun <T> changing(block: suspend () -> T): T = try {
         calls { block() }
+    } catch (e: DeviceException) {
+        throw if (e.message == LINK_LOST) RequestOutcomeUnknownException(e) else e
     } finally {
         changed.tryEmit(Unit)
     }
@@ -225,7 +233,7 @@ class SshHostSession(
 
 // the password of the login, given with a key as well, is what sudo asks for
 suspend fun connectSshHost(host: String, port: Int, user: String, auth: SshAuth, trust: TrustPolicy, password: String? = (auth as? SshAuth.Password)?.password): SshHostSession {
-    val ssh = connectSshTrusted(host, port, user, auth, trust)
+    val ssh = KeptSsh.open { connectSshTrusted(host, port, user, auth, trust) }
     stage(Stage.Device)
     val uname = try {
         ssh.exec("uname -snrm").takeIf { it.exitStatus == 0 }?.output?.trim()?.split(' ').orEmpty()

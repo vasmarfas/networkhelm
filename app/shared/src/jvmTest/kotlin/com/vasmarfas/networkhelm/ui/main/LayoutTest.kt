@@ -40,6 +40,8 @@ import com.vasmarfas.networkhelm.session.TextStore
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -246,6 +248,89 @@ class LayoutTest {
     }
 
     @Test
+    fun aMenuLeftHalfReadIsReadAgainOnTheReturnToItsTab() = runBlocking {
+        val router = FakeRouter()
+        val asked = CompletableDeferred<Unit>()
+        var reads = 0
+        var busy = false
+        var lost = false
+        val session = object : DeviceSession by router {
+            override suspend fun packs(store: TextStore?): List<Pack> {
+                reads++
+                if (busy) {
+                    asked.complete(Unit)
+                    awaitCancellation()
+                }
+                if (lost) throw DeviceException(ErrorCategory.ConnectionLost, "the link is lost")
+                return router.packs(store)
+            }
+        }
+        val storage = MemoryStorage()
+        val tab = RouterTab(session, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        tab.openMenu()
+        busy = true
+        val reload = launch { tab.reloadStructure() }
+        asked.await()
+        reload.cancelAndJoin()
+        busy = false
+        tab.openMenu()
+        assertEquals(3, reads, "the tab was let go in the middle of a reload")
+
+        lost = true
+        tab.reloadStructure()
+        lost = false
+        tab.openMenu()
+        assertEquals(5, reads, "the link cut the reload short")
+        tab.openMenu()
+        assertEquals(5, reads)
+    }
+
+    @Test
+    fun aTabLetGoWhileItsModeChangesComesBackWithItsMenuAndWindows() = runDesktopComposeUiTest(1100, 700) {
+        Locale.setDefault(Locale.ENGLISH)
+        val storage = MemoryStorage()
+        val interfaces = Pack(
+            menu = listOf("Interfaces"),
+            window = PackWindow("Interfaces", listOf(PackTab("Interface", "native/20/1"))),
+            paths = mapOf("native/20/1" to PackPath(native = PackNative(listOf(20, 1), emptyList()))),
+        )
+        val router = FakeRouter(made = listOf(interfaces))
+        var winBox = false
+        var busy = false
+        val session = object : DeviceSession by router {
+            override fun winBoxMode(on: Boolean) {
+                winBox = on
+            }
+
+            override suspend fun ownWindows() = winBox
+
+            override suspend fun packs(store: TextStore?): List<Pack> {
+                if (busy) awaitCancellation()
+                return router.packs(store)
+            }
+        }
+        val tab = RouterTab(session, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        var settings by mutableStateOf(Settings(winBoxMode = true))
+        var kept by mutableStateOf(true)
+        setContent { CompositionLocalProvider(LocalSettings provides settings) { NetworkHelmTheme { if (kept) MainScreen(tab, onDisconnect = {}) } } }
+        waitUntil(timeoutMillis = 5_000) { tab.menu != null }
+        tab.open(MenuEntry("Interfaces", "native/20/1"))
+        waitUntil(timeoutMillis = 5_000) { runBlocking { storage.read("workspace-rd-test-id-winbox.json") }?.contains("native/20/1") == true }
+        settings = Settings()
+        waitUntil(timeoutMillis = 5_000) { !winBox && tab.menu != null && tab.workspace.windows.isEmpty() }
+
+        busy = true
+        settings = Settings(winBoxMode = true)
+        waitUntil(timeoutMillis = 5_000) { winBox && tab.menu == null }
+        kept = false
+        waitForIdle()
+        busy = false
+        kept = true
+        waitUntil(timeoutMillis = 5_000) { tab.menu != null && tab.workspace.windows.map { it.title } == listOf("Interfaces") }
+        assertTrue("native/20/1" in runBlocking { storage.read("workspace-rd-test-id-winbox.json") }.orEmpty())
+    }
+
+    @Test
     fun aWindowLeavesOutTheTabsItsRouterVersionLacks() {
         val storage = MemoryStorage()
         fun tabs(version: String): List<String> {
@@ -412,6 +497,9 @@ class LayoutTest {
         assertTrue("ping" in paths())
         assertTrue("tool/ping" !in paths())
         assertTrue("interface" in paths())
+        assertTrue(paths().none { it in setOf("interface/wifi", "interface/wireguard", "ip/vrf", "routing/table") }, "menus of RouterOS 7 only: ${paths()}")
+        val routing = tab.menu.orEmpty().single { it.title == "Routing" }.items.map { it.title }
+        assertEquals(routing.distinct(), routing, "the menu of each version stands alone")
         resume.complete(Unit)
         job.join()
         assertTrue("ping" in paths())

@@ -80,7 +80,7 @@ internal class Firewall6(private val api: KeeneticCall, private val words: () ->
         val direction = values["direction"]?.ifEmpty { null } ?: "in"
         if (face.isEmpty()) throw DeviceException(ErrorCategory.ArgumentValue, "a rule needs the interface whose traffic it filters")
         val rules = read()
-        val acl = rules.firstOrNull { it["interface"] == face && it["direction"] == direction }?.get("acl") ?: "_WEBADMIN_$face"
+        val acl = rules.firstOrNull { it["interface"] == face && it["direction"] == direction }?.get("acl") ?: newList(face, direction, rules)
         val place = rules.count { it["acl"] == acl }
         api.post(listOfNotNull(list(acl, match(values)), binding(face, acl, direction).takeIf { rules.none { it["acl"] == acl && it["interface"] == face } }))
         api.send(extras(acl, place, values, emptyMap()))

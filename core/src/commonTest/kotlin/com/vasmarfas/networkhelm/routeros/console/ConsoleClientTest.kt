@@ -8,6 +8,7 @@ import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.LinkState
 import com.vasmarfas.networkhelm.model.ListEvent
 import com.vasmarfas.networkhelm.model.MenuPath
+import com.vasmarfas.networkhelm.model.NodeKind
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.SafeModeKind
 import com.vasmarfas.networkhelm.packs.PackNative
@@ -15,6 +16,7 @@ import com.vasmarfas.networkhelm.routeros.RouterOsSession
 import com.vasmarfas.networkhelm.routeros.api.ApiConnectionClosedException
 import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
 import com.vasmarfas.networkhelm.routeros.api.ApiTrapException
+import com.vasmarfas.networkhelm.routeros.schema.PrintSchema
 import com.vasmarfas.networkhelm.session.NativeObjects
 import com.vasmarfas.networkhelm.session.NativeSide
 import com.vasmarfas.networkhelm.session.watchSettings
@@ -59,6 +61,9 @@ private class FakeConsole(stale: String = "", banner: Boolean = true, private va
     private val out = Channel<ByteArray>(Channel.UNLIMITED)
     var closed = false
 
+    override var connected = true
+    var safe = false
+
     val answers = mutableListOf<String>()
 
     val history = mutableListOf<String>()
@@ -93,6 +98,7 @@ private class FakeConsole(stale: String = "", banner: Boolean = true, private va
             return
         }
         if (bytes.contentEquals(byteArrayOf(0x18))) {
+            safe = !safe
             out.trySend(bytesOf("\r\n[tester@CHR] <SAFE> "))
             return
         }
@@ -113,8 +119,11 @@ private class FakeConsole(stale: String = "", banner: Boolean = true, private va
         }
         val script = line.removeSurrounding("{\r", "\r}").replace(";\r", "; ").replace("\r", "")
         val (begin, command, end) = checkNotNull(MARKERS.matchEntire(script)).destructured
-        // a column the handler gives as {word} is the one that word starts at in the typed line
-        val text = STOPPED_AT.replace(handler(command)) { "column ${line.indexOf(" " + it.groupValues[1]) + 2}" }
+        // a column the handler gives as {word} is the one that word starts at in the typed line, and {word=} that of the sign after it
+        val text = STOPPED_AT.replace(handler(command)) {
+            val (word, sign) = it.destructured
+            "column ${line.indexOf(" $word$sign") + 2 + if (sign.isEmpty()) 0 else word.length}"
+        }
         val asking = text.startsWith("?")
         if (text == "~echo") {
             out.trySend(bytesOf(line.take(line.length / 2)))
@@ -144,7 +153,7 @@ private class FakeConsole(stale: String = "", banner: Boolean = true, private va
 
 private val PICK = Regex("\\[:pick \\[[^\\]]*\\] (\\d+) (\\d+)\\]")
 
-private val STOPPED_AT = Regex("column \\{([a-z-]+)\\}")
+private val STOPPED_AT = Regex("column \\{([a-z-]+)(=?)\\}")
 
 // answers a line one piece at a time, with a pause before each
 private class DrippingConsole(private val chunks: Int, private val millis: Long) : ShellChannel {
@@ -532,6 +541,65 @@ class ConsoleClientTest {
     }
 
     @Test
+    fun aNumberThatStandsForAWordIsReadAsThePrintShowsIt() = runTest {
+        val client = client { command ->
+            when {
+                "/interface/eoip/print" in command -> """[{".id":"*1","name":"0","mtu":0,"dscp":256,"tunnel-id":0},{".id":"*2","name":"b","mtu":1400,"dscp":0,"tunnel-id":7}]"""
+                "/interface/wifi/configuration/print" in command -> """[{".id":"*1","datapath.vlan-id":0,"steering.transition-request-count":4294967295}]"""
+                "/interface/bridge/filter/print" in command -> """[{".id":"*1","vlan-id":0}]"""
+                "/queue/tree/print" in command -> """[{".id":"*1","bucket-size":100}]"""
+                "/system/clock/print" in command -> """{"time":"05:52:31","gmt-offset":7200}"""
+                "/system/clock/manual/print" in command -> """{"time-zone":-12600,"dst-delta":0}"""
+                else -> ""
+            }
+        }
+        suspend fun rows(menu: String) = client.call(listOf("$menu/print")).rows
+        assertEquals(
+            listOf(mapOf(".id" to "*1", "name" to "0", "mtu" to "auto", "dscp" to "inherit", "tunnel-id" to "0"), mapOf(".id" to "*2", "name" to "b", "mtu" to "1400", "dscp" to "0", "tunnel-id" to "7")),
+            rows("/interface/eoip"),
+        )
+        assertEquals(mapOf(".id" to "*1", "datapath.vlan-id" to "none", "steering.transition-request-count" to "unlimited"), rows("/interface/wifi/configuration").single())
+        assertEquals("0", rows("/interface/bridge/filter").single()["vlan-id"], "a rule of the bridge matches VLAN 0")
+        assertEquals("0.1", rows("/queue/tree").single()["bucket-size"])
+        assertEquals("+02:00", rows("/system/clock").single()["gmt-offset"])
+        assertEquals(mapOf("time-zone" to "-03:30", "dst-delta" to "+00:00"), rows("/system/clock/manual").single())
+    }
+
+    @Test
+    fun aTimeBelowASecondIsReadAsThePrintShowsIt() = runTest {
+        val client = client { command ->
+            if ("/tool/netwatch/print" in command) """[{".id":"*1","host":"fe80::1.2","interval":"00:00:10","packet-interval":"00:00:00.200","rtt-avg":"00:00:00.002773","timeout":"00:00:01.500"}]""" else ""
+        }
+        assertEquals(
+            mapOf(".id" to "*1", "host" to "fe80::1.2", "interval" to "00:00:10", "packet-interval" to "200ms", "rtt-avg" to "2ms773us", "timeout" to "1s500ms"),
+            client.call(listOf("/tool/netwatch/print")).rows.single(),
+        )
+    }
+
+    @Test
+    fun aRouterThatPrintsNoStatesOfARowIsAskedForThemByName() = runTest {
+        val sent = mutableListOf<String>()
+        suspend fun read(version: String) = RouterOsSession(
+            client(size = 1) { command ->
+                sent += command
+                when {
+                    "request=child" in command -> """[{"type":"self","node-type":"dir"},{"type":"child","name":"get","node-type":"cmd"},{"type":"child","name":"print","node-type":"cmd"}]"""
+                    "request=completion" in command -> listOf("address", "disabled", "dynamic").joinToString(",", "[", "]") { """{"completion":"$it","show":true}""" }
+                    else -> command.split("; ").joinToString("\n") { if ("proplist" in it) """[{".id":"*1","disabled":true,"dynamic":false}]""" else """[{".id":"*1","address":"192.0.2.1/24"}]""" }
+                }
+            },
+            DeviceInfo(Platform.RouterOs, "lab", version, "x86_64", "CHR", setOf("routeros"), setOf("read", "write")),
+            Capabilities(false, false, false, SafeModeKind.None, terminal = true, files = false, export = true, menuContents = true),
+        ).get(MenuPath.parse("ip/address"), "*1")?.values
+
+        assertEquals(mapOf("address" to "192.0.2.1/24", "disabled" to "true", "dynamic" to "false"), read("7.19.6"))
+        assertTrue("/ip/address/print as-value proplist=disabled,dynamic where .id=\"*1\"" in sent.last(), sent.last())
+        sent.clear()
+        assertEquals(mapOf("address" to "192.0.2.1/24"), read("7.20.8"))
+        assertEquals(1, sent.size)
+    }
+
+    @Test
     fun eachRefusedBooleanOfOneCommandIsSentAgainAsYesOrNo() = runTest {
         val sent = mutableListOf<String>()
         val client = client { command ->
@@ -566,6 +634,113 @@ class ConsoleClientTest {
     }
 
     private fun classic(handler: suspend (String) -> String) = ConsoleClient(1, Dialect.Classic) { FakeConsole(handler = handler).also { consoles += it } }
+
+    @Test
+    fun anActionRunsOnRouterOs6AndAToolIsReadWhereItGivesItsRows() = runTest {
+        val sent = mutableListOf<String>()
+        val client = classic { line ->
+            sent += line
+            when {
+                "/interface ethernet monitor" in line -> "\u0001name\u0002str\u0002ether1\n\u0001status\u0002str\u0002link-ok\n\u0003"
+                "/tool profile" in line -> "\u0001name\u0002str\u0002total\n\u0001usage\u0002num\u000225\n\u0003"
+                "as-value" in line -> "!expected end of command (line 1 column {as-value})"
+                else -> ""
+            }
+        }
+        assertEquals(emptyMap(), client.call(listOf("/undo")).done)
+        assertEquals(listOf(tableLine("/undo as-value"), ":put [/undo]"), sent)
+        assertEquals(listOf(mapOf("name" to "ether1", "status" to "link-ok")), client.call(listOf("/interface/ethernet/monitor", "=numbers=ether1", "=once=")).rows)
+        assertEquals(mapOf("name" to "total", "usage" to "2.5", ".section" to "0"), client.command(listOf("/tool/profile")).first().attributes)
+        val refused = assertFailsWith<ApiTrapException> { client.call(listOf("/tool/torch", "=interface=ether1", "=duration=2")) }
+        assertEquals("torch is not available over the console of RouterOS 6", refused.message)
+    }
+
+    @Test
+    fun aRouterOs7BeforeSerializeDescribesItsMenus() = runTest {
+        val sent = mutableListOf<String>()
+        val client = classic { line ->
+            sent += line
+            "\u0001name\u0002str\u0002table\n\u0001node-type\u0002str\u0002path\n\u0001type\u0002str\u0002self\n\u0003\n\u0001name\u0002str\u0002add\n\u0001node-type\u0002str\u0002cmd\n\u0001type\u0002str\u0002child\n\u0003"
+        }
+        assertEquals(
+            listOf(mapOf("name" to "table", "node-type" to "path", "type" to "self"), mapOf("name" to "add", "node-type" to "cmd", "type" to "child")),
+            client.call(listOf("/console/inspect", "=request=child", "=path=routing,table")).rows,
+        )
+        assertEquals(listOf(inspectionLine("/console/inspect request=child path=routing,table as-value")), sent)
+    }
+
+    @Test
+    fun theAdvertisedRoutesAreAskedOfEachPeerOnRouterOs6() = runTest {
+        val sent = mutableListOf<String>()
+        fun client(peers: Boolean) = classic { line ->
+            sent += line
+            when {
+                ":len" in line -> "1"
+                peers && "print as-value" in line -> "!input does not match any value of peer"
+                else -> "\u0001peer\u0002str\u0002office\n\u0001prefix\u0002ip-prefix\u0002198.51.100.0/24\n\u0003"
+            }
+        }
+        val print = "/routing/bgp/advertisements/print"
+        val row = mapOf("peer" to "office", "prefix" to "198.51.100.0/24")
+        val whole = tableLine("/routing bgp advertisements print as-value")
+        for (peers in listOf(false, true)) {
+            sent.clear()
+            val console = client(peers)
+            assertEquals("1", console.call(listOf(print, "=count-only=")).done["ret"])
+            assertEquals(listOf(row), console.call(listOf(print)).rows)
+            assertEquals(listOf(row), console.call(listOf(print)).rows)
+            val each = ":foreach p in=[/routing bgp peer find where established] do={" +
+                tableLine("/routing bgp advertisements print peer=[/routing bgp peer get \$p name] as-value") + "}"
+            assertEquals(listOf(":put [:len [/routing bgp advertisements find]]", whole) + if (peers) listOf(each, each) else listOf(whole), sent)
+        }
+    }
+
+    @Test
+    fun aWordWithoutAValueIsLearntWhereTheConsoleStopsAtItsSign() = runTest {
+        val sent = mutableListOf<String>()
+        val client = classic { line ->
+            sent += line
+            if ("fib=" in line) "!expected end of command (line 1 column {fib=})" else "*401"
+        }
+        assertEquals("*401", client.call(listOf("/routing/table/add", "=fib=true", "=name=office")).done["ret"])
+        client.call(listOf("/routing/table/set", "=.id=*401", "=fib=false"))
+        assertEquals(
+            listOf(":put [/routing table add fib=\"true\" name=office]", ":put [/routing table add fib name=office]", ":put [/routing table set numbers=*401 !fib]"),
+            sent,
+        )
+        val refused = classic { "!expected end of command (line 1 column {speed})" }
+        assertFailsWith<ApiTrapException> { refused.call(listOf("/routing/table/add", "=speed=1")) }
+    }
+
+    @Test
+    fun theFiguresOfATraceAreThoseOfTheApi() = runTest {
+        val table = """[{".id":"*1","address":["192.0.2.1"],"avg":26,"best":26,"last":26,"loss":0,"sent":1,"status":"","std-dev":0,"worst":26},""" +
+            """{".id":"*2","address":[],"last":4294967295,"loss":1000,"sent":1,"status":""}]"""
+        val hops = client { table }.command(listOf("/tool/traceroute", "=address=192.0.2.1", "=count=1")).toList().map { it.attributes }
+        assertEquals(listOf("192.0.2.1", "2.6", "0"), listOf("address", "last", "loss").map { hops[0][it] })
+        assertEquals(listOf("", "timeout", "100"), listOf("address", "last", "loss").map { hops[1][it] })
+    }
+
+    @Test
+    fun aNumberThatStandsForAWordAndThePartsOfASecondAreReadOnRouterOs6Too() = runTest {
+        fun row(vararg fields: String) = fields.joinToString("\n") { "\u0001" + it.replace("|", "\u0002") } + "\n\u0003"
+        val client = classic { command ->
+            when {
+                "/interface eoip get" in command -> row(".id|id|*1", "mtu|num|0", "dscp|num|256", "tunnel-id|num|0", "loop-protect-send-interval|time|00:00:05")
+                "/interface bonding get" in command -> row(".id|id|*1", "mii-interval|time|00:00:00.100", "up-delay|time|00:01:30.5")
+                "/caps-man channel get" in command -> row(".id|id|*1", "frequency|num|2412")
+                "/system clock find" in command -> "!bad command name find (line 1 column 30)"
+                "/system clock get" in command -> row("time|time|16:50:19", "gmt-offset|num|7200")
+                else -> ""
+            }
+        }
+        suspend fun read(menu: String) = client.call(listOf("$menu/print")).rows.single()
+        client.scale(MenuPath.parse("caps-man/channel"), mapOf("frequency" to 1_000))
+        assertEquals(mapOf(".id" to "*1", "mtu" to "auto", "dscp" to "inherit", "tunnel-id" to "0", "loop-protect-send-interval" to "5s"), read("/interface/eoip"))
+        assertEquals(mapOf(".id" to "*1", "mii-interval" to "100ms", "up-delay" to "1m30s500ms"), read("/interface/bonding"))
+        assertEquals("2412", read("/caps-man/channel")["frequency"], "get gives a decimal number as it is")
+        assertEquals(mapOf("time" to "16:50:19", "gmt-offset" to "+02:00"), read("/system/clock"))
+    }
 
     @Test
     fun aClassicListPreviewsOnlyTheFirst128RowsBeforeTheFullRead() = runTest {
@@ -677,8 +852,23 @@ class ConsoleClientTest {
 
     @Test
     fun aCountOfAMenuWithoutAListIsAnUnknownParameterAsTheApiSaysIt() = runTest {
-        val client = classic { "!expected end of command (line 1 column 27)" }
+        val client = classic { command ->
+            if ("count-only" in command) "!expected end of command (line 1 column 27)" else "(eval /ip dns getvalue-name=a)"
+        }
         assertEquals("unknown parameter", assertFailsWith<ApiTrapException> { client.call(listOf("/ip/dns/print", "=count-only=")) }.message)
+    }
+
+    @Test
+    fun aCommandThatTakesPrintForItsFirstValueIsNoMenuOfSettings() = runTest {
+        val sent = mutableListOf<String>()
+        val client = classic { command ->
+            sent += command
+            if ("count-only" in command) "!expected end of command (line 1 column 25)" else "expected end of command (line 1 column 17)"
+        }
+        assertEquals("no such command", assertFailsWith<ApiTrapException> { client.call(listOf("/tool/torch/print", "=count-only=")) }.message)
+        assertEquals(listOf("/tool torch print count-only", ":put [:parse \"/tool torch get value-name=a\"]"), sent)
+        val binding = classic { command -> if ("count-only" in command) "!syntax error (line 1 column 52)" else "syntax error (line 1 column 31)" }
+        assertEquals(NodeKind.Command, PrintSchema(binding).describe(MenuPath.parse("ip/hotspot/host/make-binding")).kind)
     }
 
     @Test
@@ -867,7 +1057,7 @@ class ConsoleClientTest {
     fun listenIsRefusedSoTheDriverPollsAndAClosedClientRefusesEverything() = runTest {
         val client = client { "[]" }
         assertFailsWith<ApiTrapException> { client.command(listOf("/ip/address/listen")).toList() }
-        assertEquals(emptyList(), client.command(listOf("/tool/traceroute", "=address=127.0.0.1")).toList())
+        assertEquals(emptyList(), client.command(listOf("/tool/traceroute", "=address=127.0.0.1", "=count=1")).toList())
         client.call(listOf("/ip/address/print"))
         client.close()
         assertTrue(consoles.all { it.closed })
@@ -1319,6 +1509,19 @@ class ConsoleClientTest {
     }
 
     @Test
+    fun safeModeEndsWithTheConnectionItWasTakenOnThoughAnotherOneIsOpenByThen() = runTest {
+        val client = client(size = 2) { "[]" }
+        client.warm(backgroundScope)
+        assertTrue(client.safeMode.enter())
+        val holder = consoles.first { it.safe }
+        consoles.forEach { it.connected = false }
+        withTimeout(5_000) { client.safeMode.active.first { !it } }
+        assertTrue(holder.closed)
+        assertEquals(emptyList(), client.call(listOf("/ip/address/print")).rows)
+        client.close()
+    }
+
+    @Test
     fun theConsoleOfSafeModeThatWentDownLeavesThePoolWhole() = runTest {
         val rows = table(3_000)
         val client = client { command -> if ("comment" in command) "~" else rows(command) }
@@ -1702,7 +1905,7 @@ class ConsoleClientTest {
         val settings = listOf("/ip/settings/print")
         val count = assertFailsWith<ApiTrapException> { client.call(settings + "=count-only=") }
         assertEquals("unknown parameter", count.message)
-        assertTrue(shell.history.single().startsWith(":put "))
+        assertTrue(shell.history.first().startsWith(":put "))
         assertEquals("192.0.2.1", client.call(settings).rows.single()["servers"])
         assertEquals(2, shell.history.count { "find" in it })
         assertFailsWith<ApiTrapException> { client.call(listOf("/ip/dns/set", "=servers=192.0.2.2")) }
@@ -1802,7 +2005,7 @@ class ConsoleClientTest {
                 assertEquals("test", session.device.id)
                 assertEquals(setOf("routeros"), session.device.packages)
                 assertTrue(session.device.deviceMode.isEmpty())
-                assertFalse(session.capabilities.menuContents)
+                assertEquals(version.startsWith("7."), session.capabilities.menuContents, version)
                 assertNotNull(session.terminalSession)
                 assertEquals(if (first == null) 1 else 2, reads)
             } finally {

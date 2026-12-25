@@ -81,14 +81,14 @@ internal class M2Message(val fields: List<M2Field>) {
 
     fun numbers(key: Int): List<Long>? = (get(key) as? M2Value.U32s)?.value?.toList()
 
-    fun encode(): ByteArray {
+    fun encode(text: (String) -> ByteArray = { it.encodeToByteArray() }): ByteArray {
         val out = ByteSink()
         out.write(MAGIC)
         for (field in fields) {
             out.write(field.key and 0xFF)
             out.write((field.key shr 8) and 0xFF)
             out.write((field.key shr 16) and 0xFF)
-            writeValue(out, field.value)
+            writeValue(out, field.value, text)
         }
         return out.toByteArray()
     }
@@ -134,7 +134,7 @@ internal class M2Message(val fields: List<M2Field>) {
             return M2Message(fields)
         }
 
-        private fun writeValue(out: ByteSink, value: M2Value) {
+        private fun writeValue(out: ByteSink, value: M2Value, text: (String) -> ByteArray) {
             when (value) {
                 is M2Value.Bool -> out.write(if (value.value) TYPE_TRUE else TYPE_FALSE)
                 is M2Value.U8 -> {
@@ -153,9 +153,9 @@ internal class M2Message(val fields: List<M2Field>) {
                     out.write(TYPE_ADDRESS6)
                     out.write(value.value)
                 }
-                is M2Value.Text -> out.writeBlock(TYPE_TEXT, value.value.encodeToByteArray())
+                is M2Value.Text -> out.writeBlock(TYPE_TEXT, text(value.value))
                 is M2Value.Raw -> out.writeBlock(TYPE_RAW, value.value)
-                is M2Value.Message -> out.writeBlock(TYPE_MESSAGE, if (value.value.fields.isEmpty()) ByteArray(0) else value.value.encode())
+                is M2Value.Message -> out.writeBlock(TYPE_MESSAGE, if (value.value.fields.isEmpty()) ByteArray(0) else value.value.encode(text))
                 is M2Value.U32s -> {
                     out.write(TYPE_U32S)
                     out.writeLittle(value.value.size.toLong(), 2)
@@ -164,12 +164,12 @@ internal class M2Message(val fields: List<M2Field>) {
                 is M2Value.Texts -> {
                     out.write(TYPE_TEXTS)
                     out.writeLittle(value.value.size.toLong(), 2)
-                    value.value.forEach { out.writeSized(it.encodeToByteArray()) }
+                    value.value.forEach { out.writeSized(text(it)) }
                 }
                 is M2Value.Messages -> {
                     out.write(TYPE_MESSAGES)
                     out.writeLittle(value.value.size.toLong(), 2)
-                    value.value.forEach { out.writeSized(it.encode()) }
+                    value.value.forEach { out.writeSized(it.encode(text)) }
                 }
                 is M2Value.Bools -> {
                     out.write(TYPE_BOOLS)

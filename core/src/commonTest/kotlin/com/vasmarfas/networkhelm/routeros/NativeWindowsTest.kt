@@ -1000,7 +1000,7 @@ class NativeWindowsTest {
     }
 
     @Test
-    fun optionalZeroNumbersAndMirrorIntervalsAreOmittedWhileRequiredZerosStay() = runTest {
+    fun optionalZeroNumbersAndMirrorIntervalsAreOmittedWhileRequiredZerosAndThoseSetByTheirKeyStay() = runTest {
         val peer = PackNative(
             listOf(20, 110),
             listOf(
@@ -1008,14 +1008,15 @@ class NativeWindowsTest {
                 PackNativeField("client-mtu", 0x409, "number", letter = "u", optional = true),
                 PackNativeField("client-keepalive", 0x404, MIRROR_TIME, letter = "u", optional = true),
                 PackNativeField("current-endpoint-port", 0x3F8, "number", letter = "u", optional = false),
+                PackNativeField("cost", 0x2C7204, "number", letter = "u", optional = true, keyed = true),
             ),
         )
-        val unset = Item("*1", mapOf("name" to "p1", "client-mtu" to "0", "client-keepalive" to "0", "current-endpoint-port" to "0"))
+        val unset = Item("*1", mapOf("name" to "p1", "client-mtu" to "0", "client-keepalive" to "0", "current-endpoint-port" to "0", "cost" to "0"))
         val chosen = Item("*2", mapOf("name" to "p2", "client-mtu" to "1380", "client-keepalive" to "25", "current-endpoint-port" to "51820"))
         val read = native(Side(Script(rows(unset, chosen)))).whole(peer)
         assertEquals(
             listOf(
-                Item("*1", mapOf("name" to "p1", "current-endpoint-port" to "0")),
+                Item("*1", mapOf("name" to "p1", "current-endpoint-port" to "0", "cost" to "0")),
                 Item("*2", mapOf("name" to "p2", "client-mtu" to "1380", "client-keepalive" to "25", "current-endpoint-port" to "51820")),
             ),
             read,

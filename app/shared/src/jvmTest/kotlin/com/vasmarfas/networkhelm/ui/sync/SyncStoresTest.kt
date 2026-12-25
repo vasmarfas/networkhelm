@@ -21,6 +21,7 @@ import com.vasmarfas.networkhelm.sync.Synchronizer
 import com.vasmarfas.networkhelm.sync.VAULT
 import com.vasmarfas.networkhelm.sync.createVault
 import com.vasmarfas.networkhelm.sync.newDevice
+import com.vasmarfas.networkhelm.sync.readState
 import com.vasmarfas.networkhelm.sync.recordId
 import com.vasmarfas.networkhelm.sync.recordJson
 import com.vasmarfas.networkhelm.sync.statePath
@@ -35,10 +36,13 @@ import com.vasmarfas.networkhelm.ui.main.SavedWindow
 import com.vasmarfas.networkhelm.ui.main.SavedWorkspaces
 import com.vasmarfas.networkhelm.ui.main.StackTemplate
 import com.vasmarfas.networkhelm.ui.main.envNames
+import com.vasmarfas.networkhelm.ui.table.CommentMode
 import com.vasmarfas.networkhelm.ui.theme.ThemeFile
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -253,6 +257,110 @@ class SyncStoresTest {
         val kept = b.routers.records.all.single()
         assertEquals(JsonPrimitive("red"), kept.data["colour"])
         assertEquals("newer", kept.hlc.device)
+    }
+
+    // a newer version added a protocol, a setting and a choice of another one: this version shows none of them, and removes none
+    @Test
+    fun whatANewerVersionAddedIsNeitherShownNorRemoved() = runTest {
+        vault()
+        val b = Device().start()
+        val newer = newDevice()
+        fun came(kind: String, id: String, vararg data: Pair<String, JsonElement>) = Record(kind, id, Hlc(1_700_000_000_000, 0, "newer"), data = JsonObject(mapOf(*data)))
+        val added = listOf(
+            came("router", recordId("192.0.2.9", "admin"), "address" to JsonPrimitive("192.0.2.9"), "user" to JsonPrimitive("admin"), "protocol" to JsonPrimitive("Telepathy")),
+            came("theme", "Glass", "name" to JsonPrimitive("Glass"), "font" to JsonPrimitive("Runes")),
+            came("setting", "hologram", "value" to JsonPrimitive(true)),
+            came("setting", "comments", "value" to JsonPrimitive("Sideways")),
+        )
+        service.write(statePath(newer), writeState(keys, newer, 1, added + came("setting", "hidePasswords", "value" to JsonPrimitive(false))))
+        repeat(2) { b.sync.round() }
+        assertTrue(b.routers.routers.value.isEmpty() && b.settings.themes.isEmpty())
+        assertEquals(CommentMode.Above, b.settings.current.comments)
+        assertFalse(b.settings.current.hidePasswords)
+        b.settings.change { it.copy(checkUpdates = false) }
+        b.sync.round()
+        val (id, stored) = service.list().map { it.path }.filter { it.startsWith("state/") && it != statePath(newer) }.map { it.substringAfter('/') to service.read(it) }.single()
+        val state = readState(keys, id, assertNotNull(stored).bytes).content.records.associateBy { it.kind to it.id }
+        for (record in added) assertEquals(record, state[record.kind to record.id])
+    }
+
+    // the version before the update could not read an entry and left it in the records only, where it named it
+    @Test
+    fun whatAVersionDidNotKnowComesIntoItsListsWithItsUpdate() = runTest {
+        vault()
+        val b = Device().start()
+        b.routers.save(SavedRouter("192.0.2.8", "admin"))
+        val alone = b.storage.read(SavedRouters.FILE).orEmpty()
+        b.routers.save(SavedRouter("192.0.2.9", "admin"))
+        b.settings.keep(ThemeFile("Glass"))
+        b.sync.round()
+        for ((file, text, id) in listOf(Triple("routers", alone, recordId("192.0.2.9", "admin")), Triple("themes", "[]", "Glass"))) {
+            b.storage.write("$file.json", text)
+            val records = Json.parseToJsonElement(b.storage.read("$file.records.json").orEmpty()).jsonObject
+            b.storage.write("$file.records.json", JsonObject(records + ("unread" to JsonArray(listOf(JsonPrimitive(id))))).toString())
+        }
+        repeat(2) {
+            val updated = Device(b.folder).start()
+            updated.sync.round()
+            assertEquals(listOf("192.0.2.8", "192.0.2.9"), updated.routers.routers.value.map { it.address })
+            assertEquals(listOf("Glass"), updated.settings.themes.map { it.name })
+        }
+    }
+
+    // a power cut or a hand takes the files of the lists on one device, not what is in them, and nothing goes on the others
+    @Test
+    fun aLostOrEmptyFileComesBackFromItsRecords() = runTest {
+        vault()
+        val a = Device().start()
+        val b = Device().start()
+        a.routers.save(SavedRouter("192.0.2.1", "admin", group = "lab"))
+        a.routers.save(SavedRouter("192.0.2.2", "admin"))
+        a.snippets.save(emptyList(), listOf(Snippet("Routes", "/ip route print")))
+        a.templates.put(StackTemplate("web", "services: {}"))
+        a.settings.keep(ThemeFile("Mine"))
+        a.settings.change { it.copy(checkUpdates = false, rowSpacing = 4) }
+        a.sync.round()
+        b.sync.round()
+        val files = listOf(SavedRouters.FILE, Snippets.FILE, "docker-templates.json", "themes.json", "settings.json").map { File(a.folder, it) }
+        for (spoil in listOf<(File) -> Unit>({ it.delete() }, { it.writeText("") })) {
+            files.forEach(spoil)
+            val again = Device(a.folder).start()
+            again.sync.round()
+            b.sync.round()
+            for (device in listOf(again, b)) {
+                assertEquals(setOf("192.0.2.1", "192.0.2.2"), device.routers.routers.value.map { it.address }.toSet())
+                assertEquals(listOf("Routes"), device.snippets.all.value.map { it.name })
+                assertEquals(listOf("web"), device.templates.all.value.map { it.name })
+                assertEquals(listOf("Mine"), device.settings.themes.map { it.name })
+                assertFalse(device.settings.current.checkUpdates)
+            }
+            assertEquals(4, again.settings.current.rowSpacing)
+            again.routers.save(SavedRouter("192.0.2.1", "admin", group = "lab"))
+            assertNull(again.routers.failure)
+        }
+    }
+
+    // the version a device had did not know the limit of the fleet: what it takes for removed stays, and its update brings only a default
+    @Test
+    fun aNewSettingChosenOnOneDeviceOutlivesTheVersionThatDidNotKnowItAndItsUpdate() = runTest {
+        vault()
+        val a = Device().start()
+        a.settings.change { it.copy(fleetLimit = 80) }
+        a.sync.round()
+        val folder = createTempDirectory("networkhelm-older").toFile()
+        val tombstone = Record("setting", "fleetLimit", Hlc(System.currentTimeMillis() + 60_000, 0, "older"), deleted = true)
+        val older = newDevice()
+        service.write(statePath(older), writeState(keys, older, 1, listOf(tombstone)))
+        a.sync.round()
+        assertEquals(80, a.settings.current.fleetLimit)
+        assertFalse(a.sync.round().wrote)
+
+        File(folder, "settings.json").writeText("{}")
+        File(folder, "settings.records.json").writeText(JsonObject(mapOf("records" to recordJson.encodeToJsonElement(ListSerializer(Record.serializer()), listOf(tombstone)))).toString())
+        val b = Device(folder).start()
+        b.sync.round()
+        a.sync.round()
+        assertEquals(listOf(80, 80), listOf(a, b).map { it.settings.current.fleetLimit })
     }
 
     @Test

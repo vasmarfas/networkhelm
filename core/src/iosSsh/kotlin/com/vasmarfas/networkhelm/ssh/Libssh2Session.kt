@@ -130,6 +130,7 @@ import platform.posix.setsockopt
 import platform.posix.socket
 import platform.posix.socklen_tVar
 import platform.posix.strerror
+import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
 import platform.posix.close as closeSocket
 
@@ -210,6 +211,11 @@ private class Libssh2Session(private val session: CPointer<LIBSSH2_SESSION>, pri
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var freed = false
+
+    @Volatile
+    private var down = false
+
+    override val connected get() = !down
 
     init {
         libssh2_session_set_blocking(session, 0)
@@ -452,6 +458,7 @@ private class Libssh2Session(private val session: CPointer<LIBSSH2_SESSION>, pri
             LIBSSH2_ERROR_SOCKET_DISCONNECT, LIBSSH2_ERROR_SOCKET_RECV, LIBSSH2_ERROR_SOCKET_SEND -> ErrorCategory.ConnectionLost
             else -> ErrorCategory.General
         }
+        if (category == ErrorCategory.ConnectionLost) down = true
         return DeviceException(category, "$what: $message ($code)")
     }
 
@@ -516,7 +523,7 @@ private class Libssh2Sftp(private val ssh: Libssh2Session, private val sftp: CPo
                     if (entry == "." || entry == "..") continue
                     val type = attributes.permissions and LIBSSH2_SFTP_S_IFMT.convert()
                     val directoryFlag = type == LIBSSH2_SFTP_S_IFDIR.convert<ULong>() || type == LIBSSH2_SFTP_S_IFLNK.convert<ULong>() && linkedFolder("${path.trimEnd('/')}/$entry")
-                    files += RemoteFile(entry, attributes.filesize.toLong(), directoryFlag, attributes.mtime.toLong())
+                    files += RemoteFile(entry, attributes.filesize.toLong(), directoryFlag, attributes.mtime.toLong(), type == LIBSSH2_SFTP_S_IFLNK.convert<ULong>())
                 }
             }
             return files

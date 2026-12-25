@@ -53,6 +53,7 @@ import networkhelm.app.shared.generated.resources.gateway_set_up_first
 import networkhelm.app.shared.generated.resources.gateway_title
 import networkhelm.app.shared.generated.resources.gateway_unreachable
 import networkhelm.app.shared.generated.resources.gateway_user
+import networkhelm.app.shared.generated.resources.link_lost
 
 sealed interface GatewayAnswer {
     data object In : GatewayAnswer
@@ -62,6 +63,16 @@ sealed interface GatewayAnswer {
     data object Unreachable : GatewayAnswer
 
     class SetUp(val otpauth: String) : GatewayAnswer
+}
+
+@Composable
+fun GatewayAway() {
+    Box(Modifier.fillMaxSize().background(Theme.palette.workspace), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 480.dp).padding(16.dp).dialogPanel(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(Res.string.gateway_title), style = Theme.type.strong)
+            Text(stringResource(Res.string.link_lost), Modifier.testTag("gateway-away"), color = Theme.palette.muted)
+        }
+    }
 }
 
 @Composable

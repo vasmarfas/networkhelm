@@ -4,6 +4,7 @@ import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.LINK_LOST
 import com.vasmarfas.networkhelm.packs.PackNative
+import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
 import com.vasmarfas.networkhelm.ssh.ShellChannel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -258,6 +259,42 @@ class NativeSessionTest {
     }
 
     @Test
+    fun aCommentAnOldWinBoxLeftInWindows1251IsReadable() = session({ message -> reply(message, 5 to M2Value.Text("Уплинк")) }) { connection, router ->
+        router.encode = ApiEncoding.Windows1251::encode
+        assertEquals("Уплинк", connection.newSource().request(listOf(13, 4), M2Value.U8(7)).text(5))
+    }
+
+    @Test
+    fun aConnectionInWindows1251WritesItsTextsSoAndItsPasswordAsTheLoginDid() = runTest {
+        val (client, server) = pipe()
+        val router = FakeRouter(this, server, "admin", "пароль", consoleRouter())
+        val connection = NativeConnection.open(client, "admin", "пароль", this, encoding = ApiEncoding.Windows1251)
+        try {
+            NativeTerminal.open(connection, "пароль", "vt102", 80, 24)
+            assertEquals("пароль", router.received.single { it.number(M2Key.Command) == MEPTY_LOGIN }.text(1))
+            router.decode = ApiEncoding.Windows1251::decode
+            val source = connection.newSource()
+            source.send(listOf(13, 4), 5 to M2Value.Text("Уплинк"))
+            until { router.received.last().text(5) == "Уплинк" }
+            assertEquals(ErrorCategory.ArgumentValue, assertFailsWith<DeviceException> { source.send(listOf(13, 4), 5 to M2Value.Text("中")) }.category)
+        } finally {
+            connection.close()
+            router.close()
+        }
+    }
+
+    @Test
+    fun aConsoleRefusedToTheGroupOfTheUserNamesTheRightItLacks() = session({ message ->
+        if (message.numbers(M2Key.To) == listOf(76L)) reply(message, M2Key.ErrorCode to M2Value.U32(0xFE0009)) else reply(message, 5 to M2Value.Text("info"))
+    }) { connection, _ ->
+        val local = assertFailsWith<DeviceException> { NativeSsh.open({ connection }, "secret").shell("xterm", 80, 24) }
+        assertEquals(ErrorCategory.PermissionDenied, local.category)
+        assertEquals(NO_TELNET_RIGHT, local.message)
+        val radius = assertFailsWith<DeviceException> { NativeSsh.open({ connection }, "secret", radius = true).shell("xterm", 80, 24) }
+        assertTrue(NO_TELNET_RIGHT in radius.message.orEmpty(), radius.message)
+    }
+
+    @Test
     fun aConsoleRefusedToAnAccountOfRadiusSaysWhyAndKeepsTheWordsOfTheRouter() = session({ message ->
         when (message.numbers(M2Key.To)) {
             listOf(76L) -> reply(message, M2Key.ErrorCode to M2Value.U32(0xFE0009), M2Key.Error to M2Value.Text("simultaneous user session limit reached"))
@@ -295,11 +332,14 @@ class NativeSessionTest {
             "secret",
         )
         try {
-            assertEquals("banner> ", ssh.shell("xterm", 80, 24).readText(8))
+            val first = ssh.shell("xterm", 80, 24)
+            assertEquals("banner> ", first.readText(8))
             routers.single().close()
             delay(100)
-            assertEquals("banner> ", ssh.shell("xterm", 80, 24).readText(8))
+            val second = ssh.shell("xterm", 80, 24)
+            assertEquals("banner> ", second.readText(8))
             assertEquals(2, routers.size)
+            assertTrue(second.connected && !first.connected, "a console stays with the connection it was opened on")
             ssh.close()
             assertEquals(ErrorCategory.ConnectionLost, assertFailsWith<DeviceException> { ssh.shell("xterm", 80, 24) }.category)
             assertEquals(2, routers.size)

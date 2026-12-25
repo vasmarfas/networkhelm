@@ -33,20 +33,29 @@ internal class LinuxVpnLibreswan(private val ssh: SshSession, private val root: 
     private suspend fun add(values: Map<String, String>): String {
         val name = values["name"].orEmpty()
         if (!LIBRESWAN_NAME.matches(name)) throw DeviceException(ErrorCategory.ArgumentValue, "name: $name is not a value it takes")
-        if (state().conns.any { it.name == name }) throw DeviceException(ErrorCategory.ArgumentValue, "the host has a conn $name of Libreswan already")
+        val host = state()
+        if (host.conns.any { it.name == name }) throw DeviceException(ErrorCategory.ArgumentValue, "the host has a conn $name of Libreswan already")
         val settings = values.filterKeys { it in LIBRESWAN_KEYS }.filterValues { it.isNotEmpty() }
         settings.forEach { (key, value) -> libreswanCheck(key, value) }
+        running(host)
         write(name, settings, values["psk"].orEmpty())
         return name
     }
 
+    // pluto takes a conn only while it runs, and the packages leave its service off, at boot too
+    private suspend fun running(host: LibreswanState) {
+        if (!host.active) root.masked(if ("systemctl" in tools()) "systemctl enable --now ipsec" else "rc-update add ipsec default && rc-service ipsec start")
+    }
+
     // a conn made here takes its settings anew; an empty preshared key leaves the one it has
     private suspend fun set(id: String?, changes: Map<String, String?>) {
-        val conn = own(state(), id)
+        val host = state()
+        val conn = own(host, id)
         val settings = conn.settings.toMutableMap()
         for ((key, value) in changes.filterKeys { it in LIBRESWAN_KEYS }) {
             if (value.isNullOrEmpty()) settings.remove(key) else settings[key] = value.also { libreswanCheck(key, it) }
         }
+        running(host)
         write(conn.name, settings, changes["psk"].orEmpty())
     }
 
@@ -62,7 +71,10 @@ internal class LinuxVpnLibreswan(private val ssh: SshSession, private val root: 
             val name = quote(conn.name)
             // whack prints what pluto says on stdout, and the message of a failure is taken from stderr
             when (command) {
-                "up" -> guard.guarded(LinuxGuard.Backup("vpn", "true", "ipsec down $name")) { root.masked("ipsec up $name >&2") }
+                "up" -> {
+                    running(host)
+                    guard.guarded(LinuxGuard.Backup("vpn", "true", "ipsec down $name")) { root.masked("ipsec up $name >&2") }
+                }
                 "down" -> root.masked("ipsec down $name >&2")
             }
         }
@@ -157,7 +169,7 @@ private fun libreswanCheck(key: String, value: String) {
 }
 
 private val LIBRESWAN_NAME = Regex("[A-Za-z0-9_-]{1,32}")
-private val LIBRESWAN_VALUE = Regex("[A-Za-z0-9%@.:/,_=+-]+")
+private val LIBRESWAN_VALUE = Regex("[A-Za-z0-9%@.:;/,_=+-]+")
 
 // #3: "office"[1] 203.0.113.9, type=ESP, add_time=1794939000, inBytes=1024, outBytes=2048, ..., id='@office'; Libreswan 4 puts 006 before it
 private val LIBRESWAN_SA = Regex("^(?:\\d+ )?#\\d+: \"([^\"]+)\"")
@@ -190,5 +202,5 @@ echo --nh-loaded--
 ipsec status 2>/dev/null | sed -n 's/^[0-9 ]*"\([^"]*\)":.*/\1/p' | sort -u
 echo --nh-traffic--
 ipsec trafficstatus 2>/dev/null
-echo "--nh-unit-- $(systemctl is-active ipsec 2>/dev/null)"
+echo "--nh-unit-- $(systemctl is-active ipsec 2>/dev/null || { rc-service ipsec status >/dev/null 2>&1 && echo active; })"
 true"""

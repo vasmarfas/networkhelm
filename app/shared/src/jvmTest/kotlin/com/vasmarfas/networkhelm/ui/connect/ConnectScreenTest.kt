@@ -10,8 +10,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SkikoComposeUiTest
@@ -19,6 +22,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
@@ -47,6 +51,8 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
+import com.vasmarfas.networkhelm.App
+import com.vasmarfas.networkhelm.Shell
 import com.vasmarfas.networkhelm.app.Access
 import com.vasmarfas.networkhelm.app.AppSettings
 import com.vasmarfas.networkhelm.app.DeviceKind
@@ -94,6 +100,8 @@ import com.vasmarfas.networkhelm.ui.files.FileExchange
 import com.vasmarfas.networkhelm.ui.files.LocalFile
 import com.vasmarfas.networkhelm.ui.files.LocalFileExchange
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
+import com.vasmarfas.networkhelm.ui.kit.LocalWindowKeys
+import com.vasmarfas.networkhelm.ui.kit.WindowKeys
 import com.vasmarfas.networkhelm.ui.kit.touchTarget
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
@@ -638,6 +646,26 @@ class ConnectScreenTest {
         filter.performClick().performKeyInput { pressKey(Key.Escape) }
         onNodeWithText("192.0.2.42").assertIsDisplayed()
         onNodeWithTag("saved-clear").assertDoesNotExist()
+    }
+
+    @OptIn(InternalComposeUiApi::class)
+    @Test
+    fun ctrlFFindsASavedConnectionThoughNothingHasTheFocus() = runDesktopComposeUiTest(1200, 800) {
+        val keys = WindowKeys()
+        lateinit var shell: Shell
+        setContent {
+            val scope = rememberCoroutineScope()
+            shell = remember { Shell(Services(MemoryStorage(), MemoryTrustStore(), neighbors = null), scope) }
+            CompositionLocalProvider(LocalWindowKeys provides keys) { App(shell) }
+        }
+        fun find() = runOnIdle { keys.dispatch(KeyEvent(Key.F, KeyEventType.KeyDown, isCtrlPressed = true)) }
+        waitUntil(timeoutMillis = 5_000) { shell.guideShown }
+        assertFalse(find(), "the guide of the first start is over the lists")
+        onNodeWithTag("guide-skip").performClick()
+        waitUntil(timeoutMillis = 5_000) { !shell.guideShown }
+        onNodeWithTag("saved-filter").assertIsNotFocused()
+        assertTrue(find())
+        onNodeWithTag("saved-filter").assertIsFocused()
     }
 
     @Test

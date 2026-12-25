@@ -181,6 +181,7 @@ import networkhelm.app.shared.generated.resources.error_keenetic_ping_check_port
 import networkhelm.app.shared.generated.resources.error_keenetic_policy_list
 import networkhelm.app.shared.generated.resources.error_keenetic_policy_name
 import networkhelm.app.shared.generated.resources.error_keenetic_pool_name
+import networkhelm.app.shared.generated.resources.error_keenetic_pool_range
 import networkhelm.app.shared.generated.resources.error_keenetic_pool_rename
 import networkhelm.app.shared.generated.resources.error_keenetic_pool_unnamed
 import networkhelm.app.shared.generated.resources.error_keenetic_protocol
@@ -277,6 +278,7 @@ import networkhelm.app.shared.generated.resources.error_native_no_new_id
 import networkhelm.app.shared.generated.resources.error_native_no_processes
 import networkhelm.app.shared.generated.resources.error_native_no_query
 import networkhelm.app.shared.generated.resources.error_native_no_start
+import networkhelm.app.shared.generated.resources.error_native_no_telnet_right
 import networkhelm.app.shared.generated.resources.error_native_no_tunnels
 import networkhelm.app.shared.generated.resources.error_native_no_window
 import networkhelm.app.shared.generated.resources.error_native_none
@@ -296,6 +298,8 @@ import networkhelm.app.shared.generated.resources.error_netplan_no_address
 import networkhelm.app.shared.generated.resources.error_netplan_no_definition
 import networkhelm.app.shared.generated.resources.error_netplan_no_route
 import networkhelm.app.shared.generated.resources.error_netplan_no_route_via
+import networkhelm.app.shared.generated.resources.error_nft_iptables_only
+import networkhelm.app.shared.generated.resources.error_nft_iptables_table
 import networkhelm.app.shared.generated.resources.error_no_chain
 import networkhelm.app.shared.generated.resources.error_no_interface_to
 import networkhelm.app.shared.generated.resources.error_no_local_user
@@ -304,6 +308,7 @@ import networkhelm.app.shared.generated.resources.error_no_package_manager
 import networkhelm.app.shared.generated.resources.error_no_rule
 import networkhelm.app.shared.generated.resources.error_no_write
 import networkhelm.app.shared.generated.resources.error_not_address_or_network
+import networkhelm.app.shared.generated.resources.error_not_at_boot
 import networkhelm.app.shared.generated.resources.error_not_chain_rule
 import networkhelm.app.shared.generated.resources.error_not_mac
 import networkhelm.app.shared.generated.resources.error_not_on_host
@@ -376,6 +381,8 @@ import networkhelm.app.shared.generated.resources.error_opnsense_not_saved
 import networkhelm.app.shared.generated.resources.error_opnsense_read_only
 import networkhelm.app.shared.generated.resources.error_opnsense_refused
 import networkhelm.app.shared.generated.resources.error_opnsense_unknown_list
+import networkhelm.app.shared.generated.resources.error_package_along
+import networkhelm.app.shared.generated.resources.error_package_instead
 import networkhelm.app.shared.generated.resources.error_package_name
 import networkhelm.app.shared.generated.resources.error_package_name_needed
 import networkhelm.app.shared.generated.resources.error_packages_no_command
@@ -431,9 +438,14 @@ import networkhelm.app.shared.generated.resources.error_router_refused_login
 import networkhelm.app.shared.generated.resources.error_router_silent
 import networkhelm.app.shared.generated.resources.error_rule_parts
 import networkhelm.app.shared.generated.resources.error_rule_within_chain
+import networkhelm.app.shared.generated.resources.error_rules_cut
+import networkhelm.app.shared.generated.resources.error_rules_late
 import networkhelm.app.shared.generated.resources.error_rules_lost
 import networkhelm.app.shared.generated.resources.error_rules_lost_detail
+import networkhelm.app.shared.generated.resources.error_rules_not_back
+import networkhelm.app.shared.generated.resources.error_rules_not_back_kept
 import networkhelm.app.shared.generated.resources.error_rules_rollback
+import networkhelm.app.shared.generated.resources.error_secrets_locked
 import networkhelm.app.shared.generated.resources.error_server_closed_no_answer
 import networkhelm.app.shared.generated.resources.error_session_closed
 import networkhelm.app.shared.generated.resources.error_session_over
@@ -636,6 +648,7 @@ internal val errorTemplates: List<Pair<String, StringResource>> = listOf(
     "%1\$s has an element with no key, which the app does not remove" to Res.string.error_keenetic_no_key,
     "a pool name of letters, digits, '_', '.' and '-' is needed" to Res.string.error_keenetic_pool_name,
     "Keenetic does not rename a pool" to Res.string.error_keenetic_pool_rename,
+    "a pool needs both ends of its range" to Res.string.error_keenetic_pool_range,
     "a pool with no name is not removed" to Res.string.error_keenetic_pool_unnamed,
     "a user name of letters, digits, '_' and '.' is needed" to Res.string.error_keenetic_user_name,
     "Keenetic does not rename a user" to Res.string.error_keenetic_user_rename,
@@ -798,7 +811,14 @@ internal val errorTemplates: List<Pair<String, StringResource>> = listOf(
     "%1\$s has no chain %2\$s" to Res.string.error_no_chain,
     "the host did not keep what it had before the change: %1\$s" to Res.string.error_rules_lost_detail,
     "the host did not keep what it had before the change" to Res.string.error_rules_lost,
-    "the host stopped answering after the change: what it had comes back in a minute" to Res.string.error_rules_rollback,
+    "the host stopped answering after the change: what it had comes back in %1\$s s" to Res.string.error_rules_rollback,
+    "the connection was lost during the change: what the host had is back" to Res.string.error_rules_cut,
+    "the change took longer than %1\$s s, and the host put back what it had" to Res.string.error_rules_late,
+    "the host did not put back what it had before the change: %1\$s" to Res.string.error_rules_not_back,
+    "the host did not put back what it had before the change and keeps it in %1\$s: %2\$s" to Res.string.error_rules_not_back_kept,
+    "the table %1\$s was made by iptables, which could not read it after an edit with nft: change its rules on the iptables tab" to Res.string.error_nft_iptables_table,
+    "iptables made every table of this host: they are saved on the iptables tab" to Res.string.error_nft_iptables_only,
+    "saved, but not loaded at boot: %1\$s is not installed or not enabled" to Res.string.error_not_at_boot,
     "%1\$s: %2\$s is not a value it takes" to Res.string.error_value_not_taken,
     "%1\$s: a value is needed" to Res.string.error_value_needed,
     "%1\$s gave no JSON" to Res.string.error_command_no_json,
@@ -858,6 +878,8 @@ internal val errorTemplates: List<Pair<String, StringResource>> = listOf(
     "packages have no command %1\$s" to Res.string.error_packages_no_command,
     "name the package" to Res.string.error_package_name_needed,
     "%1\$s is not the name of a package" to Res.string.error_package_name,
+    "this would also remove %1\$s: choose them as well if they are to go" to Res.string.error_package_along,
+    "this would remove %1\$s: remove them first if they are to go" to Res.string.error_package_instead,
     "exit %1\$s" to Res.string.error_exit_status,
     "this needs root, and the host has no sudo" to Res.string.error_root_no_sudo,
     "this needs root: sudo asks for a password, and the login went with a key" to Res.string.error_root_key_login,
@@ -1052,6 +1074,7 @@ internal val errorTemplates: List<Pair<String, StringResource>> = listOf(
     "the native channel has no processes" to Res.string.error_native_no_processes,
     "the native channel has no tunnels" to Res.string.error_native_no_tunnels,
     "the router refused to open a console" to Res.string.error_native_no_console,
+    "the console over the WinBox port needs the telnet right, which the group of this user lacks. Add it to the group or connect over the API" to Res.string.error_native_no_telnet_right,
     "the console did not open%1\$s. Over TCP 8291 the console logs in once more, and a RADIUS server that allows the account one session refuses that login. Allow the account two sessions or connect over the API or SSH" to Res.string.error_native_console_radius,
     "%1\$s cannot be taken off" to Res.string.error_field_unset,
     "%1\$s does not take %2\$s: out of range" to Res.string.error_field_out_of_range,
@@ -1123,6 +1146,7 @@ internal val errorTemplates: List<Pair<String, StringResource>> = listOf(
     "%1\$s is no security the app sets on a Wi-Fi connection" to Res.string.error_keenetic_wisp_security,
     "the Wi-Fi network needs its key" to Res.string.error_keenetic_wisp_key,
     "after the change the host let no new SSH session in: what it had is back" to Res.string.error_linux_new_login_refused,
+    "the protected store of this device is locked or its key is on another computer: unlock it and start the app again" to Res.string.error_secrets_locked,
 )
 
 private val part = Regex("""%\d+[$]s""")

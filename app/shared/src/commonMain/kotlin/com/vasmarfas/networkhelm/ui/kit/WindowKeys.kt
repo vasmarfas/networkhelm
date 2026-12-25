@@ -43,15 +43,20 @@ internal fun BlockWindowKeys() {
 }
 
 @Composable
-internal fun WindowKeyScope(enabled: Boolean, handler: (KeyEvent) -> Boolean, content: @Composable BoxScope.() -> Unit) {
-    val window = LocalWindowKeys.current
-    val keys = window ?: remember { WindowKeys() }
+internal fun WindowKeyHandler(keys: WindowKeys?, enabled: Boolean, handler: (KeyEvent) -> Boolean) {
     val current by rememberUpdatedState(handler)
     DisposableEffect(keys, enabled) {
-        if (!enabled) return@DisposableEffect onDispose {}
+        if (keys == null || !enabled) return@DisposableEffect onDispose {}
         val remove = keys.add { current(it) }
         onDispose(remove)
     }
+}
+
+@Composable
+internal fun WindowKeyScope(enabled: Boolean, handler: (KeyEvent) -> Boolean, content: @Composable BoxScope.() -> Unit) {
+    val window = LocalWindowKeys.current
+    val keys = window ?: remember { WindowKeys() }
+    WindowKeyHandler(keys, enabled, handler)
     CompositionLocalProvider(LocalWindowKeys provides keys) {
         val modifier = Modifier.fillMaxSize()
         Box(if (window == null) modifier.onPreviewKeyEvent(keys::dispatch) else modifier, content = content)

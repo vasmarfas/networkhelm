@@ -215,6 +215,7 @@
     <string name="winbox_import">Импортировать (%1$d)</string>
     <string name="winbox_unusable">Без адреса, пропущено: %1$d</string>
     <string name="error_secrets">Хранилище паролей не ответило: %1$s</string>
+    <string name="error_secrets_locked">защищённое хранилище этого устройства заперто или его ключ остался на другом компьютере: отоприте его и перезапустите программу</string>
     <string name="connect_export">Экспорт</string>
     <string name="connect_lists_below">Списки под формой</string>
     <string name="connect_lists_beside">Списки справа от формы</string>
@@ -524,6 +525,7 @@
     <string name="list_paused">На паузе</string>
     <string name="list_select">Выбрать</string>
     <string name="list_selected">выделено: %1$d</string>
+    <string name="list_acting">Выполняется %1$s…</string>
     <string name="list_cancel">Отмена</string>
     <string name="list_new">Создать</string>
     <string name="list_comment">Комментарий</string>
@@ -1521,6 +1523,7 @@
     <string name="error_keenetic_no_key">в %1$s есть элемент без ключа, такие приложение не удаляет</string>
     <string name="error_keenetic_pool_name">нужно имя пула из букв, цифр, '_', '.' и '-'</string>
     <string name="error_keenetic_pool_rename">Keenetic не переименовывает пулы</string>
+    <string name="error_keenetic_pool_range">пулу нужны оба конца диапазона</string>
     <string name="error_keenetic_pool_unnamed">пул без имени не удаляется</string>
     <string name="error_keenetic_user_name">нужно имя пользователя из букв, цифр, '_' и '.'</string>
     <string name="error_keenetic_user_rename">Keenetic не переименовывает пользователей</string>
@@ -1683,7 +1686,14 @@
     <string name="error_no_chain">%1$s: нет цепочки %2$s</string>
     <string name="error_rules_lost_detail">хост не сохранил то, что было до правки: %1$s</string>
     <string name="error_rules_lost">хост не сохранил то, что было до правки</string>
-    <string name="error_rules_rollback">после правки хост перестал отвечать: прежнее состояние вернётся через минуту</string>
+    <string name="error_rules_rollback">после правки хост перестал отвечать: прежнее состояние вернётся через %1$s с</string>
+    <string name="error_rules_cut">во время правки оборвалось соединение: прежнее состояние возвращено</string>
+    <string name="error_rules_late">правка заняла больше %1$s с, и хост вернул прежнее состояние</string>
+    <string name="error_rules_not_back">хост не вернул то, что было до правки: %1$s</string>
+    <string name="error_rules_not_back_kept">хост не вернул то, что было до правки, копия лежит в %1$s: %2$s</string>
+    <string name="error_nft_iptables_table">таблицу %1$s создал iptables, после правки через nft он не сможет её прочитать: меняйте её правила на вкладке iptables</string>
+    <string name="error_nft_iptables_only">все таблицы этого хоста создал iptables: они сохраняются на вкладке iptables</string>
+    <string name="error_not_at_boot">сохранено, но при загрузке хоста не применится: служба %1$s не установлена или не включена</string>
     <string name="error_value_not_taken">%1$s: значение %2$s не подходит</string>
     <string name="error_value_needed">%1$s: нужно значение</string>
     <string name="error_command_no_json">%1$s не выдал JSON</string>
@@ -1739,6 +1749,8 @@
     <string name="error_packages_no_command">у packages нет команды %1$s</string>
     <string name="error_package_name_needed">укажите имя пакета</string>
     <string name="error_package_name">%1$s — не имя пакета</string>
+    <string name="error_package_along">вместе с этим удалились бы %1$s: выберите и их, если они не нужны</string>
+    <string name="error_package_instead">при этом удалились бы %1$s: сначала удалите их, если они не нужны</string>
     <string name="error_exit_status">код выхода %1$s</string>
     <string name="error_root_no_sudo">для этого нужен root, а на хосте нет sudo</string>
     <string name="error_root_key_login">для этого нужен root: sudo спрашивает пароль, а вход был по ключу</string>
@@ -1933,6 +1945,7 @@
     <string name="error_native_no_processes">у канала TCP 8291 нет процессов</string>
     <string name="error_native_no_tunnels">у канала TCP 8291 нет туннелей</string>
     <string name="error_native_no_console">роутер отказался открыть консоль</string>
+    <string name="error_native_no_telnet_right">консоли по порту WinBox нужно право telnet, а у группы этого пользователя его нет. Добавьте право группе или подключитесь по API</string>
     <string name="error_native_console_radius">консоль не открылась%1$s. По TCP 8291 консоль входит ещё раз, и сервер RADIUS, который разрешает учётной записи одну сессию, этот вход отклоняет. Разрешите учётной записи две сессии или подключайтесь по API или SSH</string>
     <string name="error_field_unset">%1$s нельзя снять</string>
     <string name="error_field_out_of_range">%1$s: %2$s вне допустимого диапазона</string>

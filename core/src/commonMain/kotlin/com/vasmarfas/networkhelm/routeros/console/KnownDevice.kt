@@ -102,7 +102,7 @@ suspend fun rememberRouterOs(session: RouterOsSession, known: TextStore, name: S
         null
     } ?: return
     val device = session.device
-    val dialect = if (session.capabilities.menuContents) Dialect.Serialize else Dialect.Classic
+    val dialect = session.dialect ?: return
     val kept = KnownDevice(mark.build, dialect, device.platform, device.version, device.architecture, device.board, device.packages, device.policies, device.deviceMode, device.id, clock.now().toEpochMilliseconds())
     known.keep(name, knownJson.encodeToString(KnownDevice.serializer(), kept))
 }

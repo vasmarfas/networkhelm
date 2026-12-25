@@ -99,6 +99,15 @@ class GatewayWebTest {
     }
 
     @Test
+    fun aGatewayOutOfReachAsksForNothing() = runDesktopComposeUiTest(1100, 760) {
+        Locale.setDefault(Locale.ENGLISH)
+        setContent { NetworkHelmTheme(dark = false) { GatewayAway() } }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("reconnecting", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(onAllNodes(hasText("Log in")).fetchSemanticsNodes().isEmpty())
+        picture("gateway-away")
+    }
+
+    @Test
     fun withoutTheCodeThePasswordIsEnough() = runDesktopComposeUiTest(1100, 760) {
         Locale.setDefault(Locale.ENGLISH)
         var tried: Triple<String, String, String>? = null

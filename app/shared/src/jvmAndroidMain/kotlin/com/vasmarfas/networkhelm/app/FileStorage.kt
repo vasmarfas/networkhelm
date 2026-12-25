@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.app
 
+import com.vasmarfas.networkhelm.session.writeToDisk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -43,7 +44,7 @@ class FileStorage(private val directory: File, private val replace: (File, File)
             val file = File(directory, name)
             val temporary = File(directory, "$name.tmp")
             try {
-                temporary.writeText(text)
+                temporary.writeToDisk(text.encodeToByteArray())
                 // an antivirus or the indexer of Windows holds a file it reads for a fraction of a second, and the replacement is refused for that time
                 var refused = 0
                 while (true) {

@@ -26,7 +26,8 @@ import networkhelm.app.shared.generated.resources.vpn_error_libreswan_no_conn
 import networkhelm.app.shared.generated.resources.vpn_error_libreswan_psk
 import networkhelm.app.shared.generated.resources.vpn_error_nat_address
 import networkhelm.app.shared.generated.resources.vpn_error_nat_manager
-import networkhelm.app.shared.generated.resources.vpn_error_no_device
+import networkhelm.app.shared.generated.resources.vpn_error_no_address
+import networkhelm.app.shared.generated.resources.vpn_error_no_limit
 import networkhelm.app.shared.generated.resources.vpn_error_no_management
 import networkhelm.app.shared.generated.resources.vpn_error_no_openrc
 import networkhelm.app.shared.generated.resources.vpn_error_no_openssl
@@ -142,6 +143,7 @@ internal val vpnErrorTemplates: List<Pair<String, StringResource>> = listOf(
     "the password may hold no line break" to Res.string.vpn_error_ovpn_password_break,
     "the host has a VPN user %1\$s already" to Res.string.vpn_error_user_exists,
     "the host has no VPN user %1\$s" to Res.string.vpn_error_no_user,
+    "a rate limit needs an address in a tunnel of WireGuard" to Res.string.vpn_error_no_limit,
     "the host has neither systemd nor the crontabs of cron for the collector" to Res.string.vpn_error_collector_runner,
     "the collector has no command %1\$s" to Res.string.vpn_error_collector_command,
     "the host has an IPsec connection %1\$s already" to Res.string.vpn_error_ipsec_exists,
@@ -162,7 +164,7 @@ internal val vpnErrorTemplates: List<Pair<String, StringResource>> = listOf(
     "%1\$s is a client connection, which its tab keeps" to Res.string.vpn_error_ipsec_client_kept,
     "the host has an OpenConnect connection %1\$s already" to Res.string.vpn_error_openconnect_exists,
     "the host has no OpenConnect connection %1\$s" to Res.string.vpn_error_openconnect_no_connection,
-    "%1\$s made no device %2\$s in 20 s" to Res.string.vpn_error_no_device,
+    "%1\$s got no address for %2\$s in 20 s" to Res.string.vpn_error_no_address,
     "this change lasts until a reboot: NetworkManager keeps no GENEVE tunnel" to Res.string.vpn_error_geneve_nm,
     "this change lasts until a reboot: netplan keeps no GENEVE tunnel" to Res.string.vpn_error_geneve_netplan,
     "the tailnet has no peer %1\$s" to Res.string.vpn_error_ts_no_peer,

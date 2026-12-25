@@ -96,6 +96,21 @@ class SshLabTest {
         }
     }
 
+    // dropbear gives each connection a process of its own, the parent of what runs over it
+    @Test
+    fun aCommandCutOffWithItsConnectionIsNoFinishedOne() {
+        val cut = "echo rd-test; kill \$PPID; sleep 5"
+        session("openwrt") { ssh, _ ->
+            assertEquals("rd-test\n" to 0, ssh.exec("echo rd-test").let { it.output to it.exitStatus })
+            assertEquals(ErrorCategory.ConnectionLost, assertFailsWith<DeviceException> { ssh.exec(cut) }.category)
+            assertFalse(ssh.connected)
+        }
+        session("openwrt") { ssh, _ ->
+            assertEquals("rd-test\n", ssh.process("echo rd-test").readUntil("\u0000"))
+            assertEquals(ErrorCategory.ConnectionLost, assertFailsWith<DeviceException> { ssh.process(cut).readUntil("\u0000") }.category)
+        }
+    }
+
     @Test
     fun routerOs6AgreesOnAlgorithmsWithJsch() = runBlocking {
         val lab = Lab.require("chr6.host", "chr6.ssh.hostKey")
@@ -295,17 +310,16 @@ class SshLabTest {
             val host = connectSshHost(lab.getValue("host"), 22, lab.getValue("user"), SshAuth.Password(lab.getValue("password")), policy)
             try {
                 val files = MenuPath.parse("file")
-                suspend fun names() = (host.watch(files).first() as ListEvent.Snapshot).items.map { it.id }
+                val listed = (host.watch(files).first() as ListEvent.Snapshot).items
+                assertTrue(listed.first()["place"] == "home" && listed.any { it.id == "tmp" }, listed.toString())
                 val sftp = host.ssh.sftp()
                 try {
                     sftp.write("/tmp/rd-test-files.txt", "rd-test".encodeToByteArray())
+                    host.remove(files, listOf("tmp/rd-test-files.txt"))
+                    assertTrue(sftp.list("/tmp").none { it.name == "rd-test-files.txt" })
                 } finally {
                     sftp.close()
                 }
-                val listed = names()
-                assertTrue("tmp/rd-test-files.txt" in listed && "tmp" in listed && listed.first() != "tmp", listed.toString())
-                host.remove(files, listOf("tmp/rd-test-files.txt"))
-                assertTrue("tmp/rd-test-files.txt" !in names())
             } finally {
                 host.close()
             }

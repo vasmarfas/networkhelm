@@ -43,6 +43,7 @@ import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import com.jcraft.jsch.HostKey as JschHostKey
 
@@ -130,6 +131,9 @@ private class JschSession(private val session: Session) : SshSession {
     // share them, and one over the limit gets channel is not opened; a stream keeps its place until it is closed or ends
     private val channels = Semaphore(SESSION_CHANNELS)
 
+    @Volatile
+    private var down = false
+
     override suspend fun exec(command: String): ExecResult = execute(command, null)
 
     override suspend fun exec(command: String, input: String): ExecResult = execute(command, input)
@@ -162,6 +166,7 @@ private class JschSession(private val session: Session) : SshSession {
     }
 
     private suspend fun inChannel(command: String, input: String?): ExecResult = withContext(Dispatchers.IO) {
+        val started = TimeSource.Monotonic.markNow()
         val channel = open<ChannelExec>("exec")
         channel.setCommand(command)
         input?.let { channel.setInputStream(ByteArrayInputStream(it.encodeToByteArray())) }
@@ -174,10 +179,11 @@ private class JschSession(private val session: Session) : SshSession {
                 val error = async { err.readAtMost(MAX_EXEC_OUTPUT_BYTES) }
                 val result = output.await() to error.await()
                 while (!channel.isClosed) delay(10)
+                ended()
                 ExecResult(result.first.decodeToString(), result.second.decodeToString(), channel.exitStatus)
             }
         } catch (e: JSchException) {
-            throw lost(e)
+            throw unanswered(e, started)
         } catch (e: IOException) {
             throw DeviceException(ErrorCategory.ConnectionLost, e.message.orEmpty(), e)
         } finally {
@@ -188,7 +194,7 @@ private class JschSession(private val session: Session) : SshSession {
     override suspend fun process(command: String): ByteStream = held { free ->
         val channel = open<ChannelExec>("exec")
         channel.setCommand(command)
-        connected(channel, ChannelStream(channel, channel.inputStream, channel.outputStream, later, free))
+        connected(channel, ChannelStream(channel, channel.inputStream, channel.outputStream, later, free, ::ended))
     }
 
     override suspend fun shell(term: String, columns: Int, rows: Int): ShellChannel = held { free ->
@@ -206,14 +212,25 @@ private class JschSession(private val session: Session) : SshSession {
         val channel = open<ChannelDirectTCPIP>("direct-tcpip")
         channel.setHost(host)
         channel.setPort(port)
-        return connected(channel, ChannelStream(channel, channel.inputStream, channel.outputStream, later) {}) { channel.connect(10_000) }
+        return connected(channel, ChannelStream(channel, channel.inputStream, channel.outputStream, later, {})) { channel.connect(10_000) }
     }
 
-    private inline fun <reified T : Channel> open(type: String): T = try {
-        session.openChannel(type) as T
-    } catch (e: JSchException) {
-        throw lost(e)
+    private inline fun <reified T : Channel> open(type: String): T {
+        val channel = try {
+            session.openChannel(type)
+        } catch (e: JSchException) {
+            throw lost(e)
+        }
+        if (channel == null) {
+            down = true
+            throw DeviceException(ErrorCategory.ConnectionLost, "session is down")
+        }
+        return channel as T
     }
+
+    // jsch ends the commands of a lost connection as if they had finished, while the session still counts as connected; it gives no new
+    // channel by then
+    private fun ended() = open<ChannelExec>("exec").disconnect()
 
     // a channel that stays open keeps its place until free runs, which its stream does once, on close or at its end
     private suspend fun <T> held(open: suspend (free: () -> Unit) -> T): T {
@@ -228,7 +245,16 @@ private class JschSession(private val session: Session) : SshSession {
         }
     }
 
-    private fun lost(e: JSchException) = DeviceException(if (session.isConnected) ErrorCategory.General else ErrorCategory.ConnectionLost, e.message.orEmpty(), e)
+    private fun lost(e: JSchException) = DeviceException(if (connected) ErrorCategory.General else ErrorCategory.ConnectionLost, e.message.orEmpty(), e)
+
+    // a router that has not answered the request to open a channel in time has lost the connection, and the next try needs a new one
+    private fun unanswered(e: JSchException, started: TimeMark): DeviceException {
+        if (session.isConnected && started.elapsedNow() >= CHANNEL_OPEN_MILLIS.milliseconds) {
+            down = true
+            later.launch { session.disconnect() }
+        }
+        return lost(e)
+    }
 
     private suspend fun <T> connected(channel: Channel, result: T, connect: () -> Unit = { channel.connect(CHANNEL_OPEN_MILLIS) }): T {
         val started = TimeSource.Monotonic.markNow()
@@ -236,16 +262,18 @@ private class JschSession(private val session: Session) : SshSession {
             withContext(Dispatchers.IO) { connect() }
         } catch (e: Throwable) {
             later.launch { channel.disconnect() }
-            // a router that has not answered the request to open a channel in time has lost the connection, and the next try needs a new one
-            if (e is JSchException && channel !is ChannelDirectTCPIP && started.elapsedNow() >= CHANNEL_OPEN_MILLIS.milliseconds) later.launch { session.disconnect() }
-            throw if (e is JSchException) lost(e) else e
+            // a forward waits for its target too
+            throw if (e !is JSchException) e else if (channel is ChannelDirectTCPIP) lost(e) else unanswered(e, started)
         }
         return result
     }
 
-    override val connected get() = session.isConnected
+    override val connected get() = !down && session.isConnected
 
-    override fun close() = session.disconnect()
+    override fun close() {
+        // one found down is being closed already
+        if (connected) session.disconnect()
+    }
 }
 
 private open class ChannelStream(
@@ -254,10 +282,16 @@ private open class ChannelStream(
     private val output: OutputStream,
     protected val later: CoroutineScope,
     private val free: () -> Unit,
+    private val ended: () -> Unit = {},
 ) : ByteStream {
     override suspend fun read(buffer: ByteArray, offset: Int, length: Int): Int = runInterruptible(Dispatchers.IO) {
         try {
-            input.read(buffer, offset, length).also { if (it < 0) free() }
+            input.read(buffer, offset, length).also {
+                if (it < 0) {
+                    free()
+                    ended()
+                }
+            }
         } catch (e: InterruptedIOException) {
             throw InterruptedException()
         } catch (e: IOException) {
@@ -293,7 +327,7 @@ private class JschSftp(private val channel: ChannelSftp, private val later: Coro
     override suspend fun list(path: String): List<RemoteFile> = withContext(Dispatchers.IO) {
         channel.ls(path)
             .filter { it.filename != "." && it.filename != ".." }
-            .map { RemoteFile(it.filename, it.attrs.size, it.attrs.isDir || it.attrs.isLink && linkedFolder("${path.trimEnd('/')}/${it.filename}"), it.attrs.mTime.toLong()) }
+            .map { RemoteFile(it.filename, it.attrs.size, it.attrs.isDir || it.attrs.isLink && linkedFolder("${path.trimEnd('/')}/${it.filename}"), it.attrs.mTime.toLong(), it.attrs.isLink) }
     }
 
     // a link to a folder opens as the folder: /bin, /lib and /sbin of newer distributions lead to /usr
@@ -321,7 +355,7 @@ private class JschSftp(private val channel: ChannelSftp, private val later: Coro
 
     override suspend fun remove(path: String) = withContext(Dispatchers.IO) {
         val directory = try {
-            channel.stat(path).isDir
+            channel.lstat(path).isDir
         } catch (e: SftpException) {
             false
         }

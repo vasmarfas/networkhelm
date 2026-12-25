@@ -37,10 +37,10 @@ internal class LinuxStorage(private val ssh: SshSession, private val root: Root,
         return result.output
     }
 
-    // findmnt of util-linux before 2.27 has no JSON
+    // findmnt of util-linux before 2.27 has no JSON, and one held up by a share gives nothing
     private suspend fun mounts(): List<Item> {
         if ("findmnt" in tools()) ssh.exec(FINDMNT).output.takeIf { it.trimStart().startsWith("{") }?.let { return parseFindmnt(it) }
-        val (mounts, sizes) = output("cat /proc/mounts; echo $SECTION; df -P -k").split("$SECTION\n") + List(2) { "" }
+        val (mounts, sizes) = output("cat /proc/mounts; echo $SECTION; $DISK_SIZES").split("$SECTION\n") + List(2) { "" }
         return parseMounts(mounts, sizes)
     }
 
@@ -134,6 +134,9 @@ internal class LinuxStorage(private val ssh: SshSession, private val root: Root,
             root.output("cp -p $BACKUP $FSTAB_FILE")
             throw DeviceException(ErrorCategory.ArgumentValue, "findmnt --verify: ${found.joinToString("; ")}. $FSTAB_FILE is back as it was")
         }
+        // systemd made its mount units of the old file. Until it reads the new one it may mount the old device at the same point
+        // or a line that is gone, and an older one, as 247 of Debian 11, at once unmounts what is mounted there from a new disk
+        root.output("if [ -d /run/systemd/system ]; then systemctl daemon-reload; fi")
         return lines
     }
 
@@ -171,7 +174,7 @@ internal class LinuxStorage(private val ssh: SshSession, private val root: Root,
     private fun drive(name: String, type: String) = (if (type.isEmpty()) "" else " -d ${quote(type)}") + " ${quote(name)}"
 
     private companion object {
-        const val FINDMNT = "findmnt -J -b -l -o TARGET,SOURCE,FSTYPE,OPTIONS,SIZE,USED,AVAIL,USE%"
+        const val FINDMNT = "timeout 5 findmnt -J -b -l -o TARGET,SOURCE,FSTYPE,OPTIONS,SIZE,USED,AVAIL,USE%"
         const val LSBLK = "lsblk -J -b -o NAME,PATH,TYPE,SIZE,MODEL,SERIAL,TRAN,ROTA,RM,RO,FSTYPE,LABEL,UUID,MOUNTPOINT"
         const val BLOCK = $$"""for d in /sys/block/*; do echo "${d##*/}|$(cat $d/device/model 2>/dev/null)|$(cat $d/queue/rotational 2>/dev/null)|""" +
             $$"""$(cat $d/removable 2>/dev/null)|$(cat $d/ro 2>/dev/null)"; done"""
@@ -209,6 +212,10 @@ internal class LinuxStorage(private val ssh: SshSession, private val root: Root,
 }
 
 private const val SECTION = "--nh-section--"
+
+// df waits for a share whose server is gone as long as the server is, and holds a channel of the session: then the local disks
+// go alone, or the root where df is of busybox and knows no -l
+internal const val DISK_SIZES = $$"""{ timeout 5 df -P -k; [ $? -lt 124 ] || { sizes=$(df -P -k -l); printf '%s\n' "${sizes:-$(df -P -k /)}"; }; }"""
 
 private val BLANKS = Regex("\\s+")
 
@@ -269,9 +276,12 @@ private fun mounted(device: String, point: String, type: String, options: String
     ),
 )
 
-// FUSE without a size shows something else, as lxcfs its files of /proc; of two mounts on one point the one on top counts
-private fun List<Item>.shown() = filter { it["type"] !in PSEUDO && !(it["type"].orEmpty().startsWith("fuse.") && it["size"].orEmpty().ifEmpty { "0" } == "0") }
-    .associateBy { it.id }.values.toList()
+// FUSE without a size shows something else, as lxcfs its files of /proc, but a share that does not answer stays; of two mounts
+// on one point the one on top counts
+private fun List<Item>.shown() = filter { mount ->
+    val sized = mount["size"].orEmpty().ifEmpty { "0" } != "0"
+    mount["type"] !in PSEUDO && (sized || !mount["type"].orEmpty().startsWith("fuse.") || ':' in mount["device"].orEmpty())
+}.associateBy { it.id }.values.toList()
 
 internal fun parseFindmnt(text: String): List<Item> = parsed(text).array("filesystems").map { fs ->
     mounted(fs.text("source"), fs.text("target"), fs.text("fstype"), fs.text("options"), fs.text("size"), fs.text("used"), fs.text("avail"), fs.text("use%"))

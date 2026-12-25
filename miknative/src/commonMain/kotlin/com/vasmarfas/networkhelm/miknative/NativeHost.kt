@@ -41,7 +41,7 @@ suspend fun connectNativeHost(
     via: RomonTarget? = null,
 ): DeviceSession {
     stage(Stage.LoggingIn)
-    val native = connectNative(host, user, password, scope, port, via, radius)
+    val native = connectNative(host, user, password, scope, port, via, radius, encoding)
     val direct = host != Jump.LOOPBACK && via == null
     val side = native.side(port, direct)
     val web = WebAccess(host) { webPort -> openTcp(host, webPort) }.takeIf { direct }

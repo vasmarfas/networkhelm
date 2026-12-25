@@ -168,10 +168,13 @@ internal fun stackRows(containers: List<JsonObject>, kept: List<String>): List<I
             "files" to files.joinToString(","),
         ))
     }
-    val down = kept.distinctBy { it.substringBeforeLast('/') }.filter { it.substringBeforeLast('/').substringAfterLast('/') !in projects }.map { file ->
-        val dir = file.substringBeforeLast('/')
+    val down = kept.groupBy { it.substringBeforeLast('/') }.mapNotNull { (dir, found) ->
         val name = dir.substringAfterLast('/')
-        Item(name, linkedMapOf("name" to name, "status" to "down", "services" to "", "containers" to "0", "dir" to dir, "files" to file))
+        val (over, own) = found.partition { it.substringAfterLast('/') in OVERRIDES }
+        if (name in projects || own.isEmpty()) return@mapNotNull null
+        // Compose given its files by name leaves out the override it adds by itself
+        val files = own.take(1) + over.take(1)
+        Item(name, linkedMapOf("name" to name, "status" to "down", "services" to "", "containers" to "0", "dir" to dir, "files" to files.joinToString(",")))
     }
     return up + down
 }
@@ -195,5 +198,6 @@ private const val WORKING_DIR = "com.docker.compose.project.working_dir"
 private const val CONFIG_FILES = "com.docker.compose.project.config_files"
 
 // the files of Compose of the folders in stacks, by the names Compose looks for
-private const val KEPT = "ls -1d \"\$PWD\"/$STACKS/*/compose.yaml \"\$PWD\"/$STACKS/*/compose.yml \"\$PWD\"/$STACKS/*/docker-compose.yaml " +
-    "\"\$PWD\"/$STACKS/*/docker-compose.yml 2>/dev/null"
+private val OVERRIDES = listOf("compose.override.yaml", "compose.override.yml", "docker-compose.override.yaml", "docker-compose.override.yml")
+private val KEPT = (listOf(FILE, "compose.yml", "docker-compose.yaml", "docker-compose.yml") + OVERRIDES)
+    .joinToString(" ", "ls -1d ", " 2>/dev/null") { "\"\$PWD\"/$STACKS/*/$it" }

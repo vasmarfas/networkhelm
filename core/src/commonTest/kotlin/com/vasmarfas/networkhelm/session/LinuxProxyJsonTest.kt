@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -468,7 +469,7 @@ class LinuxProxyJsonTest {
 
     @Test
     fun theWizardOpensItsPortInUfwAndARemovedInboundClosesIt() = runTest {
-        val host = host(xrayKeys, "for t in" to ok("sing-box\nxray\nsystemctl\nufw\n"), "ufw status" to ok("Status: active\n"), "for n in \$(ufw status numbered" to ok())
+        val host = host(xrayKeys, "for t in" to ok("sing-box\nxray\nsystemctl\nufw\n"), "LC_ALL=C ufw status" to ok("Status: active\n"), "for n in \$(ufw status numbered" to ok())
         val session = SshHostSession(host, device, linux = true)
         session.add(MenuPath.parse("proxy/xray/inbound"), emptyMap())
         assertTrue(host.ran.any { it.startsWith("for n in \$(ufw status numbered") && it.endsWith(" && ufw allow 443/tcp comment networkhelm-port-xray-vless-reality") }, "${host.ran}")
@@ -586,6 +587,31 @@ class LinuxProxyJsonTest {
     }
 
     @Test
+    fun anInboundTurnedToAnotherTransportTakesTheFlowOfVisionFromItsUsers() = runTest {
+        fun vless(decryption: String) = """
+            { "inbounds": [ {
+              "tag": "vless-reality", "protocol": "vless", "port": 443,
+              "settings": { "clients": [ { "id": "11111111-2222-3333-4444-555555555555", "email": "user1", "flow": "xtls-rprx-vision" } ], "decryption": "$decryption" },
+              "streamSettings": { "network": "raw", "security": "reality", "realitySettings": { "dest": "dl.google.com:443", "privateKey": "${"D".repeat(43)}", "shortIds": [ "0123abcd" ] } }
+            } ] }
+        """.trimIndent()
+        suspend fun flowAfter(decryption: String, vararg changes: Pair<String, String>): String? {
+            val host = host(state("/usr/local/etc/xray/config.json") to read("active enabled", "/usr/local/etc/xray/config.json", "Xray 26.12.22", vless(decryption)))
+            SshHostSession(host, device, linux = true).set(MenuPath.parse("proxy/xray/inbound"), "1", mapOf(*changes))
+            val user = written(host).getValue("inbounds").jsonArray.single().jsonObject.getValue("settings").jsonObject.getValue("clients").jsonArray.single().jsonObject
+            return user["flow"]?.jsonPrimitive?.content
+        }
+        assertEquals(null, flowAfter("none", "network" to "grpc", "service-name" to "rd-test"))
+        assertEquals(null, flowAfter("none", "security" to "none"))
+        assertEquals("xtls-rprx-vision", flowAfter("none", "network" to "tcp", "short-ids" to "89ef"))
+        assertEquals("xtls-rprx-vision", flowAfter("mlkem768x25519plus.native.600s.rd-test", "network" to "grpc", "service-name" to "rd-test"))
+        val host = host()
+        SshHostSession(host, device, linux = true).set(singBoxInbound, "2", mapOf("network" to "grpc", "service-name" to "rd-test"))
+        val users = written(host).getValue("inbounds").jsonArray[1].jsonObject.getValue("users").jsonArray
+        assertTrue(users.isNotEmpty() && users.none { "flow" in it.jsonObject }, "$users")
+    }
+
+    @Test
     fun aNewCipherOfShadowsocks2022GetsNewKeysWhereTheOldOnesDoNotFitIt() = runTest {
         val fits = "${"D".repeat(42)}A="
         val shadowsocks = """
@@ -627,7 +653,8 @@ class LinuxProxyJsonTest {
 
     @Test
     fun aNewPortOrTagOfAnInboundMovesItsRuleInUfw() = runTest {
-        val host = host("for t in" to ok("sing-box\nxray\nsystemctl\nufw\n"), "ufw status" to ok("Status: active\n"), "for n in \$(ufw status numbered" to ok())
+        val rules = "Status: active\n\n8443/tcp                   ALLOW       Anywhere                   # networkhelm-port-xray-trojan-in\n"
+        val host = host("for t in" to ok("sing-box\nxray\nsystemctl\nufw\n"), "LC_ALL=C ufw status" to ok(rules), "for n in \$(ufw status numbered" to ok())
         val session = SshHostSession(host, device, linux = true)
         val inbound = MenuPath.parse("proxy/xray/inbound")
         session.set(inbound, "1", mapOf("port" to "9443"))
@@ -635,6 +662,29 @@ class LinuxProxyJsonTest {
         session.set(inbound, "1", mapOf("tag" to "trojan-tls"))
         assertTrue(host.ran.any { it.startsWith("for n in \$(ufw status numbered") && "networkhelm-port-xray-trojan-in" in it && "ufw allow" !in it }, "${host.ran}")
         assertTrue(host.ran.any { it.endsWith(" && ufw allow 8443/tcp comment networkhelm-port-xray-trojan-tls") }, "${host.ran}")
+    }
+
+    // the admin keeps such a port for an office alone, or closed as it needs no login
+    @Test
+    fun aPortTheAppDidNotOpenStaysClosedWhenItsInboundMoves() = runTest {
+        val rules = """
+            Status: active
+
+            443/tcp                    ALLOW       Anywhere                   # networkhelm-port-xray-trojan
+            8443/tcp                   ALLOW       203.0.113.5                # networkhelm-port-xray-trojan-in
+        """.trimIndent()
+        val firewalls = listOf(
+            listOf("LC_ALL=C ufw status" to ok(rules)),
+            listOf("firewall-cmd --state" to ok("running\n"), "firewall-cmd --permanent --info-service=networkhelm-port-xray-trojan-in" to ExecResult("", "Error: INVALID_SERVICE", 101)),
+        )
+        for ((tool, answers) in listOf("ufw", "firewall-cmd").zip(firewalls)) {
+            val host = host("for t in" to ok("sing-box\nxray\nsystemctl\n$tool\n"), *answers.toTypedArray())
+            val session = SshHostSession(host, device, linux = true)
+            session.set(MenuPath.parse("proxy/xray/inbound"), "1", mapOf("port" to "9443"))
+            session.set(MenuPath.parse("proxy/xray/inbound"), "1", mapOf("tag" to "trojan-tls"))
+            assertEquals(2, host.given.size)
+            assertTrue(host.ran.none { "ufw allow" in it || "--new-service" in it }, "${host.ran}")
+        }
     }
 
     @Test
@@ -653,6 +703,82 @@ class LinuxProxyJsonTest {
         session.set(users, "1/1", mapOf("name" to "alice", "secret" to "", "flow" to null))
         val saved = written(host).getValue("inbounds").jsonArray.single().jsonObject.getValue("users").jsonArray.map { user -> user.jsonObject.mapValues { it.value.jsonPrimitive.content } }
         assertEquals(listOf(mapOf("name" to "alice", "uuid" to "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"), mapOf("name" to "bob", "uuid" to "rd-test-bob")), saved)
+    }
+
+    // on Xray 26.12.22 a new user written to clients beside the users of the file shut all of those out
+    @Test
+    fun theUsersOfXrayStayUnderTheNameTheirConfigGivesThem() = runTest {
+        fun config(settings: String) = """{ "inbounds": [ { "tag": "in", "protocol": "trojan", "port": 8443, "settings": { $settings } } ] }"""
+        fun host(settings: String) = host(state("/usr/local/etc/xray/config.json") to read("active enabled", "/usr/local/etc/xray/config.json", "Xray 26.12.22", config(settings)))
+        suspend fun saved(settings: String): JsonObject {
+            val host = host(settings)
+            SshHostSession(host, device, linux = true).add(MenuPath.parse("proxy/xray/user"), mapOf("inbound" to "1", "name" to "new", "secret" to "rd-test-new"))
+            return written(host).getValue("inbounds").jsonArray.single().jsonObject.getValue("settings").jsonObject
+        }
+        fun names(settings: JsonObject, key: String) = settings[key]?.jsonArray?.map { it.jsonObject.at("email") }
+        val users = """"users": [ { "email": "old", "password": "rd-test-old" } ]"""
+        val session = SshHostSession(host(users), device, linux = true)
+        assertEquals(listOf("old"), session.rows("proxy/xray/user").map { it["name"] })
+        assertEquals("1", session.rows("proxy/xray/inbound").single()["users"])
+        val socks = SshHostSession(host(""""users": [ { "user": "rd", "pass": "rd-test-socks" } ]"""), device, linux = true)
+        assertEquals(listOf("rd"), socks.rows("proxy/xray/user").map { it["name"] })
+        assertEquals(listOf(listOf("old", "new"), null), saved(users).let { listOf(names(it, "users"), names(it, "clients")) })
+        assertEquals(listOf(listOf("bob", "new"), listOf("old")), saved("""$users, "clients": [ { "email": "bob", "password": "rd-test-bob" } ]""").let { listOf(names(it, "clients"), names(it, "users")) })
+        assertEquals(listOf("new"), names(saved(""), "clients"))
+    }
+
+    // SOCKS and HTTP without users ask for no login, and Shadowsocks of sing-box takes its own key then, which every link of a user holds
+    @Test
+    fun theLastUserOfAnInboundThatWouldLetOthersInWithoutUsersStays() = runTest {
+        val config = """
+            { "inbounds": [
+              { "type": "mixed", "tag": "mixed-in", "listen": "::", "listen_port": 1080,
+                "users": [ { "username": "alice", "password": "rd-test-alice" }, { "username": "bob", "password": "rd-test-bob" } ] },
+              { "type": "shadowsocks", "listen": "::", "listen_port": 8388, "method": "2022-blake3-aes-128-gcm", "password": "rd-test-server", "users": [ { "name": "carol", "password": "rd-test-carol" } ] },
+              { "type": "trojan", "tag": "trojan-in", "listen": "::", "listen_port": 443, "users": [ { "name": "dave", "password": "rd-test-dave" } ] }
+            ] }
+        """.trimIndent()
+        val host = host(state("/etc/sing-box/config.json") to read("active enabled", "/etc/sing-box/config.json", "sing-box version 1.14.11", config))
+        val session = SshHostSession(host, device, linux = true)
+        val users = MenuPath.parse("proxy/sing-box/user")
+        for ((gone, name, tag) in listOf(Triple(listOf("1/1", "1/2"), "bob", "mixed-in"), Triple(listOf("2/1"), "carol", "#2"))) {
+            val error = assertFailsWith<DeviceException> { session.remove(users, gone) }
+            assertEquals("$name is the last user of the inbound $tag, which would then let clients in without one: remove the inbound instead", error.message)
+        }
+        assertTrue(host.given.isEmpty(), "${host.given}")
+        session.remove(users, listOf("1/1", "3/1"))
+        val left = written(host).getValue("inbounds").jsonArray.map { inbound -> inbound.jsonObject.getValue("users").jsonArray.size }
+        assertEquals(listOf(1, 1, 0), left)
+    }
+
+    @Test
+    fun aCipherOlderThan2022StandsWithEveryUserOfXrayAndItsLinkHoldsThePasswordOfTheUserAlone() = runTest {
+        val key = "${"C".repeat(21)}A=="
+        fun shadowsocks(method: String, clients: String) = """
+            { "inbounds": [ {
+              "tag": "shadowsocks-2022", "protocol": "shadowsocks", "listen": "0.0.0.0", "port": 8388,
+              "settings": { "method": "$method", "password": "${"B".repeat(21)}A==", "network": "tcp,udp"$clients }
+            } ] }
+        """.trimIndent()
+        fun xray(config: String) = host(state("/usr/local/etc/xray/config.json") to read("active enabled", "/usr/local/etc/xray/config.json", "Xray 26.12.22", config), "head -c 18 /dev/urandom | base64" to ok("${"D".repeat(24)}\n"))
+        fun methods(host: VpnHost) = written(host).getValue("inbounds").jsonArray.single().jsonObject.getValue("settings").jsonObject.getValue("clients").jsonArray.map { it.jsonObject["method"]?.jsonPrimitive?.content }
+        val inbound = MenuPath.parse("proxy/xray/inbound")
+        val older = shadowsocks("aes-256-gcm", """, "clients": [ { "password": "$key", "email": "alice", "method": "aes-256-gcm" } ]""")
+        val changed = xray(shadowsocks("2022-blake3-aes-128-gcm", """, "clients": [ { "password": "$key", "email": "alice" } ]"""))
+        SshHostSession(changed, device, linux = true).set(inbound, "1", mapOf("method" to "aes-256-gcm"))
+        assertEquals(listOf<String?>("aes-256-gcm"), methods(changed))
+        val added = xray(older)
+        val session = SshHostSession(added, device, linux = true)
+        session.add(MenuPath.parse("proxy/xray/user"), mapOf("inbound" to "1", "name" to "bob"))
+        assertEquals(listOf<String?>("aes-256-gcm", "aes-256-gcm"), methods(added))
+        val link = session.run(MenuPath.parse("proxy/xray/user"), "client-link", mapOf("number" to "1/1")).toList().single()["conf"].orEmpty()
+        assertEquals("aes-256-gcm:$key", Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).decode(link.substringAfter("ss://").substringBefore('@')).decodeToString())
+        val first = xray(shadowsocks("aes-256-gcm", ""))
+        SshHostSession(first, device, linux = true).add(MenuPath.parse("proxy/xray/user"), mapOf("inbound" to "1", "name" to "bob"))
+        assertEquals(listOf<String?>("aes-256-gcm"), methods(first))
+        val back = xray(older)
+        SshHostSession(back, device, linux = true).set(inbound, "1", mapOf("method" to "2022-blake3-aes-128-gcm"))
+        assertEquals(listOf<String?>(null), methods(back))
     }
 
     @Test

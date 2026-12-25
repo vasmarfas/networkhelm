@@ -215,7 +215,7 @@ private fun inRange(range: String, number: Long): Boolean {
     return number in from..to
 }
 
-private fun inBlock(block: String, address: String): Boolean {
+internal fun inBlock(block: String, address: String): Boolean {
     val v4 = Ipv4.parse(address)
     if (v4 != null) return Ipv4.parseSubnet(block)?.let { (v4 and it.mask) == it.network } == true
     val v6 = Ipv6Address.parse(address) ?: return false

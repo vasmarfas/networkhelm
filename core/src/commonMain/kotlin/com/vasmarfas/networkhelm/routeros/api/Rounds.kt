@@ -7,11 +7,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
+import kotlin.math.roundToLong
+import kotlin.math.sqrt
 import kotlin.time.TimeSource
 
 private val SNAPSHOTS = setOf("monitor", "monitor-traffic")
 // the seconds a round takes: profile prints nothing in its first two seconds and torch in its first
-private val TIMED = mapOf("profile" to 3L, "torch" to 2L)
+private val TIMED = mapOf("profile" to 3L, "torch" to 2L, "quick" to 3L, "ping-speed" to 3L, "bandwidth-test" to 5L)
+private val SCANS = setOf("ip-scan", "mac-scan", "scan", "discover")
+private const val FIRST_SCAN = 3L
+
+// REST gives a command up after a minute
+private const val LONGEST_SCAN = 48L
 private val CLOCK = Regex("(\\d+):(\\d\\d):(\\d\\d)(?:\\.(\\d{1,6}))?")
 private val SECONDS = Regex("(\\d+)\\.(\\d{1,6})s?")
 private val SPAN = Regex("(\\d+)(ms|us|[dhms]?)")
@@ -29,7 +36,9 @@ internal fun rounds(words: List<String>, call: suspend (List<String>) -> List<Ma
     return when {
         verb in SNAPSHOTS && "=once=" !in words -> snapshots(words, call)
         verb in TIMED -> timed(words, TIMED.getValue(verb), call)
+        verb in SCANS && words.none { it.startsWith(DURATION) } -> scans(words, call)
         words.first() == "/ping" || words.first() == "/tool/ping" -> ping(words, call)
+        words.first() == "/tool/traceroute" -> trace(words, call)
         else -> null
     }
 }
@@ -54,6 +63,69 @@ private fun timed(words: List<String>, seconds: Long, call: suspend (List<String
         var round = 0
         while (limit == null || round < limit) emitTable(afterTheLastRun(asked, call), round++)
     }
+}
+
+// a scan begins anew with each round and gives what it found when its time is over, so each round looks twice as far as the one before
+private fun scans(words: List<String>, call: suspend (List<String>) -> List<Map<String, String>>) = flow {
+    var seconds = FIRST_SCAN
+    var round = 0
+    while (true) {
+        emitTable(afterTheLastRun(words + "$DURATION$seconds", call), round++)
+        seconds = minOf(seconds * 2, LONGEST_SCAN)
+    }
+}
+
+// a round sends one probe to each hop, and the figures of a hop are counted here over all rounds
+private fun trace(words: List<String>, call: suspend (List<String>) -> List<Map<String, String>>): Flow<ApiReply> {
+    val asked = words.filterNot { it.startsWith(COUNT) } + "${COUNT}1"
+    return flow {
+        val count = words.firstOrNull { it.startsWith(COUNT) }?.let { pingCount(it.removePrefix(COUNT)) }
+        val hops = mutableListOf<Hop>()
+        var round = 0
+        while (count == null || round < count) {
+            val started = TimeSource.Monotonic.markNow()
+            lastTable(call(asked)).filter { it["sent"] != "0" }.forEachIndexed { place, row ->
+                if (place == hops.size) hops += Hop()
+                hops[place].add(row)
+            }
+            emitTable(hops.map { it.row() }, round++)
+            if (count == null || round < count) delay((ROUND_MILLIS - started.elapsedNow().inWholeMilliseconds).coerceAtLeast(0))
+        }
+    }
+}
+
+// the times and the loss of a hop are kept in tenths, as the router writes them
+private class Hop {
+    private val addresses = linkedSetOf<String>()
+    private var latest = emptyMap<String, String>()
+    private var sent = 0L
+    private var received = 0L
+    private var sum = 0L
+    private var squares = 0L
+    private var best = Long.MAX_VALUE
+    private var worst = 0L
+
+    fun add(row: Map<String, String>) {
+        latest = row
+        addresses += row["address"].orEmpty().split(',').filter { it.isNotEmpty() }
+        sent++
+        val time = row["last"]?.toDoubleOrNull()?.let { (it * 10).roundToLong() } ?: return
+        received++
+        sum += time
+        squares += time * time
+        best = minOf(best, time)
+        worst = maxOf(worst, time)
+    }
+
+    fun row(): Map<String, String> {
+        val counted = mapOf("address" to addresses.joinToString(","), "sent" to "$sent", "loss" to tenths((sent - received) * 1000.0 / sent))
+        if (received == 0L) return latest + counted
+        val average = sum.toDouble() / received
+        val deviation = sqrt((squares.toDouble() / received - average * average).coerceAtLeast(0.0))
+        return latest + counted + mapOf("avg" to tenths(average), "best" to tenths(best.toDouble()), "worst" to tenths(worst.toDouble()), "std-dev" to tenths(deviation))
+    }
+
+    private fun tenths(value: Double) = value.roundToLong().let { if (it % 10 == 0L) "${it / 10}" else "${it / 10}.${it % 10}" }
 }
 
 // a console closed in the middle of a round leaves the run to end by itself, and the router takes no second one meanwhile
@@ -114,9 +186,13 @@ private fun ping(words: List<String>, call: suspend (List<String>) -> List<Map<S
 }
 
 // REST gives every second of a run under its own .section; the last one is the table of the round
+private fun lastTable(rows: List<Map<String, String>>): List<Map<String, String>> {
+    val last = rows.mapNotNull { it[".section"]?.toIntOrNull() }.maxOrNull() ?: return rows
+    return rows.filter { it[".section"]?.toIntOrNull() == last }
+}
+
 private suspend fun FlowCollector<ApiReply>.emitTable(rows: List<Map<String, String>>, round: Int) {
-    val last = rows.mapNotNull { it[".section"]?.toIntOrNull() }.maxOrNull()
-    for (row in rows) if (last == null || row[".section"]?.toIntOrNull() == last) emit(ApiReply("!re", row + (".section" to round.toString()), null))
+    for (row in lastTable(rows)) emit(ApiReply("!re", row + (".section" to round.toString()), null))
 }
 
 // 61us and 1ms234us as the API writes a time, 00:00:00.000061 as the console prints it

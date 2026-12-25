@@ -14,6 +14,8 @@
     <string name="proxy_error_dante_privileged">методу username нужен user.privileged root: Dante читает /etc/shadow от имени этого пользователя</string>
     <string name="proxy_error_no_inbound">у %1$s нет входа %2$s</string>
     <string name="proxy_error_no_users_added">программа не добавляет пользователей во вход вида %1$s</string>
+    <string name="proxy_error_last_user">%1$s последний пользователь входа %2$s, без пользователей вход пускал бы клиентов и так: удалите сам вход</string>
+    <string name="proxy_error_tiny_last_user">%1$s последний пользователь tinyproxy, без пользователей он обслуживал бы всех: сначала заполните Allow</string>
     <string name="proxy_error_no_link">программа не делает ссылку для входа вида %1$s</string>
     <string name="proxy_error_no_key_made">хост не выдал ключ: %1$s</string>
     <string name="proxy_error_no_package">в репозиториях хоста нет пакета %1$s</string>
@@ -36,6 +38,7 @@
     <string name="proxy_error_outbound_exists">у %1$s уже есть выход %2$s</string>
     <string name="proxy_error_no_outbound">у %1$s нет выхода %2$s</string>
     <string name="proxy_error_outbound_named">выход %1$s ещё указан в конфиге: через него идёт правило, цепочка или DNS</string>
+    <string name="proxy_error_outbound_default">через выход %1$s идёт всё по умолчанию: сначала сделайте выходом по умолчанию другой</string>
     <string name="proxy_error_rule_empty">правилу нужен домен, geosite, geoip, адрес или вход</string>
     <string name="proxy_error_sing_box_mlkem_outbound">sing-box %1$s не кладёт X25519MLKEM768 в Client Hello у Reality, и серверы Xray такого клиента не пускают: сделайте этот выход в Xray</string>
     <string name="proxy_error_squid_parent_password">пароль вышестоящего прокси не может содержать пробелы, кавычки и #</string>

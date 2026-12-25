@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SkikoComposeUiTest
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -443,6 +444,25 @@ class SavedTreeTest {
         waitForIdle()
         assertTrue(bounds(host).width > 100f)
         assertTrue(bounds(host).right <= place("tree-opened").x)
+    }
+
+    @Test
+    fun theTreeStaysAtItsTopWhenTheOrderOfTheRoutersChanges() = runDesktopComposeUiTest(460, 320) {
+        Locale.setDefault(Locale.ENGLISH)
+        val storage = MemoryStorage()
+        val saved = saved(storage, *Array(40) { SavedRouter("192.0.2.${it + 1}", "rd-test", comment = "site %02d".format(40 - it)) })
+        var order by mutableStateOf(SavedOrder.Address)
+        setContent {
+            NetworkHelmTheme(dark = true) {
+                val scope = rememberCoroutineScope()
+                val state = remember { ConnectState(services(storage), saved, scope, TrustQuestions()) }
+                CompositionLocalProvider(LocalSettings provides Settings(savedOrder = order)) { SavedTree(saved, remember { tree(storage) }, state, {}, {}) }
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { shown("tree-router-192.0.2.1") }
+        order = SavedOrder.Comment
+        waitForIdle()
+        onNodeWithTag("tree-router-192.0.2.40").assertIsDisplayed()
     }
 
     @Test

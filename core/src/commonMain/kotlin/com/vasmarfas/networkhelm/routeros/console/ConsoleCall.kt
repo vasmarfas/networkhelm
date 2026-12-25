@@ -23,7 +23,7 @@ internal class ConsoleCall(
     val shared: Boolean = false,
 )
 
-internal const val AS_VALUE = "bad parameter as-value"
+internal const val AS_VALUE = "as-value"
 private const val DETAIL = "detail"
 private const val SENSITIVE = "show-sensitive"
 private const val STATS_DETAIL = "stats-detail"
@@ -35,6 +35,9 @@ internal val VIEW_WORDS = listOf(DETAIL, SENSITIVE, STATS_DETAIL, STATS, PROPLIS
 
 // not a word of the router: the plain view of the menu gave no column that detail lacks, so a big table is read without it
 internal const val PLAIN = "plain"
+internal const val ADVERTISEMENTS = "/routing bgp advertisements"
+private const val PEERS = "/routing bgp peer"
+private const val PEER = "peer"
 private val NAME = Regex("\\.?[A-Za-z0-9][A-Za-z0-9._-]*")
 private val ID = Regex("\\*[0-9A-Fa-f]+")
 private val NUMBER = Regex("-?[0-9]+(\\.[0-9]+)?")
@@ -45,8 +48,30 @@ private val FLAGS = setOf(
     "hide-sensitive", "show-sensitive", "show-hidden",
 )
 private val CHANGES = setOf("set", "remove", "enable", "disable", "move", "comment")
-private val READS = setOf("print", "export", "get", "find", "inspect", "ping", "traceroute", "monitor", "monitor-traffic", "torch", "scan", "profile")
+private val TOOLS = setOf("traceroute", "monitor", "torch", "scan", "profile")
+private val READS = TOOLS + setOf("print", "export", "get", "find", "inspect", "ping", "monitor-traffic")
 private const val ROWS = "options=json.no-string-conversion"
+
+// the menus whose times have parts of a second, which :serialize cuts: the 100ms of a bond came as 00:00:00
+internal val FINE = setOf(
+    "/interface/bonding", "/interface/vrrp", "/interface/wifi", "/interface/wifi/configuration", "/interface/wifi/network", "/interface/wireless",
+    "/queue/type", "/radius", "/routing/bfd/configuration", "/routing/bfd/session", "/routing/pimsm/interface", "/routing/pimsm/interface-template",
+    "/routing/stats/process", "/routing/stats/step", "/tool/netwatch",
+)
+
+// the states of a row, which print as-value of RouterOS 7.17 to 7.19 leaves out unless they are named
+internal val STATES = setOf(
+    "AH", "DHCP", "ESP", "HTTPS", "abandoned", "active", "assured", "attrs-merge", "attrs-updated", "authority", "authorized", "backup", "bgp", "bgp-mpls-vpn",
+    "bgp-signaled", "blackhole", "block-device", "blocked", "bound", "builtin", "busy", "by-romon", "bypassed", "cisco-bgp-signaled", "complete", "confirmed",
+    "connect", "crl", "default", "deprecated", "designated-router", "dhcp", "disabled", "dstnat", "dying", "dynamic", "ecmp", "egress", "empty", "encrypted",
+    "established", "expected", "expired", "external", "fasttrack", "flushing", "formatting", "forwarding", "free", "global", "guid-partition-table", "hold",
+    "hw-aead", "hw-offload", "hw-offloaded", "inactive", "ingress", "invalid", "is-is", "iscsi-export", "issued", "ldp", "limited", "link-local", "local",
+    "logging-active", "mac-cookie", "master", "modem", "mounted", "natt-peer", "negative", "nfs-sharing", "nvme-tcp-export", "on-demand", "operational", "ospf",
+    "partition", "passive", "passthrough", "paused", "preferred", "primary", "private-key", "provisioned", "radius", "raid-member", "raid-member-failed",
+    "rate-limited", "reachable", "read-only", "responder", "revoked", "rip", "router", "rsa", "running", "scheduled", "secondary", "seen-reply", "seen-traffic",
+    "self-originated", "sending-targeted-hello", "slave", "smart-card-key", "srcnat", "static", "stopping", "swap-enabled", "synthetic", "te-sender", "terminal",
+    "terminated", "traffic-eng", "transit-capable", "undoable", "unreachable", "unresolved", "used", "virtual", "vpls", "vpn", "wedged", "wraparound",
+)
 private const val HEX = "0123456789ABCDEF"
 
 internal fun consoleCall(
@@ -56,6 +81,7 @@ internal fun consoleCall(
     encoding: ApiEncoding = ApiEncoding.Utf8,
     portion: IntRange? = null,
     switches: Map<String, Set<String>> = emptyMap(),
+    states: Map<String, Set<String>> = emptyMap(),
 ): ConsoleCall {
     val call = Words(words, encoding)
     val path = call.path
@@ -81,11 +107,13 @@ internal fun consoleCall(
         verb == "print" -> {
             val views = views(refusals)
             val asked = if (PROPLIST in refusals) "" else list
+            val unasked = states[key].orEmpty().takeIf { it.isNotEmpty() && proplist.isEmpty() && PROPLIST !in refusals }
             val part = portion.takeIf { FIND !in refusals && FROM !in refusals }
             val rows = if (part == null) select else " from=\$part"
-            val reads = views.joinToString("; ") { flags -> serialized("$menu as-value${flags.joinToString("") { " $it" }}${given()}$asked$rows") }
+            val reads = (views.map { flags -> flags.joinToString("") { " $it" } + given() + asked } + listOfNotNull(unasked?.let { given() + it.joinToString(",", " proplist=") }))
+                .joinToString("; ") { serialized("$menu as-value$it$rows", fine = key in FINE) }
             val line = if (part == null) reads else ":local part [:pick [$key/find$select] ${part.first} ${part.last + 1}]; :if ([:len \$part] > 0) do={ $reads } else={ :put \"[]\" }"
-            ConsoleCall(line, Reply.Rows, menu = key, offered = views.flatten().toSet() + listOfNotNull(PROPLIST.takeIf { asked.isNotEmpty() }) + if (part == null) emptySet() else setOf(FIND, FROM), proplist = proplist, heavy = part != null, plain = views.first().isEmpty() && DETAIL in views.getOrNull(1).orEmpty())
+            ConsoleCall(line, Reply.Rows, menu = key, offered = views.flatten().toSet() + listOfNotNull(PROPLIST.takeIf { asked.isNotEmpty() || unasked != null }) + if (part == null) emptySet() else setOf(FIND, FROM), proplist = proplist, heavy = part != null, plain = views.first().isEmpty() && DETAIL in views.getOrNull(1).orEmpty())
         }
         verb == "add" -> ConsoleCall(":put [$menu${given()}]", Reply.Id, changes = true)
         verb in CHANGES -> ConsoleCall("$menu$numbers${given()}", Reply.Nothing, changes = true)
@@ -129,11 +157,25 @@ internal fun classicCall(
             val command = if (call.command == "/ping") "/ping" else "/tool ping"
             ConsoleCall("$command${given()}", Reply.Ping)
         }
-        verb == "print" && named.any { it.first == "count-only" } -> ConsoleCall("$menu print count-only$select", Reply.Count, probe = true, quick = true)
+        // print gives these rows to as-value alone, on RouterOS 6 for a peer that is up
+        menu == ADVERTISEMENTS && verb == "print" -> when {
+            named.any { it.first == "count-only" } -> ConsoleCall(":put [:len [$menu find$select]]", Reply.Count, quick = true)
+            PEER in refused[menu].orEmpty() -> {
+                val rows = tableLine("$menu print peer=[$PEERS get \$p name] as-value$select")
+                ConsoleCall(":foreach p in=[$PEERS find where established] do={$rows}", Reply.Records, menu = menu, proplist = call.proplist, quick = true)
+            }
+            else -> ConsoleCall(tableLine("$menu print as-value$select"), Reply.Records, menu = menu, offered = setOf(PEER), proplist = call.proplist, quick = true)
+        }
+        // a command that takes print for its first value stops at count-only as a menu of settings does; :parse gives the code of a get
+        // for the menu and the refusal itself for the command, and runs neither
+        verb == "print" && named.any { it.first == "count-only" } -> {
+            val get = ConsoleCall(":put [:parse ${quoted("$menu get value-name=a", encoding)}]", Reply.Text, quick = true)
+            ConsoleCall("$menu print count-only$select", Reply.Count, get, probe = true, quick = true)
+        }
         verb == "print" -> {
             val found = "[$menu find$select]"
             val rows = if (portion == null) found else "[:pick $found ${portion.first} ${portion.last + 1}]"
-            if (FIND in refused[menu].orEmpty()) ConsoleCall(recordLine("$menu get"), Reply.Records, proplist = call.proplist, quick = true)
+            if (FIND in refused[menu].orEmpty()) ConsoleCall(recordLine("$menu get"), Reply.Records, menu = menu, proplist = call.proplist, quick = true)
             else ConsoleCall(":foreach i in=$rows do={${recordLine("$menu get \$i")}}", Reply.Records, menu = menu, offered = setOf(FIND), proplist = call.proplist, quick = true, heavy = portion != null)
         }
         verb == "add" -> ConsoleCall(":put [$menu add${given()}]", Reply.Id, changes = true)
@@ -148,9 +190,18 @@ internal fun classicCall(
             val row = recordLine("$menu monitor-traffic \$n once as-value")
             ConsoleCall(":foreach n in={${names.joinToString(";") { quoted(it, encoding) }}} do={$row}", Reply.Records)
         }
-        else -> throw ApiTrapException(0, "$verb is not available over the console of RouterOS 6")
+        call.command == "/console/inspect" -> ConsoleCall(inspectionLine("/console/inspect${given()} $AS_VALUE"), Reply.Records, quick = true, shared = true)
+        verb in READS && verb !in TOOLS -> throw unavailable(verb)
+        // RouterOS 7 gives the rows of a tool as-value and 6 only the fields of a monitor; most actions have nothing to give and refuse the word
+        else -> {
+            val asked = (if (menu == "/") "/" else "$menu ") + verb + call.numbers + given()
+            val changes = verb !in TOOLS
+            ConsoleCall(tableLine("$asked $AS_VALUE"), Reply.Records, ConsoleCall(":put [$asked]", Reply.Text, changes = true).takeIf { changes }, changes)
+        }
     }
 }
+
+internal fun unavailable(verb: String) = ApiTrapException(0, "$verb is not available over the console of RouterOS 6")
 
 private class Words(words: List<String>, encoding: ApiEncoding) {
     val command = words.first()
@@ -174,7 +225,13 @@ private fun views(refusals: Set<String>): List<List<String>> {
     }
 }
 
-private fun serialized(command: String) = ":put [:serialize to=json $ROWS [$command]]"
+// a time made into text on the router keeps its parts of a second
+private fun serialized(command: String, fine: Boolean = false) = if (fine) {
+    ":local rows [$command]; :foreach i,row in=\$rows do={ :foreach k,v in=\$row do={ :if ([:typeof \$v] = \"time\") do={ :set (\$rows->\$i->\$k) [:tostr \$v] } } }; " +
+        ":put [:serialize to=json $ROWS \$rows]"
+} else {
+    ":put [:serialize to=json $ROWS [$command]]"
+}
 
 private fun name(text: String): String {
     if (!NAME.matches(text)) throw ApiTrapException(1, "bad name $text")

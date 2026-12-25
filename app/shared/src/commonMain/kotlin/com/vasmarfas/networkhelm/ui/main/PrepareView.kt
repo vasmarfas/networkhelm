@@ -142,7 +142,8 @@ private class Step(val command: String, val run: suspend (DeviceSession) -> Unit
 
 private const val NAME = "networkhelm"
 
-private const val POLICY = "api,ssh,read,write,ftp,test,sniff,sensitive,reboot,password"
+// the login over the WinBox port needs winbox, its console telnet
+private const val POLICY = "api,winbox,telnet,ssh,read,write,ftp,test,sniff,sensitive,reboot,password"
 
 private val certificates = MenuPath.parse("certificate")
 private val services = MenuPath.parse("ip/service")

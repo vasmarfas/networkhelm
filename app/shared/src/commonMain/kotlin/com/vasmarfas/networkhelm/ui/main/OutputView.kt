@@ -49,7 +49,7 @@ import networkhelm.app.shared.generated.resources.output_copy
 
 // the configuration of a WireGuard client starts with an empty line on RouterOS 7.25
 internal suspend fun DeviceSession.output(path: MenuPath, action: PackAction, ids: List<String>, property: String): String =
-    action.runs(ids).flatMap { arguments -> run(path, action.command, arguments).toList().mapNotNull { it[property]?.trim() } }.joinToString("\n\n")
+    action.runs(ids).flatMap { arguments -> run(action.menu(path), action.command, arguments).toList().mapNotNull { it[property]?.trim() } }.joinToString("\n\n")
 
 @Composable
 internal fun Output(title: String, text: String, onClose: () -> Unit) {

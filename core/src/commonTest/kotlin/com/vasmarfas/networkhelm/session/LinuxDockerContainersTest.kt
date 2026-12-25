@@ -7,6 +7,7 @@ import com.vasmarfas.networkhelm.ssh.ExecResult
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -25,7 +26,7 @@ class LinuxDockerContainersTest {
     private fun ok(output: String = "") = ExecResult(output, "", 0)
 
     private fun host(vararg answers: Pair<String, ByteArray>) =
-        DockerHost(listOf("docker system dial-stdio </dev/null" to ok(), "date +%z" to ok("+0300\n"))) { DockerEngine(listOf("GET /version " to engineAnswer(VERSION)) + answers) }
+        DockerHost(listOf("docker system dial-stdio </dev/null" to ok(), "podman system dial-stdio </dev/null" to ok(), "date +%z" to ok("+0300\n"))) { DockerEngine(listOf("GET /version " to engineAnswer(VERSION)) + answers) }
 
     private fun table(host: DockerHost) = DockerContainers(DockerApi(host, Root(host, null)) { setOf("docker") }).table { true }
 
@@ -167,6 +168,85 @@ class LinuxDockerContainersTest {
     }
 
     @Test
+    fun aMountLeftAsItWasKeepsItsOptionsWhenTheListChanges() = runTest {
+        val old = "87deced11966e779b7967cbd3cb91973f526454a3aeeb5914eb59e069bd6c59d"
+        val cache = """{"Type":"tmpfs","Target":"/cache","TmpfsOptions":{"SizeBytes":8388608,"Mode":448}}"""
+        val inspected = INSPECT_29.replace(""""Binds":["nh-sample-vol:/data"]""", """"Mounts":[$cache],"Binds":["nh-sample-vol:/data","/srv/nh:/srv:Z"]""")
+            .replace(""""Mounts":[{"Type":"volume","Name":"nh-sample-vol",""", """"Mounts":[{"Type":"tmpfs","Source":"","Destination":"/cache","Mode":"","RW":true,"Propagation":""},""" +
+                """{"Type":"bind","Source":"/srv/nh","Destination":"/srv","Mode":"Z","RW":true,"Propagation":"rprivate"},{"Type":"volume","Name":"nh-sample-vol",""")
+        val lines = listOf("type=tmpfs,target=/cache,tmpfs-size=8m,tmpfs-mode=700", "type=bind,source=/srv/nh,target=/srv", "type=volume,source=nh-sample-vol,target=/data")
+        assertEquals(lines.joinToString("\n"), containerItem(json(inspected), "+0300")["mounts"])
+        suspend fun changed(mounts: List<String>): JsonObject {
+            val host = host(
+                "GET /v1.56/containers/$old/json " to engineAnswer(inspected), "POST /v1.56/containers/create" to engineAnswer(CREATED_C3, "201 Created"),
+                "POST /v1.56/containers/" to ENGINE_NO_CONTENT, "DELETE /v1.56/containers/" to ENGINE_NO_CONTENT,
+            )
+            assertNotNull(table(host).set)(old, mapOf("mounts" to mounts.joinToString("\n"), "recreate" to "true"))
+            return body(host, "POST /v1.56/containers/create?name=nh-sample-web").getValue("HostConfig").jsonObject
+        }
+        val more = changed(lines + "nh-more:/more" + "/etc/nh:/etc/nh:ro,z")
+        assertEquals(Json.parseToJsonElement("""["nh-sample-vol:/data","/srv/nh:/srv:Z","/etc/nh:/etc/nh:ro,z"]"""), more["Binds"])
+        assertEquals(Json.parseToJsonElement("""[$cache,{"Type":"volume","Source":"nh-more","Target":"/more"}]"""), more["Mounts"])
+        val less = changed(listOf("type=tmpfs,target=/cache,tmpfs-size=16m,tmpfs-mode=700", lines[2]))
+        assertEquals(Json.parseToJsonElement("""["nh-sample-vol:/data"]"""), less["Binds"])
+        assertEquals(Json.parseToJsonElement("""[{"Type":"tmpfs","Target":"/cache","TmpfsOptions":{"SizeBytes":16777216,"Mode":448}}]"""), less["Mounts"])
+    }
+
+    @Test
+    fun aContainerOfAnotherImageTakesTheDefaultsOfThatImage() = runTest {
+        val old = "87deced11966e779b7967cbd3cb91973f526454a3aeeb5914eb59e069bd6c59d"
+        val inspected = INSPECT_29.replace(""""Env":["GREETING=hello",""", """"Env":["GREETING=hello","NH_VERSION=1",""")
+            .replace(""""Labels":{"nh.sample":"1"}""", """"Labels":{"nh.sample":"1","nh.version":"1"}""")
+        val command = json(inspected).getValue("Config").jsonObject.getValue("Cmd")
+        val image = """{"Id":"sha256:1","Config":{"Cmd":$command,"WorkingDir":"/","Labels":{"nh.version":"1"},""" +
+            """"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin","NH_VERSION=1"]}}"""
+        suspend fun made(change: suspend (HostTable) -> Unit): JsonObject {
+            val host = host(
+                "GET /v1.56/containers/$old/json " to engineAnswer(inspected), "GET /v1.56/images/" to engineAnswer(image),
+                "POST /v1.56/images/create?" to engineStream(listOf("""{"status":"Pull complete","progressDetail":{},"id":"37bb94b0940b"}"""), "\r\n"),
+                "POST /v1.56/containers/create" to engineAnswer(CREATED_C3, "201 Created"), "POST /v1.56/containers/" to ENGINE_NO_CONTENT, "DELETE /v1.56/containers/" to ENGINE_NO_CONTENT,
+            )
+            change(table(host))
+            return body(host, "POST /v1.56/containers/create?name=nh-sample-web")
+        }
+        for (other in listOf(made { assertNotNull(it.set)(old, mapOf("image" to "alpine:edge", "recreate" to "true")) }, made { val _ = assertNotNull(it.run)("recreate", mapOf("numbers" to old)) })) {
+            assertEquals(Json.parseToJsonElement("""["GREETING=hello"]"""), other["Env"])
+            assertEquals(json("""{"nh.sample":"1"}"""), other["Labels"])
+            assertEquals(emptySet(), other.keys.intersect(setOf("Cmd", "WorkingDir")))
+        }
+        val own = made { assertNotNull(it.set)(old, mapOf("image" to "alpine:edge", "entrypoint" to "tini --", "recreate" to "true")) }
+        assertEquals(command, own["Cmd"])
+        val same = made { assertNotNull(it.set)(old, mapOf("tty" to "true", "recreate" to "true")) }
+        assertEquals(command, same["Cmd"])
+    }
+
+    @Test
+    fun aContainerTheEngineDeletesOnItsStopIsNotDeletedAgainAndIsMadeAnewWhenItsReplacementDoesNotStart() = runTest {
+        val old = "87deced11966e779b7967cbd3cb91973f526454a3aeeb5914eb59e069bd6c59d"
+        val new = "e736fc8bafbea47449f6baca64e002291d34ea098d7626d38eb623485bd07380"
+        val inspected = INSPECT_29.replace(""""AutoRemove":false""", """"AutoRemove":true""")
+        fun starting(start: ByteArray) = host(
+            "GET /v1.56/containers/$old/json " to engineAnswer(inspected), "POST /v1.56/containers/create" to engineAnswer(CREATED_C3, "201 Created"),
+            "POST /v1.56/containers/$new/start " to start, "POST /v1.56/containers/$old/" to ENGINE_NO_CONTENT, "DELETE /v1.56/containers/$new" to ENGINE_NO_CONTENT,
+        )
+        val steps = listOf(
+            "POST /v1.56/containers/$old/rename?name=nh-sample-web-replaced", "POST /v1.56/containers/create?name=nh-sample-web",
+            "POST /v1.56/containers/$old/stop", "POST /v1.56/containers/$new/start",
+        )
+        val good = starting(ENGINE_NO_CONTENT)
+        assertNotNull(table(good).set)(old, mapOf("command" to "sleep 60", "recreate" to "true"))
+        assertEquals(steps, lines(good).filterNot { it.startsWith("GET") })
+
+        val bad = starting(engineAnswer("""{"message":"exec: \"slep\": executable file not found"}""", "400 Bad Request"))
+        val failed = assertFailsWith<DeviceException> { assertNotNull(table(bad).set)(old, mapOf("command" to "slep 60", "recreate" to "true")) }
+        assertTrue(failed.message.orEmpty().startsWith("exec: \"slep\""))
+        assertEquals(
+            steps + listOf("DELETE /v1.56/containers/$new?force=1", "POST /v1.56/containers/create?name=nh-sample-web", "POST /v1.56/containers/$new/start"),
+            lines(bad).filterNot { it.startsWith("GET") },
+        )
+    }
+
+    @Test
     fun aNewContainerTakesTheFieldsGivenPullsAMissingImageAndStarts() = runTest {
         lateinit var host: DockerHost
         host = DockerHost(listOf("docker system dial-stdio </dev/null" to ok())) {
@@ -264,6 +344,52 @@ class LinuxDockerContainersTest {
     }
 
     @Test
+    fun aLimitOfMemoryTakesTheOneWithSwapAlongAndALimitTakenOffNeedsANewContainer() = runTest {
+        val id = "87deced11966e779b7967cbd3cb91973f526454a3aeeb5914eb59e069bd6c59d"
+        fun limited(memory: Long, swap: Long) = host(
+            "GET /v1.56/containers/$id/json " to engineAnswer(INSPECT_29.replace(""""Memory":0,""", """"Memory":$memory,""").replace(""""MemorySwap":0,""", """"MemorySwap":$swap,""")),
+            "POST /v1.56/containers/create" to engineAnswer(CREATED_C3, "201 Created"), "POST /v1.56/containers/" to ENGINE_NO_CONTENT, "DELETE /v1.56/containers/" to ENGINE_NO_CONTENT,
+        )
+        suspend fun updated(memory: Long, swap: Long, to: String): JsonObject {
+            val host = limited(memory, swap)
+            assertNotNull(table(host).set)(id, mapOf("memory" to to))
+            return body(host, "POST /v1.56/containers/$id/update")
+        }
+        assertEquals(json("""{"Memory":67108864,"MemorySwap":134217728}"""), updated(0, 0, "64m"))
+        assertEquals(json("""{"Memory":268435456,"MemorySwap":536870912}"""), updated(67_108_864, 134_217_728, "256m"))
+        assertEquals(json("""{"Memory":33554432,"MemorySwap":134217728}"""), updated(67_108_864, 134_217_728, "32m"))
+        assertEquals(json("""{"Memory":268435456,"MemorySwap":-1}"""), updated(67_108_864, -1, "256m"))
+
+        for (off in listOf("", "0")) {
+            val host = limited(67_108_864, 134_217_728)
+            val refused = assertFailsWith<DeviceException> { assertNotNull(table(host).set)(id, mapOf("memory" to off)) }
+            assertTrue(refused.message.orEmpty().startsWith("this change takes the container made anew"))
+            assertFalse(lines(host).any { it.startsWith("POST") })
+        }
+        val host = limited(67_108_864, 134_217_728)
+        assertNotNull(table(host).set)(id, mapOf("memory" to "", "recreate" to "true"))
+        val made = body(host, "POST /v1.56/containers/create?name=nh-sample-web").getValue("HostConfig").jsonObject
+        assertEquals(emptySet(), made.keys.intersect(setOf("Memory", "MemorySwap")))
+    }
+
+    // Podman 6.2.1 of the lab left the limit as it was and said nothing, and to a container made anew it said NanoCpus conflicts with CpuPeriod
+    @Test
+    fun theShareOfTheProcessorsIsAQuotaForPodman() = runTest {
+        val id = json(INSPECT_PODMAN_5).getValue("Id").jsonPrimitive.content
+        val inspected = INSPECT_PODMAN_5.replace(""""CpuPeriod":0,"CpuQuota":0""", """"CpuPeriod":100000,"CpuQuota":50000""").replace(""""NanoCpus":0""", """"NanoCpus":500000000""")
+        val host = host(
+            "GET /v1.56/containers/$id/json " to engineAnswer(inspected), "POST /v1.56/containers/create" to engineAnswer(CREATED_C3, "201 Created"),
+            "POST /v1.56/containers/" to ENGINE_NO_CONTENT, "DELETE /v1.56/containers/" to ENGINE_NO_CONTENT,
+        )
+        val set = assertNotNull(DockerContainers(DockerApi(host, Root(host, null)) { setOf("podman") }).table { true }.set)
+        set(id, mapOf("cpus" to "0.25"))
+        assertEquals(json("""{"CpuPeriod":100000,"CpuQuota":25000}"""), body(host, "POST /v1.56/containers/$id/update"))
+        set(id, mapOf("env" to "A=2", "recreate" to "true"))
+        val made = body(host, "POST /v1.56/containers/create?name=nh-sample-web").getValue("HostConfig").jsonObject
+        assertEquals(listOf("500000000", null, null), listOf("NanoCpus", "CpuPeriod", "CpuQuota").map { made[it]?.jsonPrimitive?.content })
+    }
+
+    @Test
     fun recreateKeepsTheOldContainerAsideUntilTheNewOneRunsAndBringsItBackWhenItDoesNot() = runTest {
         val old = "87deced11966e779b7967cbd3cb91973f526454a3aeeb5914eb59e069bd6c59d"
         val new = "e736fc8bafbea47449f6baca64e002291d34ea098d7626d38eb623485bd07380"
@@ -340,6 +466,7 @@ class LinuxDockerContainersTest {
         assertEquals(json("""{"Type":"volume","Target":"/cache"}"""), mountOf("/cache"))
         assertEquals(json("""{"Type":"tmpfs","Target":"/run","TmpfsOptions":{"SizeBytes":67108864,"Mode":1023}}"""), mountOf("type=tmpfs,target=/run,tmpfs-size=64m,tmpfs-mode=1777"))
         assertFailsWith<DeviceException> { mountOf("type=nfs,target=/x") }
+        assertFailsWith<DeviceException> { mountOf("type=volume,source=nh-vol,target=/data,volume-subpath=app") }
 
         assertEquals(536_870_912L, sizeBytes("512m"))
         assertEquals(listOf("512m", "1g", "64000k", "1000", "-1"), listOf(536_870_912L, 1L shl 30, 65_536_000L, 1000L, -1L).map(::size))

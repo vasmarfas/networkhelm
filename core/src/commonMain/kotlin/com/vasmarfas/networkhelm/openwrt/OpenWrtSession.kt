@@ -7,6 +7,8 @@ import com.vasmarfas.networkhelm.model.DeviceInfo
 import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.Filter
 import com.vasmarfas.networkhelm.model.Item
+import com.vasmarfas.networkhelm.model.LINK_LOST
+import com.vasmarfas.networkhelm.model.LinkState
 import com.vasmarfas.networkhelm.model.ListEvent
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.MenuSchema
@@ -23,10 +25,12 @@ import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.SafeMode
 import com.vasmarfas.networkhelm.session.TextStore
 import com.vasmarfas.networkhelm.session.keep
+import com.vasmarfas.networkhelm.session.outliving
 import com.vasmarfas.networkhelm.session.polled
 import com.vasmarfas.networkhelm.session.present
 import com.vasmarfas.networkhelm.ssh.SftpClient
 import com.vasmarfas.networkhelm.ssh.SshSession
+import com.vasmarfas.networkhelm.transport.RequestOutcomeUnknownException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
@@ -80,6 +84,7 @@ class OpenWrtSession(
         nativeMenu = forms != null && "luci-base" in facts.apps,
     )
     override val safeMode: SafeMode = UciApply()
+    override val link: Flow<LinkState> get() = ssh?.status ?: super.link
     private val live = LiveLists(ubus, uci, facts)
     private val tools = Tools(ubus, facts.objects)
     private val objects = facts.objects
@@ -210,7 +215,7 @@ class OpenWrtSession(
     }
 
     override fun watch(path: MenuPath, filter: Filter?, properties: List<String>?): Flow<ListEvent> =
-        ((if (live.has(path)) live.follow(path) { polled(path, filter) } else null) ?: polled(path, filter)).catch { throw it.toDeviceException() }
+        ((if (live.has(path)) live.follow(path) { polled(path, filter) } else null) ?: polled(path, filter)).catch { throw it.toDeviceException() }.outliving(ssh?.status)
 
     private fun polled(path: MenuPath, filter: Filter?): Flow<ListEvent> = flow {
         val rounds = when {
@@ -228,8 +233,8 @@ class OpenWrtSession(
 
     override suspend fun count(path: MenuPath, filter: Filter?): Int = deviceErrors { items(path, filter).size }
 
-    override suspend fun add(path: MenuPath, values: Map<String, String>): String = deviceErrors {
-        if (live.has(path)) return@deviceErrors live.add(path, values)
+    override suspend fun add(path: MenuPath, values: Map<String, String>): String = changing {
+        if (live.has(path)) return@changing live.add(path, values)
         val (config, raw) = section(path)
         val peer = isWireguardPeers(path)
         val network = if (peer) uci.sections(config) else emptyList()
@@ -247,8 +252,8 @@ class OpenWrtSession(
         uci.add(config, type, values[NAME], (written - lists).toMap(), written.filterKeys { it in lists }.mapValues { it.value.split(LIST) })
     }.also { edited() }
 
-    override suspend fun set(path: MenuPath, id: String?, changes: Map<String, String?>) = deviceErrors {
-        if (live.has(path)) return@deviceErrors live.set(path, id ?: throw DeviceException(ErrorCategory.MissingItem, "$path has no settings"), changes)
+    override suspend fun set(path: MenuPath, id: String?, changes: Map<String, String?>) = changing {
+        if (live.has(path)) return@changing live.set(path, id ?: throw DeviceException(ErrorCategory.MissingItem, "$path has no settings"), changes)
         val (config, _) = section(path)
         val peer = isWireguardPeers(path)
         if (peer && "interface" in changes) throw DeviceException(ErrorCategory.ArgumentValue, "a peer stays on its interface here: OpenWrt keeps it in a section of that interface")
@@ -266,8 +271,8 @@ class OpenWrtSession(
         if (removed.isNotEmpty()) uci.delete(config, name, removed)
     }.also { edited() }
 
-    override suspend fun remove(path: MenuPath, ids: List<String>) = deviceErrors {
-        if (live.has(path)) return@deviceErrors live.remove(path, ids)
+    override suspend fun remove(path: MenuPath, ids: List<String>) = changing {
+        if (live.has(path)) return@changing live.remove(path, ids)
         val (config, _) = section(path)
         if (isWireguardPeers(path)) {
             val peers = uci.sections(config).filter { it.type.startsWith(WIREGUARD_PREFIX) }.map { it.name }.toSet()
@@ -277,8 +282,8 @@ class OpenWrtSession(
     }.also { edited() }
 
     // uci order puts the sections named first; the whole config is named so that nothing else moves
-    override suspend fun move(path: MenuPath, ids: List<String>, before: String?) = deviceErrors {
-        if (live.has(path)) return@deviceErrors live.move(path, ids, before)
+    override suspend fun move(path: MenuPath, ids: List<String>, before: String?) = changing {
+        if (live.has(path)) return@changing live.move(path, ids, before)
         val (config, _) = section(path)
         val rest = uci.sections(config).map { it.name } - ids.toSet()
         val at = before?.let(rest::indexOf)?.takeIf { it >= 0 } ?: rest.size
@@ -674,6 +679,13 @@ private inline fun <T> deviceErrors(block: () -> T): T = try {
     block()
 } catch (e: Exception) {
     throw e.toDeviceException()
+}
+
+// an edit that lost the connection may have been done, and a repeat could do it twice
+private inline fun <T> changing(block: () -> T): T = try {
+    deviceErrors(block)
+} catch (e: DeviceException) {
+    throw if (e.message == LINK_LOST) RequestOutcomeUnknownException(e) else e
 }
 
 internal fun Throwable.toDeviceException(): Throwable = when (this) {

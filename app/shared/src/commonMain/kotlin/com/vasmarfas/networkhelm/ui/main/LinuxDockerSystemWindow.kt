@@ -117,6 +117,7 @@ import networkhelm.app.shared.generated.resources.docker_tab_prune
 import networkhelm.app.shared.generated.resources.filter_all
 import networkhelm.app.shared.generated.resources.window_loading
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 private val SYSTEM = MenuPath.parse("container/system")
@@ -171,7 +172,7 @@ private val EVENT_PERIODS = listOf(
 // the engine as a whole: what it is and holds with the load of its containers, what happens in it, the room it takes, daemon.json of
 // Docker and prune of everything, each kind listed before it goes
 @Composable
-internal fun SystemView(session: DeviceSession, opened: String, tabs: List<Pair<String, StringResource>> = SYSTEM_TABS) {
+internal fun SystemView(session: DeviceSession, call: DockerCall, opened: String, tabs: List<Pair<String, StringResource>> = SYSTEM_TABS) {
     var shown by remember { mutableIntStateOf(tabs.indexOfFirst { it.first == opened }.coerceAtLeast(0)) }
     Column(Modifier.fillMaxSize().testTag("docker-system")) {
         TabStrip(tabs.map { stringResource(it.second) }, shown, { shown = it })
@@ -180,7 +181,7 @@ internal fun SystemView(session: DeviceSession, opened: String, tabs: List<Pair<
                 "overview" -> SystemOverview(session)
                 "events" -> SystemEvents(session)
                 "disk" -> SystemDisk(session)
-                "daemon" -> SystemDaemon(session)
+                "daemon" -> SystemDaemon(session, call)
                 else -> SystemPrune(session)
             }
         }
@@ -362,39 +363,24 @@ private fun SystemDisk(session: DeviceSession) {
 
 // daemon.json of Docker in the editor: dockerd checks it, and Docker starts again with it under the guard
 @Composable
-private fun SystemDaemon(session: DeviceSession) {
+private fun SystemDaemon(session: DeviceSession, call: DockerCall) {
     val palette = Theme.palette
-    var editor by remember { mutableStateOf<EditorState?>(null) }
     val controls = remember { EditorControls() }
     var asking by remember { mutableStateOf(false) }
-    var running by remember { mutableStateOf(false) }
-    var done by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    var attempt by remember { mutableIntStateOf(0) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(attempt) {
-        problem = try {
-            val text = session.run(SYSTEM, "daemon", emptyMap()).toList().singleOrNull()?.get("text").orEmpty()
-            editor = EditorState(TextDocument(text, LineEnding.Lf, cp1251 = false, bom = false, mixed = false), Language.Json)
-            null
-        } catch (e: DeviceException) {
-            e.message
-        }
+    val work = call.work(DAEMON)
+    fun read() = work.start {
+        val text = session.run(SYSTEM, "daemon", emptyMap()).toList().singleOrNull()?.get("text").orEmpty()
+        call.editors[DAEMON] = EditorState(TextDocument(text, LineEnding.Lf, cp1251 = false, bom = false, mixed = false), Language.Json)
+        null
     }
-    fun save(text: String) = scope.launch {
-        running = true
-        done = false
-        problem = try {
-            session.run(SYSTEM, "save-daemon", mapOf("text" to text)).toList()
-            done = true
-            null
-        } catch (e: DeviceException) {
-            e.message
-        } finally {
-            running = false
-        }
+    LaunchedEffect(Unit) { if (DAEMON !in call.editors) read() }
+    fun save(edited: EditorState) = work.start {
+        val text = edited.saveSnapshot()
+        session.run(SYSTEM, "save-daemon", mapOf("text" to text.text)).toList()
+        edited.markSaved(text)
+        getString(Res.string.docker_daemon_done)
     }
-    val shown = editor
+    val shown = call.editors[DAEMON]
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             FlowRow(
@@ -403,18 +389,17 @@ private fun SystemDaemon(session: DeviceSession) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                Button(stringResource(Res.string.docker_daemon_save), { asking = true }, Modifier.testTag("docker-daemon-save"), enabled = !running && shown != null, danger = true)
-                Button(stringResource(Res.string.docker_refresh), { attempt++ }, enabled = !running)
+                Button(stringResource(Res.string.docker_daemon_save), { asking = true }, Modifier.testTag("docker-daemon-save"), enabled = !work.running && shown != null, danger = true)
+                Button(stringResource(Res.string.docker_refresh), { read() }, enabled = !work.running)
                 Text(stringResource(Res.string.docker_daemon_hint), color = palette.muted, style = Theme.type.small)
             }
-            problem?.let { Text(deviceMessage(it), Modifier.padding(horizontal = 12.dp), color = palette.danger, style = Theme.type.small) }
-            if (done) Text(stringResource(Res.string.docker_daemon_done), Modifier.padding(horizontal = 12.dp), color = palette.success, style = Theme.type.small)
-            if (shown != null) TextEditor(shown, controls, readOnly = running, modifier = Modifier.weight(1f).fillMaxWidth())
+            Outcome(work)
+            if (shown != null) TextEditor(shown, controls, readOnly = work.running, modifier = Modifier.weight(1f).fillMaxWidth())
         }
         if (asking && shown != null) {
             Confirm(stringResource(Res.string.docker_daemon_question), stringResource(Res.string.docker_daemon_save), onCancel = { asking = false }) {
                 asking = false
-                save(shown.snapshot())
+                save(shown)
             }
         }
     }
@@ -548,5 +533,6 @@ internal fun RegistriesView(session: DeviceSession) {
     }
 }
 
+private const val DAEMON = "daemon"
 private const val BUSIEST = 8
 private const val MAX_EVENTS = 5_000

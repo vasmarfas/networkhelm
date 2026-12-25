@@ -81,7 +81,8 @@ private val networks = MenuPath.parse("ip/dhcp-server/network")
 internal fun dhcpWrites(iface: String, plan: DhcpPlan, lease: String, pool: String, server: String): List<Pair<MenuPath, Map<String, String>>> = listOf(
     pools to mapOf("name" to pool, "ranges" to plan.pool),
     networks to mapOf("address" to plan.network, "gateway" to plan.gateway, "dns-server" to plan.dns),
-    servers to mapOf("name" to server, "interface" to iface, "address-pool" to pool, "lease-time" to lease),
+    // RouterOS 6 makes a server switched off unless it is told
+    servers to mapOf("name" to server, "interface" to iface, "address-pool" to pool, "lease-time" to lease, "disabled" to "no"),
 ).map { (path, values) -> path to values.filterValues { it.isNotEmpty() } }
 
 internal suspend fun setUpDhcp(session: DeviceSession, writes: List<Pair<MenuPath, Map<String, String>>>) {

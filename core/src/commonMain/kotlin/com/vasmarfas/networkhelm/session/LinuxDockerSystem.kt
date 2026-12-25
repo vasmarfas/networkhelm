@@ -54,7 +54,8 @@ internal class DockerSystem(private val ssh: SshSession, private val api: Docker
     }
 
     // dockerd checks the new file beside the old one; then it takes the place of the old one and Docker starts again, and the guard
-    // puts the old one back and starts Docker again if the session or a new login fails after it, or Docker does not come back
+    // puts the old one back and starts Docker again if the session or a new login fails after it, or Docker does not come back. Docker
+    // stops its containers first, so the guard waits three minutes
     private suspend fun saveDaemon(text: String) {
         val draft = "$DAEMON.networkhelm"
         checked(root.exec("mkdir -p /etc/docker && cat > $draft", text))
@@ -63,7 +64,7 @@ internal class DockerSystem(private val ssh: SshSession, private val api: Docker
             root.exec("rm -f $draft")
             throw DeviceException(ErrorCategory.ArgumentValue, verdict.error.trim().ifEmpty { verdict.output.trim() }.ifEmpty { "exit ${verdict.exitStatus}" })
         }
-        guard.guarded(LinuxGuard.Backup("docker", SAVE_DAEMON, RESTORE_DAEMON)) { checked(root.exec("cat $draft > $DAEMON && rm -f $draft && $RESTART && $BACK")) }
+        guard.guarded(LinuxGuard.Backup("docker", SAVE_DAEMON, RESTORE_DAEMON), 180) { checked(root.exec("cat $draft > $DAEMON && rm -f $draft && $RESTART && $BACK")) }
     }
 
     // what happened in the engine over the seconds of period, then what happens from now on, at the time of the host. An empty row parts

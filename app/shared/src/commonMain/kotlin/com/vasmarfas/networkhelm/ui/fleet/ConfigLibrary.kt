@@ -8,6 +8,7 @@ import com.vasmarfas.networkhelm.app.Services
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.offline.configOf
 import com.vasmarfas.networkhelm.session.DeviceSession
+import com.vasmarfas.networkhelm.session.filled
 import com.vasmarfas.networkhelm.sync.recordId
 import com.vasmarfas.networkhelm.ui.main.RouterTab
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +42,7 @@ internal class ConfigLibrary(private val services: Services) {
     private suspend fun <T> access(action: suspend (String?) -> T): T = copiesLock.withLock {
         val storage = services.storage
         val current: suspend () -> T = {
-            val source = storage.read(index)
+            val source = storage.filled(index)
             entries = source?.let { format.decodeFromString<List<CopyInfo>>(it) }.orEmpty()
             action(source)
         }

@@ -2,6 +2,7 @@ package com.vasmarfas.networkhelm.sync
 
 import com.vasmarfas.networkhelm.session.TextStore
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.random.Random
@@ -30,6 +31,17 @@ class FileRecordsTest {
     private class Fixed(private val millis: Long) : Clock {
         override fun now() = Instant.fromEpochMilliseconds(millis)
     }
+
+    private enum class Port { First, Second }
+
+    @Serializable
+    private class Switch(val name: String, val port: Port = Port.First)
+
+    @Serializable
+    private enum class NewerPort { First, Second, Third }
+
+    @Serializable
+    private data class NewerSwitch(val name: String, val port: NewerPort = NewerPort.First)
 
     private fun entry(vararg fields: Pair<String, String>) = JsonObject(fields.associate { (key, value) -> key to JsonPrimitive(value) })
 
@@ -166,6 +178,51 @@ class FileRecordsTest {
         }
         assertEquals(listOf("r1", "r3"), second.all.filterNot { it.deleted }.map { it.id })
         assertTrue(FileRecords(store, "routers.json", "router", HlcClock("third")).also { it.match { mapOf("r1" to entry(), "r3" to entry()) } }.all.single { it.id == "r2" }.deleted)
+    }
+
+    @Test
+    fun anEntryOfANewerVersionIsNotTakenForRemovedAndOneThatLostItsFieldsIs() = runTest {
+        val records = FileRecords(Kept(), "switches.json", "switch", HlcClock("me"))
+        val known = entry("name" to "a", "port" to "Second")
+        val newer = entry("name" to "b", "port" to "Third")
+        records.keep(listOf("a" to known, "b" to newer, "c" to entry("port" to "First")).map { (id, data) -> Record("switch", id, Hlc(1, 0, "other"), data = data) })
+        records.match { records.beside(Switch.serializer(), setOf("a")).unread + ("a" to known) }
+        assertEquals(listOf(false, false, true), records.all.map { it.deleted })
+        assertEquals(Record("switch", "b", Hlc(1, 0, "other"), data = newer), records.all[1])
+    }
+
+    @Test
+    fun anEntryThatWasNotReadComesIntoTheFileWithTheUpdateAndAllOfThemIntoALostOne() = runTest {
+        val store = Kept()
+        val records = FileRecords(store, "switches.json", "switch", HlcClock("me"))
+        val known = entry("name" to "a", "port" to "Second")
+        val newer = entry("name" to "b", "port" to "Third")
+        records.keep(listOf("a" to known, "b" to newer).map { (id, data) -> Record("switch", id, Hlc(1, 0, "other"), data = data) })
+        records.match { records.beside(Switch.serializer(), setOf("a")).unread + ("a" to known) }
+        val updated = FileRecords(store, "switches.json", "switch", HlcClock("me"))
+        updated.match {
+            val beside = updated.beside(NewerSwitch.serializer(), setOf("a"))
+            assertEquals(listOf(NewerSwitch("b", NewerPort.Third)), beside.entries)
+            assertTrue(beside.unread.isEmpty())
+            mapOf("a" to known, "b" to newer)
+        }
+        assertEquals(listOf("a", "b"), updated.beside(NewerSwitch.serializer(), null).entries.map { it.name })
+        // the file has it now: what it lacks from here on is removed
+        updated.match { updated.beside(NewerSwitch.serializer(), setOf("a")).unread + ("a" to known) }
+        assertEquals(listOf(false, true), updated.all.map { it.deleted })
+    }
+
+    // the version before the update did not know the limit, and wrote a tombstone where another device of the vault had one
+    @Test
+    fun aLastingEntryThatCameWithAnUpdateGivesWayUntilItIsChanged() = runTest {
+        val store = Kept()
+        FileRecords(store, "settings.json", "setting", HlcClock("me")).keep(listOf(Record("setting", "limit", Hlc(5, 0, "me"), deleted = true)))
+        val records = FileRecords(store, "settings.json", "setting", HlcClock("me"), lasting = true)
+        records.match { mapOf("limit" to entry("value" to "90"), "period" to entry("value" to "30")) }
+        val old = Hlc(0, 0, "me")
+        assertEquals(listOf(Record("setting", "limit", old, data = entry("value" to "90")), Record("setting", "period", old, data = entry("value" to "30"))), records.all)
+        records.match { mapOf("limit" to entry("value" to "80"), "period" to entry("value" to "30")) }
+        assertEquals(listOf(false, true), records.all.map { it.hlc == old })
     }
 
     @Test

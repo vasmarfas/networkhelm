@@ -54,6 +54,25 @@ class RouterOsCliTest {
     }
 
     @Test
+    fun aSwitchCopiedFromARowIsWrittenAsTheConsoleTakesIt() {
+        assertEquals(
+            "/ip firewall filter add chain=input log=no disabled=yes comment=true",
+            record(EditKind.Add, listOf("*3"), mapOf("chain" to "input", "log" to "false", "disabled" to "true", "comment" to "true"), "ip/firewall/filter").toCli(),
+        )
+    }
+
+    @Test
+    fun aWordWithoutAValueIsWrittenAlone() {
+        val route = mapOf("dst-address" to "203.0.113.0/24", "blackhole" to "")
+        assertEquals("/ip route add dst-address=203.0.113.0/24 blackhole", record(EditKind.Add, listOf("*3"), route, "ip/route").toCli())
+        assertEquals("/ip route add dst-address=203.0.113.0/24 blackhole", record(EditKind.Add, listOf("*3"), route + ("blackhole" to "true"), "ip/route").toCli())
+        assertEquals("/routing table set *400 fib", record(EditKind.Set, listOf("*400"), mapOf("fib" to "yes"), "routing/table").toCli())
+        assertEquals("/routing table set *400 !fib", record(EditKind.Set, listOf("*400"), mapOf("fib" to "no"), "routing/table").toCli())
+        assertEquals("/routing table unset *400 value-name=fib", record(EditKind.Set, listOf("*400"), mapOf("fib" to null), "routing/table").toCli())
+        assertEquals("/routing ospf interface set *1 passive=yes", record(EditKind.Set, listOf("*1"), mapOf("passive" to "yes"), "routing/ospf/interface").toCli())
+    }
+
+    @Test
     fun valuesAreQuotedOnlyWhenTheConsoleNeedsIt() {
         assertEquals("!10.0.0.0/8", cliValue("!10.0.0.0/8"))
         assertEquals("ether1,ether2", cliValue("ether1,ether2"))

@@ -470,6 +470,11 @@ fun ItemForm(
     }.associate { it.name to it.default.orEmpty() }
 
     val platform = session.device.platform
+    // the form shows a new row as Enabled, while RouterOS makes a PPPoE client, a DHCP relay and others switched off unless it is told
+    fun added(changes: Map<String, String?>): Map<String, String> {
+        val off = current.argument("disabled")?.takeIf { platform == Platform.RouterOs && !it.readOnly && form.value(it.name) == null }
+        return defaults() + changes.mapNotNull { (name, value) -> value?.let { name to it } } + listOfNotNull(off?.let { it.name to it.word(false) })
+    }
     fun line(path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String, String?>) =
         applyCommand(platform, path, kind, ids, values, hostCommand = session::hostCommand)
     fun commands(): String = buildList {
@@ -479,7 +484,7 @@ fun ItemForm(
             changes.isEmpty() -> Unit
             current.kind == NodeKind.Settings -> line(spec.path, EditKind.Set, emptyList(), changes)?.let(::add)
             target != null -> line(spec.path, EditKind.Set, listOf(target), changes)?.let(::add)
-            creating -> line(spec.path, EditKind.Add, emptyList(), defaults() + changes.filterValues { it != null })?.let(::add)
+            creating -> line(spec.path, EditKind.Add, emptyList(), added(changes))?.let(::add)
         }
         for (source in related.values) {
             val other = itemChanges(source)
@@ -515,7 +520,7 @@ fun ItemForm(
                 current.kind == NodeKind.Settings -> session.set(spec.path, null, changes)
                 target != null -> session.set(spec.path, target, changes)
                 creating -> {
-                    val made = session.add(spec.path, defaults() + changes.mapNotNull { (key, value) -> value?.let { key to it } }.toMap())
+                    val made = session.add(spec.path, added(changes))
                     spec.id = made
                     spec.shown?.actions?.firstOrNull { it.added }?.let { action -> action.output?.let { output = action.title to session.output(spec.path, action, listOf(made), it) } }
                 }
@@ -547,7 +552,7 @@ fun ItemForm(
             problem = try {
                 val property = action.output
                 if (property != null) output = action.title to session.output(spec.path, action, listOfNotNull(id), property)
-                else for (arguments in action.runs(listOfNotNull(id))) session.run(spec.path, action.command, arguments).collect()
+                else for (arguments in action.runs(listOfNotNull(id))) session.run(action.menu(spec.path), action.command, arguments).collect()
                 null
             } catch (e: DeviceException) {
                 e.message
@@ -614,7 +619,7 @@ fun ItemForm(
                 }
                 split(Modifier.weight(1f).fillMaxWidth()) { fields ->
                     // WinBox keeps the actions of a described window in its panel whatever the tab, Torch and Blink of an interface beside its General tab too
-                    val actions = spec.shown?.actions.orEmpty().filter { it.command in current.commands && (!it.selection || id != null || spec.described) && it.depends.hold(form, current, id) && (spec.described || it.tabs.isEmpty() || shown.any { index -> tabs[index].title in it.tabs }) }
+                    val actions = spec.shown?.actions.orEmpty().filter { it.offered(current.commands) && (!it.selection || id != null || spec.described) && it.depends.hold(form, current, id) && (spec.described || it.tabs.isEmpty() || shown.any { index -> tabs[index].title in it.tabs }) }
                     val links = present(session, spec.shown?.links.orEmpty()).filter { link ->
                         (id != null || link.fill.none { it.from == ".id" }) && (!link.mergeRows || canWrite && id != null) && link.depends.hold(form, current, id)
                     }
@@ -950,7 +955,7 @@ fun ItemForm(
                         }
                     }
                     val changes = itemChanges()
-                    section(spec.path, current, form, if (creating) defaults() + changes.filterValues { it != null } else changes)
+                    section(spec.path, current, form, if (creating) added(changes) else changes)
                     for (source in related.values) {
                         if (source.id != null) section(source.path, source.schema, source.form, itemChanges(source))
                     }

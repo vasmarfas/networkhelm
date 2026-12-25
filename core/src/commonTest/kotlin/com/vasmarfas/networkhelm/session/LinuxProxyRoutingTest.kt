@@ -104,9 +104,10 @@ class LinuxProxyRoutingTest {
             "domain" to "example.org, full:www.example.net, regexp:^ads[.]", "geosite" to "category-ads-all", "geoip" to "cn, private", "ip" to "10.0.0.0/8",
             "inbound" to "vless-in", "outbound" to "proxy",
         )
-        assertEquals("4", SshHostSession(host, device, linux = true).add(rules("sing-box"), values))
+        val id = SshHostSession(host, device, linux = true).add(rules("sing-box"), values)
         val route = written(host).getValue("route").jsonObject
         val rule = route.getValue("rules").jsonArray[3].jsonObject
+        assertEquals("$rule", id)
         assertEquals(
             mapOf(
                 "domain_suffix" to listOf("example.org"), "domain" to listOf("www.example.net"), "domain_regex" to listOf("^ads[.]"),
@@ -138,6 +139,26 @@ class LinuxProxyRoutingTest {
         assertTrue(again.given.isEmpty(), "${again.given}")
     }
 
+    // without a cache sing-box asks GitHub for its rule sets at every start, listens only once it has them and ends when it gets none
+    @Test
+    fun ruleSetsOfSagerNetAreKeptInTheCacheAndTheOldFileComesBackWhenSingBoxDoesNotGetThem() = runTest {
+        val inbounds = """"inbounds": [ { "type": "mixed", "tag": "in", "listen": "::", "listen_port": 1080 } ]"""
+        val host = host(conf(singBoxFile, "sing-box version 1.14.4", "{ $inbounds }"))
+        SshHostSession(host, device, linux = true).run(rules("sing-box"), "block-ads", emptyMap()).toList()
+        assertEquals("true", written(host).at("experimental", "cache_file", "enabled"))
+        assertTrue(host.ran.single { it.startsWith("systemctl restart sing-box") }.contains("ss -H -tuln | grep -q ':1080 '"), "${host.ran}")
+
+        val own = host(conf(singBoxFile, "sing-box version 1.14.4", """{ $inbounds, "experimental": { "cache_file": { "enabled": false, "path": "own.db" } } }"""))
+        SshHostSession(own, device, linux = true).run(rules("sing-box"), "block-ads", emptyMap()).toList()
+        assertEquals("""{"enabled":false,"path":"own.db"}""", written(own).getValue("experimental").jsonObject.getValue("cache_file").toString())
+
+        val before = "{ $inbounds }"
+        val offline = host("systemctl restart sing-box" to ExecResult("initial rule-set: geosite-category-ads-all: i/o timeout\n", "", 1), conf(singBoxFile, "sing-box version 1.14.4", before))
+        val error = assertFailsWith<DeviceException> { SshHostSession(offline, device, linux = true).run(rules("sing-box"), "block-ads", emptyMap()).toList() }
+        assertEquals("sing-box did not start: initial rule-set: geosite-category-ads-all: i/o timeout", error.message)
+        assertEquals(before, offline.given.last().trim())
+    }
+
     @Test
     fun blockOfXrayIsABlackholeOutboundMadeWhenARuleFirstNamesIt() = runTest {
         val host = host(conf(xrayFile, "Xray 26.11.9", """{ "inbounds": [ { "tag": "vless-in", "protocol": "vless", "port": 443 } ] }"""))
@@ -152,7 +173,8 @@ class LinuxProxyRoutingTest {
     @Test
     fun aDomainOfXrayWithoutAPrefixKeepsItsMatchWhenAnotherFieldOfItsRuleChanges() = runTest {
         val host = host(conf(xrayFile, "Xray 26.11.9", xray))
-        SshHostSession(host, device, linux = true).set(rules("xray"), "1", mapOf("geosite" to "netflix", "geoip" to null))
+        val session = SshHostSession(host, device, linux = true)
+        session.set(rules("xray"), session.rows("proxy/xray/rule").single().id, mapOf("geosite" to "netflix", "geoip" to null))
         val rule = written(host).getValue("routing").jsonObject.getValue("rules").jsonArray.single().jsonObject
         assertEquals(listOf("keyword:example.com", "domain:example.org", "geosite:netflix"), rule.getValue("domain").jsonArray.map { it.jsonPrimitive.content })
         assertEquals(listOf("1.1.1.1/32"), rule.getValue("ip").jsonArray.map { it.jsonPrimitive.content })
@@ -163,34 +185,76 @@ class LinuxProxyRoutingTest {
     fun anOutboundOfALinkDialsThroughAnotherAndMakeDefaultPutsAnOutboundFirst() = runTest {
         val host = host(conf(xrayFile, "Xray 26.11.9", xray))
         val link = "trojan://rd-test-pass@203.0.113.7:443?security=tls&sni=proxy.example.net#chain"
-        assertEquals("2", SshHostSession(host, device, linux = true).add(outbounds("xray"), mapOf("kind" to "link", "link" to link, "through" to "direct")))
+        assertEquals("proxy", SshHostSession(host, device, linux = true).add(outbounds("xray"), mapOf("kind" to "link", "link" to link, "through" to "direct")))
         val proxy = written(host).getValue("outbounds").jsonArray[1].jsonObject
-        val server = proxy.getValue("settings").jsonObject.getValue("servers").jsonArray.single().jsonObject
         assertEquals(
             listOf("proxy", "trojan", "203.0.113.7", "rd-test-pass", "direct", "proxy.example.net"),
-            listOf(proxy.at("tag"), proxy.at("protocol"), server.at("address"), server.at("password"), proxy.at("streamSettings", "sockopt", "dialerProxy"), proxy.at("streamSettings", "tlsSettings", "serverName")),
+            listOf(proxy.at("tag"), proxy.at("protocol"), proxy.at("settings", "address"), proxy.at("settings", "password"), proxy.at("streamSettings", "sockopt", "dialerProxy"), proxy.at("streamSettings", "tlsSettings", "serverName")),
         )
         assertTrue(host.sent.none { "rd-test-pass" in it }, "the password goes to the host as input alone: ${host.sent}")
         val other = host(conf(singBoxFile, "sing-box version 1.14.4", singBox))
-        SshHostSession(other, device, linux = true).run(outbounds("sing-box"), "default", mapOf("number" to "1")).toList()
+        SshHostSession(other, device, linux = true).run(outbounds("sing-box"), "default", mapOf("number" to "direct")).toList()
         val config = written(other)
         assertEquals(listOf("direct", "proxy"), config.getValue("outbounds").jsonArray.map { it.jsonObject.at("tag") })
         assertTrue("final" !in config.getValue("route").jsonObject, config.toString())
         val moved = host(conf(xrayFile, "Xray 26.11.9", written(host).toString()))
-        SshHostSession(moved, device, linux = true).run(outbounds("xray"), "default", mapOf("number" to "2")).toList()
+        SshHostSession(moved, device, linux = true).run(outbounds("xray"), "default", mapOf("number" to "proxy")).toList()
         assertEquals(listOf("proxy", "direct"), written(moved).getValue("outbounds").jsonArray.map { it.jsonObject.at("tag") })
+    }
+
+    // Xray 26.12.22 refuses the whole file while an outbound of it keeps its server in vnext or servers
+    @Test
+    fun anOutboundOfXrayShowsItsServerInEitherFormAndIsSavedInTheOneItsVersionTakes() = runTest {
+        val config = """
+            {
+              "outbounds": [
+                { "protocol": "vless", "tag": "new", "settings": { "address": "203.0.113.7", "port": 443, "id": "rd-test-id" } },
+                { "protocol": "socks", "tag": "old", "settings": { "servers": [ { "address": "2001:db8::7", "port": 1080, "users": [ { "user": "rd", "pass": "rd-test-pass" } ] } ] } },
+                { "protocol": "freedom", "tag": "direct" }
+              ]
+            }
+        """.trimIndent()
+        val host = host(conf(xrayFile, "Xray 26.12.22", config))
+        val session = SshHostSession(host, device, linux = true)
+        assertEquals(listOf("203.0.113.7:443", "[2001:db8::7]:1080", ""), session.rows("proxy/xray/outbound").map { it["server"] })
+        session.run(outbounds("xray"), "default", mapOf("number" to "direct")).toList()
+        assertEquals(
+            listOf("null", """{"address":"203.0.113.7","port":443,"id":"rd-test-id"}""", """{"address":"2001:db8::7","port":1080,"user":"rd","pass":"rd-test-pass"}"""),
+            written(host).getValue("outbounds").jsonArray.map { "${it.jsonObject["settings"]}" },
+        )
+        val older = host(conf(xrayFile, "Xray 1.8.24", config))
+        SshHostSession(older, device, linux = true).run(outbounds("xray"), "default", mapOf("number" to "direct")).toList()
+        assertTrue("servers" in written(older).getValue("outbounds").jsonArray[2].jsonObject.getValue("settings").jsonObject, older.given.single())
     }
 
     @Test
     fun anOutboundARuleAChainOrTheDefaultStillNamesStays() = runTest {
         val host = host(conf(singBoxFile, "sing-box version 1.14.4", singBox))
         val session = SshHostSession(host, device, linux = true)
-        for ((id, tag) in listOf("1" to "direct", "2" to "proxy")) {
-            val error = assertFailsWith<DeviceException> { session.remove(outbounds("sing-box"), listOf(id)) }
+        for (tag in listOf("direct", "proxy")) {
+            val error = assertFailsWith<DeviceException> { session.remove(outbounds("sing-box"), listOf(tag)) }
             assertEquals("the outbound $tag is still named in the config: a rule, a chain or DNS goes through it", error.message)
         }
-        assertEquals("sing-box has no outbound 3", assertFailsWith<DeviceException> { session.remove(outbounds("sing-box"), listOf("3")) }.message)
+        assertEquals("sing-box has no outbound exit", assertFailsWith<DeviceException> { session.remove(outbounds("sing-box"), listOf("exit")) }.message)
         assertTrue(host.given.isEmpty(), "${host.given}")
+    }
+
+    // the first outbound takes what no rule sends elsewhere, and a config without outbounds goes direct in sing-box
+    @Test
+    fun trafficKeepsItsWayWhenAnOutboundComesOrGoes() = runTest {
+        val link = "trojan://rd-test-pass@203.0.113.7:443?security=tls&sni=proxy.example.net#exit"
+        val host = host(conf(singBoxFile, "sing-box version 1.14.4", """{ "inbounds": [] }"""))
+        assertEquals("proxy", SshHostSession(host, device, linux = true).add(outbounds("sing-box"), mapOf("kind" to "link", "link" to link)))
+        assertEquals(listOf("direct", "proxy"), written(host).getValue("outbounds").jsonArray.map { it.jsonObject.at("tag") })
+
+        val hidden = """{ "outbounds": [ { "type": "trojan", "tag": "proxy", "server": "203.0.113.7", "server_port": 443 }, { "type": "direct", "tag": "direct" } ] }"""
+        val first = host(conf(singBoxFile, "sing-box version 1.14.4", hidden))
+        val session = SshHostSession(first, device, linux = true)
+        val error = assertFailsWith<DeviceException> { session.remove(outbounds("sing-box"), listOf("proxy")) }
+        assertEquals("the outbound proxy is the default: make another one the default first", error.message)
+        assertTrue(first.given.isEmpty(), "${first.given}")
+        session.remove(outbounds("sing-box"), listOf("direct"))
+        assertEquals(listOf("proxy"), written(first).getValue("outbounds").jsonArray.map { it.jsonObject.at("tag") })
     }
 
     @Test
@@ -228,9 +292,35 @@ class LinuxProxyRoutingTest {
     @Test
     fun rulesMoveInTheOrderTheProgramReadsThem() = runTest {
         val host = host(conf(singBoxFile, "sing-box version 1.14.4", singBox))
-        SshHostSession(host, device, linux = true).move(rules("sing-box"), listOf("3"), "1")
+        val session = SshHostSession(host, device, linux = true)
+        val (sniff, _, dns) = session.rows("proxy/sing-box/rule").map { it.id }
+        session.move(rules("sing-box"), listOf(dns), sniff)
         val order = written(host).getValue("route").jsonObject.getValue("rules").jsonArray.map { it.jsonObject["action"]?.jsonPrimitive?.content }
         assertEquals(listOf("hijack-dns", "sniff", null), order)
+    }
+
+    // by its number a rule or an outbound would be the one that took its place once another was dragged, made the default or removed
+    @Test
+    fun aRuleIsKnownByItsTextAndAnOutboundByItsTag() = runTest {
+        val rule = """{"type":"field","domain":["example.com"],"outboundTag":"direct"}"""
+        val config = """
+            {
+              "outbounds": [ { "protocol": "freedom" }, { "protocol": "freedom", "tag": "direct" }, { "protocol": "freedom" }, { "protocol": "blackhole", "tag": "block" } ],
+              "routing": { "rules": [ $rule, ${rule.replace("direct", "block")}, $rule ] }
+            }
+        """.trimIndent()
+        suspend fun changed(change: suspend SshHostSession.() -> Unit): JsonObject {
+            val host = host(conf(xrayFile, "Xray 26.11.9", config))
+            SshHostSession(host, device, linux = true).change()
+            return written(host)
+        }
+        val session = SshHostSession(host(conf(xrayFile, "Xray 26.11.9", config)), device, linux = true)
+        assertEquals(listOf(rule, rule.replace("direct", "block"), "$rule#2"), session.rows("proxy/xray/rule").map { it.id })
+        assertEquals(listOf("freedom", "direct", "freedom#2", "block"), session.rows("proxy/xray/outbound").map { it.id })
+        val rules = changed { remove(rules("xray"), listOf("$rule#2")) }.getValue("routing").jsonObject.getValue("rules").jsonArray
+        assertEquals(listOf("direct", "block"), rules.map { it.jsonObject.at("outboundTag") })
+        val outbounds = changed { remove(outbounds("xray"), listOf("freedom#2")) }.getValue("outbounds").jsonArray
+        assertEquals(listOf(null, "direct", "block"), outbounds.map { it.jsonObject["tag"]?.jsonPrimitive?.content })
     }
 
     @Test

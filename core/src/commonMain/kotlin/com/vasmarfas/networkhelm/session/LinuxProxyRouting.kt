@@ -38,10 +38,12 @@ internal class LinuxProxyRouting(private val ssh: SshSession, private val json: 
     private suspend fun outbounds(kind: JsonKind): List<Item> {
         val host = json.state(kind)
         val chosen = if (kind.sing) (host.json["route"] as? JsonObject)?.text("final").orEmpty() else ""
-        return host.outboundList().mapIndexed { index, outbound ->
+        val outbounds = host.outboundList()
+        val known = kind.knownOutbounds(outbounds)
+        return outbounds.mapIndexed { index, outbound ->
             val tag = kind.tag(outbound)
             Item(
-                "${index + 1}",
+                known[index],
                 linkedMapOf(
                     "tag" to tag, "type" to kind.type(outbound), "server" to kind.serverOf(outbound), "through" to kind.through(outbound),
                     "default" to "${if (chosen.isEmpty()) index == 0 else tag == chosen}",
@@ -61,11 +63,11 @@ internal class LinuxProxyRouting(private val ssh: SshSession, private val json: 
         )
     }
 
-    // a new outbound goes after the others, so what goes by default stays; one of a link dials through another where the form says so, and
-    // sing-box gets the same check against REALITY of Xray its clients get
+    // a new outbound goes after the others, or after direct where there are none, so what goes by default stays; one of a link dials
+    // through another where the form says so, and sing-box gets the same check against REALITY of Xray its clients get
     private suspend fun addOutbound(kind: JsonKind, values: Map<String, String>): String {
         val host = json.full(kind)
-        val outbounds = host.outboundList()
+        val outbounds = host.outboundList().ifEmpty { listOf(kind.direct) }
         val type = values["kind"]?.ifEmpty { null } ?: outboundKinds(kind).first()
         if (type !in outboundKinds(kind)) throw DeviceException(ErrorCategory.ArgumentValue, "kind: $type is not a value it takes")
         val tag = values["tag"]?.trim()?.ifEmpty { null } ?: freeTag(outbounds.map(kind::tag), if (type == "link") "proxy" else type)
@@ -84,17 +86,21 @@ internal class LinuxProxyRouting(private val ssh: SshSession, private val json: 
             }
         }
         json.save(kind, host.with(host.inboundList(), outbounds + outbound))
-        return "${outbounds.size + 1}"
+        return kind.knownOutbounds(outbounds + outbound).last()
     }
 
     // an outbound a rule, a chain, the default or DNS still names stays, as the program would refuse the file without it
     private suspend fun removeOutbounds(kind: JsonKind, ids: List<String>) {
         val host = json.full(kind)
         val outbounds = host.outboundList()
-        val gone = ids.map { numberOf(kind, "outbound", outbounds.size, it) }
+        val gone = placesOf(ids, kind.knownOutbounds(outbounds), "${kind.id} has no outbound")
         val rest = JsonObject(host.json + ("outbounds" to JsonArray(outbounds.filterIndexed { index, _ -> index + 1 !in gone })))
         gone.map { kind.tag(outbounds[it - 1]) }.firstOrNull { it.isNotEmpty() && mentions(rest, it) }?.let {
             throw DeviceException(ErrorCategory.ArgumentValue, "the outbound $it is still named in the config: a rule, a chain or DNS goes through it")
+        }
+        // the next one would take over all that goes by default, and direct would show the address of the host to the sites
+        if (1 in gone && (host.json["route"] as? JsonObject)?.text("final").isNullOrEmpty()) {
+            throw DeviceException(ErrorCategory.ArgumentValue, "the outbound ${kind.tag(outbounds.first()).ifEmpty { "#1" }} is the default: make another one the default first")
         }
         json.save(kind, host.encoded(rest))
     }
@@ -103,15 +109,18 @@ internal class LinuxProxyRouting(private val ssh: SshSession, private val json: 
     private suspend fun makeDefault(kind: JsonKind, id: String): List<Item> {
         val host = json.full(kind)
         val outbounds = host.outboundList()
-        val index = numberOf(kind, "outbound", outbounds.size, id)
+        val index = placesOf(listOf(id), kind.knownOutbounds(outbounds), "${kind.id} has no outbound").single()
         val moved = JsonObject(host.json + ("outbounds" to JsonArray(listOf(outbounds[index - 1]) + outbounds.filterIndexed { at, _ -> at != index - 1 })))
         json.save(kind, host.encoded(if (kind.sing && host.json["route"] != null) moved.placed(listOf("route", "final"), null) else moved))
         return emptyList()
     }
 
-    private suspend fun rules(kind: JsonKind): List<Item> = kind.rulesOf(json.state(kind).json).mapIndexed { index, rule ->
-        val shown = kind.conditions(rule).mapValues { (_, items) -> items.joinToString(", ") } + ("more" to kind.more(rule).joinToString(", "))
-        Item("${index + 1}", shown.filterValues { it.isNotEmpty() } + ("outbound" to kind.target(rule)))
+    private suspend fun rules(kind: JsonKind): List<Item> {
+        val rules = kind.rulesOf(json.state(kind).json)
+        return knownRules(rules).zip(rules) { id, rule ->
+            val shown = kind.conditions(rule).mapValues { (_, items) -> items.joinToString(", ") } + ("more" to kind.more(rule).joinToString(", "))
+            Item(id, shown.filterValues { it.isNotEmpty() } + ("outbound" to kind.target(rule)))
+        }
     }
 
     private suspend fun ruleArguments(kind: JsonKind): List<Argument> {
@@ -132,30 +141,31 @@ internal class LinuxProxyRouting(private val ssh: SshSession, private val json: 
         val host = json.full(kind)
         val rules = kind.rulesOf(host.json)
         val fresh = JsonObject(if (kind.sing) emptyMap() else mapOf("type" to JsonPrimitive("field")))
-        saveRules(kind, host, rules + ruled(kind, host, fresh, mapOf("outbound" to BLOCK) + values.filterValues { it.isNotEmpty() }))
-        return "${rules.size + 1}"
+        val all = rules + ruled(kind, host, fresh, mapOf("outbound" to BLOCK) + values.filterValues { it.isNotEmpty() })
+        saveRules(kind, host, all)
+        return knownRules(all).last()
     }
 
     private suspend fun setRule(kind: JsonKind, id: String?, changes: Map<String, String?>) {
         val host = json.full(kind)
         val rules = kind.rulesOf(host.json)
-        val index = numberOf(kind, "rule", rules.size, id)
+        val index = numbers(kind, rules, listOf(id.orEmpty())).single()
         saveRules(kind, host, rules.mapIndexed { at, rule -> if (at == index - 1) ruled(kind, host, rule, changes) else rule })
     }
 
     private suspend fun removeRules(kind: JsonKind, ids: List<String>) {
         val host = json.full(kind)
         val rules = kind.rulesOf(host.json)
-        val gone = ids.map { numberOf(kind, "rule", rules.size, it) }
+        val gone = numbers(kind, rules, ids)
         saveRules(kind, host, rules.filterIndexed { index, _ -> index + 1 !in gone })
     }
 
     private suspend fun moveRules(kind: JsonKind, ids: List<String>, before: String?) {
         val host = json.full(kind)
         val rules = kind.rulesOf(host.json)
-        val moved = ids.map { numberOf(kind, "rule", rules.size, it) }
+        val moved = numbers(kind, rules, ids)
         val order = rules.indices.map { it + 1 }.filter { it !in moved }.toMutableList()
-        val at = before?.let { order.indexOf(numberOf(kind, "rule", rules.size, it)) }?.takeIf { it >= 0 } ?: order.size
+        val at = before?.let { order.indexOf(numbers(kind, rules, listOf(it)).single()) }?.takeIf { it >= 0 } ?: order.size
         order.addAll(at, moved)
         saveRules(kind, host, order.map { rules[it - 1] })
     }
@@ -287,7 +297,8 @@ private fun JsonKind.withBlock(config: JsonObject): JsonObject {
     return JsonObject(config + ("outbounds" to JsonArray(outbounds.ifEmpty { listOf(direct) } + blackhole(BLOCK))))
 }
 
-// the rule sets of SagerNet the rules of sing-box name, defined where the config does not define them yet
+// the rule sets of SagerNet the rules of sing-box name, defined where the config does not define them yet. sing-box keeps them in its cache,
+// without which it asks GitHub for them at every start and does not start while GitHub is out of reach
 private fun JsonKind.withRuleSets(config: JsonObject): JsonObject {
     val defined = (config["route"] as? JsonObject)?.listed("rule_set").orEmpty()
     val missing = rulesOf(config).flatMap { it.names("rule_set") }.filter { tag -> (tag.startsWith(GEOSITE) || tag.startsWith(GEOIP)) && defined.none { it.text("tag") == tag } }.distinct()
@@ -296,7 +307,15 @@ private fun JsonKind.withRuleSets(config: JsonObject): JsonObject {
         val repository = "sing-${tag.substringBefore('-')}"
         JsonObject(listOf("type" to "remote", "tag" to tag, "format" to "binary", "url" to "https://raw.githubusercontent.com/SagerNet/$repository/rule-set/$tag.srs").associate { (key, value) -> key to JsonPrimitive(value) })
     }
-    return config.placed(listOf("route", "rule_set"), JsonArray(defined + sets))
+    val routed = config.placed(listOf("route", "rule_set"), JsonArray(defined + sets))
+    return if ((config["experimental"] as? JsonObject)?.get("cache_file") != null) routed else routed.placed(listOf("experimental", "cache_file", "enabled"), JsonPrimitive(true))
+}
+
+// sing-box listens once it has the rule sets of its config, which may take it longer than systemd takes to call it active
+internal fun JsonKind.ready(config: JsonObject): String? {
+    val remote = (config["route"] as? JsonObject)?.listed("rule_set").orEmpty().any { it.text("type") == "remote" }
+    val port = config.listed("inbounds").firstNotNullOfOrNull { port(it).toIntOrNull() }
+    return if (sing && remote && port != null) "{ ! command -v ss >/dev/null || ss -H -tuln | grep -q ':$port '; }" else null
 }
 
 // the outbound a chain dials through: detour of sing-box, dialerProxy of Xray or its older proxySettings
@@ -321,8 +340,12 @@ private fun blackhole(tag: String) = JsonObject(mapOf("protocol" to JsonPrimitiv
 
 private fun freeTag(tags: List<String>, base: String) = generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { it !in tags }
 
-private fun numberOf(kind: JsonKind, what: String, count: Int, id: String?) =
-    id?.toIntOrNull()?.takeIf { it in 1..count } ?: throw DeviceException(ErrorCategory.MissingItem, "${kind.id} has no $what $id")
+// a config of others may leave an outbound without a tag
+private fun JsonKind.knownOutbounds(outbounds: List<JsonObject>) = knownBy(outbounds.map { outbound -> tag(outbound).ifEmpty { type(outbound) } })
+
+private fun knownRules(rules: List<JsonObject>) = knownBy(rules.map { it.toString() })
+
+private fun numbers(kind: JsonKind, rules: List<JsonObject>, ids: List<String>) = placesOf(ids, knownRules(rules), "${kind.id} has no rule")
 
 // a field sing-box takes as one value or a list of them
 private fun JsonObject.names(key: String): List<String> = when (val value = this[key]) {

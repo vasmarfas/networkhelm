@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.transport
 
+import com.vasmarfas.networkhelm.session.writeToDisk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -15,7 +16,7 @@ class FileTrustStore(private val file: File) : TrustStore {
         val entries = read() + (trustKey(host, port, kind) to fingerprint)
         withContext(Dispatchers.IO) {
             file.parentFile?.mkdirs()
-            file.writeText(entries.entries.joinToString("") { "${it.key} ${it.value}\n" })
+            file.writeToDisk(entries.entries.joinToString("") { "${it.key} ${it.value}\n" }.encodeToByteArray())
         }
     }
 

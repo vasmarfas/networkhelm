@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SkikoComposeUiTest
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -40,6 +41,7 @@ import com.vasmarfas.networkhelm.ui.table.CommentMode
 import com.vasmarfas.networkhelm.ui.table.TableLayout
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.theme.LegacyPalette
+import com.vasmarfas.networkhelm.ui.theme.LightPalette
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
 import com.vasmarfas.networkhelm.ui.theme.ThemeFile
 import com.vasmarfas.networkhelm.ui.theme.hex
@@ -374,6 +376,21 @@ class SettingsDialogTest {
         assertEquals(Color(0xFFFF0000), settings.theme.light?.accent)
         assertEquals(mapOf("value/action=drop" to "flame:danger"), settings.theme.icons)
         assertEquals(listOf("Modern, mine"), settings.themes.map { it.name })
+    }
+
+    @Test
+    fun aCopyLeavesOutTheColoursItsSourceLeavesOut() = runDesktopComposeUiTest(1100, 800) {
+        Locale.setDefault(Locale.ENGLISH)
+        val settings = AppSettings(MemoryStorage())
+        setContent { NetworkHelmTheme { SettingsDialog(settings) {} } }
+        onNodeWithText("Edit theme").performClick()
+        onNodeWithTag("colour-colour_accent").performTextClearance()
+        onNodeWithTag("colour-colour_accent").performTextInput("#FF0000")
+        waitForIdle()
+        onNodeWithTag("colour-colour_title").assertTextEquals("#FF0000")
+        onNodeWithTag("theme-save").performClick()
+        waitUntil(timeoutMillis = 5_000) { settings.current.theme == "Modern, mine" }
+        assertEquals(LightPalette.copy(accent = Color(0xFFFF0000)), settings.theme.light)
     }
 
     @Test

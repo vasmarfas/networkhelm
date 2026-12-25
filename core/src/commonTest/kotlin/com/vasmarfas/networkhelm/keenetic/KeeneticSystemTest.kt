@@ -10,6 +10,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class KeeneticSystemTest {
 
@@ -24,6 +25,8 @@ class KeeneticSystemTest {
             """{"acl":"_WEBADMIN_PPPoE0","auto-delete":true}]""",
         "show/rc/schedule" to """{"schedule0":{"description":"rd-test night","action":[{"action":"start","hour":"22","min":"0","dow":"*"},""" +
             """{"action":"stop","hour":"7","min":"30","dow":"1,2,3,4,5"}],"led":{"action":"start"}}}""",
+        "show/rc/known" to """{"host":{"rd-test nas":{"mac":"02:00:5e:10:00:07"}}}""",
+        "show/rc/ip/static" to """[{"index":"s0","comment":"rd-test ssh","interface":"PPPoE0","protocol":"tcp","port":"22","to-address":"192.0.2.7"}]""",
         "show/rc/system/led" to """[{"power":{"shutdown":{"mode":"all"},"schedule":"schedule0"}},{"led":"FN1","control":"UpdatesAvailable","indicate":true}]""",
         "show/led/controls" to """{"control":{"UpdatesAvailable":{"user_configurable":true},"SelectedWan":{"user_configurable":true},"SelectedSchedule":{"user_configurable":true},""" +
             """"Internet":{"user_configurable":false}}}""",
@@ -75,6 +78,27 @@ class KeeneticSystemTest {
     }
 
     @Test
+    fun anotherServiceOfAForwardedPortOpensItsOwnPort() = runTest {
+        val router = Fake()
+        val rules = Forwarding(router) { emptyMap() }
+        assertEquals(listOf("tcp/22", "22", "192.0.2.7"), listOf("protocol", "port", "to-address").map { rules.read().single()[it] })
+        fun sent(port: String) = """{"ip":{"static":{"index":"s0","comment":"rd-test ssh","interface":"PPPoE0","to-address":"192.0.2.7","protocol":"tcp","port":"$port"}}}"""
+        rules.set("s0", mapOf("protocol" to "tcp/80"))
+        assertEquals(sent("80"), router.posted.last())
+        rules.set("s0", mapOf("protocol" to "tcp/80", "port" to "8080"))
+        assertEquals(sent("8080"), router.posted.last())
+        rules.set("s0", mapOf("port" to "2222"))
+        assertEquals(sent("2222"), router.posted.last())
+    }
+
+    @Test
+    fun whatTheRouterKeepsFromTheStartIsNotOfferedForAChange() = runTest {
+        val router = Fake()
+        assertTrue(Policies(router).arguments().single { it.name == "name" }.fixed)
+        assertTrue(Tunnels(router).arguments().single { it.name == "type" }.fixed)
+    }
+
+    @Test
     fun aRuleOfIpv6IsAddedBoundChangedMovedAndRemovedByTheMatchTheRouterShows() = runTest {
         val router = Fake()
         val firewall = Firewall6(router) { emptyMap() }
@@ -110,6 +134,17 @@ class KeeneticSystemTest {
                     """"dst-port-operator":"eq","destination-port":"443"}}}""",
             ),
             router.posted,
+        )
+
+        router.posted.clear()
+        firewall.add(mapOf("interface" to "PPPoE0", "direction" to "out", "action" to "deny", "protocol" to "udp"))
+        assertEquals(
+            listOf(
+                """{"ipv6":{"access-list":{"acl":"_WEBADMIN_PPPoE0_out","action":"deny","protocol":"udp","source":"::/0","destination":"::/0"}}}""",
+                """{"interface":{"PPPoE0":{"ipv6":{"access-group":{"acl":"_WEBADMIN_PPPoE0_out","direction":"out"}}}}}""",
+            ),
+            router.posted,
+            "the list the interface has filters what comes in",
         )
 
         router.posted.clear()

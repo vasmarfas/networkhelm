@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -262,6 +263,7 @@ private fun ContainerStats(session: DeviceSession, container: String) {
     val sent = remember(container) { Series(sentName, Palette::success, Ring(SAMPLES)) }
     val read = remember(container) { Series(readName, Palette::accent, Ring(SAMPLES)) }
     val written = remember(container) { Series(writtenName, Palette::warning, Ring(SAMPLES)) }
+    val waiting by remember(container) { derivedStateOf { cpu.ring.last() == null } }
     var limit by remember(container) { mutableStateOf<Double?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -298,7 +300,7 @@ private fun ContainerStats(session: DeviceSession, container: String) {
     Column(Modifier.fillMaxSize()) {
         problem?.let { Problem(it) { attempt++ } }
         ScrollArea(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (cpu.ring.size == 0) Text(stringResource(Res.string.docker_stats_waiting), color = palette.muted, style = Theme.type.small)
+            if (waiting) Text(stringResource(Res.string.docker_stats_waiting), color = palette.muted, style = Theme.type.small)
             Text(cpuName, style = Theme.type.strong)
             Legend(listOf(cpu)) { "${(it * 100).roundToLong() / 100.0} %" }
             Chart(listOf(cpu), Modifier.fillMaxWidth().height(110.dp), format = percent)

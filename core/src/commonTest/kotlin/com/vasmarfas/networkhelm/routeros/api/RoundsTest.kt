@@ -72,6 +72,33 @@ class RoundsTest {
     }
 
     @Test
+    fun aTraceSendsAProbeARoundAndCountsTheHopsHere() = runTest {
+        fun hop(address: String, last: String) = mapOf("address" to address, "loss" to if (last == "timeout") "100" else "0", "sent" to "1", "last" to last, "status" to "")
+        val tables = listOf(
+            listOf(hop("192.0.2.1", "2.6"), hop("", "timeout"), mapOf("address" to "", "loss" to "0", "sent" to "0", "last" to "0", "status" to "")),
+            listOf(hop("192.0.2.1", "17.9"), hop("198.51.100.1", "20")),
+            listOf(hop("192.0.2.1", "6.4"), hop("198.51.100.2", "timeout")),
+        )
+        val replies = checkNotNull(drive("/tool/traceroute", "=address=198.51.100.1", "=count=3") { tables[it] }).toList().map { it.attributes }
+        assertEquals(List(3) { listOf("/tool/traceroute", "=address=198.51.100.1", "=count=1") }, asked)
+        assertEquals(listOf("0", "0", "1", "1", "2", "2"), replies.map { it[".section"] })
+        assertEquals(mapOf("address" to "", "loss" to "100", "sent" to "1", "last" to "timeout", "status" to "", ".section" to "0"), replies[1])
+        assertEquals(
+            mapOf("address" to "192.0.2.1", "loss" to "0", "sent" to "3", "last" to "6.4", "status" to "", ".section" to "2", "avg" to "9", "best" to "2.6", "worst" to "17.9", "std-dev" to "6.5"),
+            replies[4],
+        )
+        assertEquals(listOf("198.51.100.1,198.51.100.2", "66.7", "20", "timeout"), listOf("address", "loss", "avg", "last").map { replies[5][it] })
+    }
+
+    @Test
+    fun aScanWithoutADurationLooksTwiceAsLongWithEachRound() = runTest {
+        val replies = checkNotNull(drive("/tool/ip-scan", "=address-range=192.0.2.0/24") { listOf(mapOf("address" to "192.0.2.$it")) }).take(7).toList()
+        assertEquals(listOf("3", "6", "12", "24", "48", "48", "48").map { listOf("/tool/ip-scan", "=address-range=192.0.2.0/24", "=duration=$it") }, asked)
+        assertEquals(List(7) { "$it" }, replies.map { it.attributes[".section"] })
+        assertNull(drive("/tool/ip-scan", "=duration=30s") { emptyList() })
+    }
+
+    @Test
     fun aDurationGivenBoundsTheRoundsAndOneThatIsNoTimeIsLeftToTheRouter() = runTest {
         val replies = checkNotNull(drive("/tool/torch", "=interface=ether1", "=duration=3s") { listOf(mapOf("tx" to "1")) }).toList()
         assertEquals(2, replies.size)

@@ -234,6 +234,19 @@ class ResourceBarTest {
     }
 
     @Test
+    fun theTrafficTheRouterFailedToGiveIsAskedAgain() = runDesktopComposeUiTest(1100, 60) {
+        val router = FakeRouter(output = mapOf("interface/monitor-traffic" to listOf(Item("", mapOf("name" to "ether5", "rx-bits-per-second" to "800", "tx-bits-per-second" to "0")))))
+        var asked = 0
+        val failing = object : DeviceSession by router {
+            override fun run(path: MenuPath, command: String, arguments: Map<String, String>): Flow<Item> =
+                if (asked++ == 0) flow { throw DeviceException(ErrorCategory.General, "busy") } else router.run(path, command, arguments)
+        }
+        bar(emptyMap(), settings = Settings(barInterface = "ether5"), router = failing)
+        waitUntil(timeoutMillis = 15_000) { onAllNodes(hasText("ether5 ↓ 800 bps ↑ 0 bps")).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(2, asked)
+    }
+
+    @Test
     fun theClockGoesOnWithoutAskingTheRouterEverySecond() = runDesktopComposeUiTest(1100, 60) {
         val router = FakeRouter(mapOf("system/clock" to listOf(Item("", mapOf("date" to "2026-10-29", "time" to "09:19:11")))))
         var asked = 0

@@ -1,6 +1,7 @@
 package com.vasmarfas.networkhelm.server
 
 import com.vasmarfas.networkhelm.gateway.GatewayStore
+import com.vasmarfas.networkhelm.session.writeToDisk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -79,7 +80,7 @@ class FileGatewayStore(home: File, private val sealing: SecretKeySpec) : Gateway
 
         private fun replace(file: File, text: String) {
             val temporary = File(file.parentFile, ".${file.name}.new")
-            temporary.writeText(text)
+            temporary.writeToDisk(text.encodeToByteArray())
             Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         }
     }

@@ -86,7 +86,7 @@
             "form": "ethernet",
             "actions": [
                 { "title": "Blink", "command": "blink", "selection": true },
-                { "title": "Reset Traffic Counters", "command": "reset-counters", "selection": true },
+                { "title": "Reset Traffic Counters", "command": "reset-counters", "path": "interface", "selection": true },
                 { "title": "Reset MAC Address", "command": "reset-mac-address", "selection": true }
             ],
             "links": [

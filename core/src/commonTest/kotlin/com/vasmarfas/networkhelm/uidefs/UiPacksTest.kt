@@ -10,6 +10,7 @@ import com.vasmarfas.networkhelm.packs.PRESENCE
 import com.vasmarfas.networkhelm.packs.PackCondition
 import com.vasmarfas.networkhelm.packs.PackLookup
 import com.vasmarfas.networkhelm.packs.PackNativeRef
+import com.vasmarfas.networkhelm.packs.PackNativeRows
 import com.vasmarfas.networkhelm.packs.bundledPacks
 import com.vasmarfas.networkhelm.packs.withTablesAsTabs
 import com.vasmarfas.networkhelm.packs.worded
@@ -815,6 +816,26 @@ class UiPacksTest {
         assertEquals(listOf("device", "cpu", "memory", "hdd"), pack.paths.getValue("native/167/44").columns)
     }
 
+    @Test
+    fun aListKeepsTheConditionOfItsRowsAndTheRowsOfItsSecondWindow() = runTest {
+        fun rows(path: String, slot: String, pred: String) = "{type:'dynamic',path:[$path],pred:{type:'slot',pred:$pred,slot:'$slot'}}"
+        val interfaces = "{name:'Interface',title:'Interface',type:'map',path:[20,0],nameval:'Name',c:[{name:'type',type:'number',id:'u10001',nonpublic:1},{name:'caps',type:'number',id:'u10002',nonpublic:1},{name:'Name',type:'string',id:'s10006'}]}"
+        val lists = "{name:'Interface List',title:'Interface Lists',type:'map',path:[20,90],nameval:'Name',c:[{name:'Name',type:'string',id:'sfe0010'},{type:'dynamic'}]}"
+        val members = "{name:'Members',title:'Members',type:'map',path:[167,9],c:[" +
+            "{name:'Tunnel',type:'enm',id:'u1',values:${rows("20,0", "type", "{type:'number',value:[70]}")}}," +
+            "{name:'Port',type:'enm',id:'u2',values:{type:'pair',c:[${rows("20,0", "caps", "{type:'bitmap',mask:64,value:64}")},${rows("20,90", "dynamic", "{type:'bool',value:0}")}]}}," +
+            "{name:'Trunk',type:'enm',id:'u3',values:${rows("20,0", "caps", "{type:'not',pred:{type:'bitmap',mask:6,value:0}}")}}," +
+            "{name:'Other',type:'enm',id:'u4',values:${rows("20,0", "colour", "{type:'number',value:[1]}")}}]}"
+        val packs = uiPacks(entries("[{name:'Members',section:'Controller',c:[$members,$interfaces,$lists]}]"), controller, emptyMap(), natively = true)
+        val fields = assertNotNull(packs.firstNotNullOf { it.paths["native/167/9"] }.native).fields.associate { it.name to it.refers }
+        fun interfaces(only: PackNativeRows?, also: PackNativeRef? = null) = PackNativeRef(listOf(20, 0), listOf(0x10006), only = only, also = also)
+        assertEquals(interfaces(PackNativeRows(0x10001, "u", listOf("70"))), fields["tunnel"])
+        val still = PackNativeRef(listOf(20, 90), listOf(0xFE0010), only = PackNativeRows(0xFE0007, "b", listOf("false", "")))
+        assertEquals(interfaces(PackNativeRows(0x10002, "u", listOf("&64=64")), still), fields["port"])
+        assertEquals(interfaces(PackNativeRows(0x10002, "u", listOf("!&6=0|"))), fields["trunk"])
+        assertEquals(interfaces(null), fields["other"], "a condition on a field the window does not describe leaves every row")
+    }
+
     private val ports = "{name:'CMR Ports',dname:'Ports',section:'Controller',c:[{name:'Ports',title:'Ports',type:'map',path:[167,32],ro:1,c:[" +
         "{name:'running',type:'flag',id:'b8102',hint:'R'},{name:'Device',type:'enm',id:'u8110',width:200,values:{type:'dynamic',path:[167,1]}}," +
         "{name:'Interface',type:'string',id:'s8100',width:100},{name:'Rate',type:'enm',id:'u8107',width:100,values:{type:'static',map:['Unknown','10Mbps','100Mbps']}}," +
@@ -850,7 +871,7 @@ class UiPacksTest {
         "{name:'Counters',type:'multibignumber',id:'Q7',c:[{type:'bignumber'}]}," +
         "{name:'Code',type:'numberrange',id:'u40',highid:'u41',deflow:0,defhigh:255},{name:'Rate',type:'bigunit',id:'q50',postfix:'bps'}," +
         "{name:'Speed (Tx/Rx)',type:'tuple',postfix:'bits/s',c:[{name:'',type:'bigunit',id:'q51'},{name:'',type:'bigunit',id:'q52'}]}," +
-        "{name:'Server',type:'ipaddrandport',id:'u60',portid:'u61'},{name:'Owner',type:'hyperlink',id:'u70',path:[167,1]}," +
+        "{name:'Server',type:'ipaddrandport',id:'u60',portid:'u61'},{name:'Owner',type:'hyperlink',id:'u70',path:[167,1]},{name:'Hop',type:'hyperlink',id:'u71',path:[167,99]}," +
         "{name:'Hardware',type:'macnetwork',id:'r80',maskid:'r81'},{name:'Tcp Flags',type:'multitristate',id:'u90',maskid:'u91',values:{type:'static',map:{'1':'syn'}}}," +
         "{name:'Target',type:'union',single:1,c:[{type:'network',id:'u3',maskid:'u4',range:1},{type:'string',id:'s8'}]}," +
         "{name:'Old File',type:'string',id:'s1',values:{type:'dynamic',path:[72]}}]}]}"
@@ -873,6 +894,7 @@ class UiPacksTest {
         assertEquals(listOf("bits/s", "bits/s"), listOf(fields.getValue("speed-tx").postfix, fields.getValue("speed-rx").postfix))
         assertEquals(0x61, fields.getValue("server").pair)
         assertEquals(PackNativeRef(listOf(167, 1), listOf(0x2009, 0x200a), "@"), fields.getValue("owner").refers)
+        assertFalse("hop" in fields)
         assertEquals(0x81, fields.getValue("hardware").pair)
         assertEquals(listOf(0x91, mapOf(1L to "syn")), fields.getValue("tcp-flags").let { listOf(it.pair, it.names) })
         val target = fields.getValue("target")
@@ -974,6 +996,68 @@ class UiPacksTest {
         assertEquals(listOf(0x16, 0x17), tuple.parts.first().members.map { it.key })
         assertEquals(PackNativeRef(listOf(167, 1), listOf(0x2009, 0x200a), "@"), tuple.parts.first().members.first().refers)
         assertNull(fields["secrets"])
+    }
+
+    @Test
+    fun theAddressesOfAPoolTheServersOfAnAlertAndThoseOfDnsCanBeEdited() = runTest {
+        val source = "[{name:'IP Pool',c:[{name:'IP Pool',title:'Pools',type:'map',path:[84,2],c:[{name:'Name',type:'string',id:'sa',width:100}," +
+            "{name:'Addresses',type:'multinetwork',id:'Ub',min:1,width:200,c:[{type:'network',range:1}]}]}]}," +
+            "{name:'Alerts',c:[{name:'Alert',title:'Alerts',type:'map',path:[43,3],c:[{name:'Valid Servers',type:'multiraw',id:'R2',width:100,c:[{type:'macaddr'}]}," +
+            "{name:'Unknown Servers',type:'multiraw',id:'R5',opt:1,ro:1,width:100,c:[{type:'macaddr'}]}]}]}," +
+            "{name:'DNS',c:[{title:'Settings',type:'item',path:[14,2],c:[{name:'Servers',type:'multi',id:'Ma',c:[{type:'addr',allow:'46v',req:1}]}," +
+            "{name:'Dynamic Servers',type:'multi',id:'M27',opt:1,ro:1,c:[{type:'addr',allow:'46v',req:1}]}]}]}]"
+        val fields = uiWindowPacks(entries(source), null).flatMap { it.paths.values }.flatMap { assertNotNull(it.native).fields }.associateBy { it.name }
+        assertEquals(listOf("multinetwork", true), fields.getValue("addresses").let { listOf(it.kind, it.writable) })
+        assertEquals(listOf("multimacaddr", true), fields.getValue("valid-servers").let { listOf(it.kind, it.writable) })
+        assertEquals(listOf("multimacaddr", false), fields.getValue("unknown-servers").let { listOf(it.kind, it.writable) })
+        assertEquals(listOf("multi", true), fields.getValue("servers").let { listOf(it.kind, it.writable) })
+        assertEquals(listOf("multi", false), fields.getValue("dynamic-servers").let { listOf(it.kind, it.writable) })
+    }
+
+    @Test
+    fun aFieldSetByItsKeyAloneStartsUnsetAndNotWithTheFirstNameOfItsList() = runTest {
+        val source = "[{name:'OSPF',c:[{name:'Instance',title:'Instances',type:'map',path:[44,109],c:[{name:'Name',type:'string',id:'sfe0010'}," +
+            "{name:'Version',type:'enm',id:'u1',def:2,values:{type:'static',map:{2:'2',3:'3'}}}," +
+            "{name:'Originate Default',type:'opt',c:[{type:'enm',id:'u2',values:{type:'static',map:['always','if installed','never']}}]}," +
+            "{name:'Protocol',type:'opt',id:'b3',c:[{type:'number',id:'u4'}]}]}]}]"
+        val fields = assertNotNull(uiWindowPacks(entries(source), null).single().paths.values.single().native).fields.associateBy { it.name }
+        assertEquals("2", fields.getValue("version").default)
+        val originate = fields.getValue("originate-default")
+        assertEquals(listOf(true, true, null), listOf(originate.optional, originate.keyed, originate.default))
+        assertFalse(fields.getValue("protocol").keyed)
+    }
+
+    @Test
+    fun anOptionalFieldKnowsTheNumberThatSaysItIsNotSet() = runTest {
+        val source = "[{name:'DHCP Server',c:[{name:'DHCP Server',title:'DHCP',type:'map',path:[23,0],nameval:'Name',c:[{name:'Name',type:'string',id:'s9'}," +
+            "{name:'Client MAC Limit',type:'number',id:'u1d',def:4294967295,opt:1},{name:'Option Set',type:'enm',id:'u19',def:4294967295,opt:1,values:{type:'dynamic',path:[23,0]}}," +
+            "{name:'Policy VLAN',type:'number',id:'u36',def:1,opt:1,optval:4294967295},{name:'Hop Limit',type:'number',id:'u37',def:64,opt:1,optval:0}," +
+            "{name:'Total Priority',type:'number',id:'u56',def:8,opt:1},{name:'Table',type:'enm',id:'u57',def:4294967295,opt:1,values:{type:'static',map:{4294967295:'default'}}}]}]}]"
+        val fields = assertNotNull(uiWindowPacks(entries(source), null).single().paths.values.single().native).fields.associateBy { it.name }
+        for (name in listOf("client-mac-limit", "option-set", "policy-vlan")) assertEquals(0xFFFFFFFFL, fields.getValue(name).unset, name)
+        for (name in listOf("hop-limit", "total-priority", "table")) assertNull(fields.getValue(name).unset, name)
+    }
+
+    @Test
+    fun theHalvesOfAPairAreEditedApartAndATupleWithoutBoxesAsOneValue() = runTest {
+        val source = "[{name:'Queues',c:[{name:'Simple Queue',title:'Simple Queues',type:'map',path:[20,9],c:[{name:'Name',type:'string',id:'sfe0010'}," +
+            "{name:'Max Limit',type:'tuple',postfix:'bits/s',sep:' ',separate:1,c:[{name:'Upload Max Limit',type:'bigunit',id:'qd8'},{name:'Download Max Limit',type:'bigunit',id:'q13c'}]}," +
+            "{name:'Bytes',type:'tuple',sep:' ',separate:1,c:[{name:'Upload Bytes',type:'bigbytes',id:'qc8',ro:1},{name:'Download Bytes',type:'bigbytes',id:'q12c',ro:1}]}]}]}," +
+            "{name:'BGP',c:[{name:'Instance',title:'Instances',type:'map',path:[44,48],c:[{name:'Name',type:'string',id:'sfe0010'}," +
+            "{name:'AS',type:'opt',c:[{type:'tuple',separate:1,c:[{name:'AS',type:'opt',c:[{type:'as',id:'u5'}]},{name:'Sub AS',type:'opt',opt:1,c:[{type:'as',id:'u6'}]}]}]}]}," +
+            "{name:'Template',title:'Templates',type:'map',path:[44,32],c:[{name:'Name',type:'string',id:'sfe0010'}," +
+            "{name:'AS',type:'tuple',opt:1,c:[{type:'as',id:'u5'},{type:'opt',c:[{type:'as',id:'u6'}]}]}]}]}," +
+            "{name:'DHCPv6 Relay',c:[{name:'DHCP Relay',title:'DHCP Relay',type:'map',path:[23,10],c:[{name:'Name',type:'string',id:'sfe0010'}," +
+            "{name:'DHCP Server',type:'multi',id:'M5',c:[{type:'tuple',sep:'%',separate:1,c:[{type:'ip6addr',id:'a4'},{type:'number',id:'u3',opt:1}]}]}]}]}]"
+        val windows = uiWindowPacks(entries(source), null).flatMap { it.paths.values }.map { assertNotNull(it.native) }.associate { it.handler to it.fields.associateBy { field -> field.name } }
+        val queues = windows.getValue(listOf(20L, 9L))
+        assertEquals(listOf(true, true, false, false), listOf("upload-max-limit", "download-max-limit", "upload-bytes", "download-bytes").map { queues.getValue(it).writable })
+        for (handler in listOf(listOf(44L, 48L), listOf(44L, 32L))) {
+            val number = windows.getValue(handler).getValue("as")
+            assertEquals(listOf("tuple", true, listOf(false, true)), listOf(number.kind, number.writable, number.parts.map { it.optional && it.key == 6 }))
+        }
+        assertTrue(windows.getValue(listOf(44L, 48L)).getValue("as").keyed)
+        assertTrue(windows.getValue(listOf(23L, 10L)).getValue("dhcp-server").writable)
     }
 
     @Test

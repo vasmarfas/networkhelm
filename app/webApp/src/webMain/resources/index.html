@@ -18,14 +18,51 @@
         </circle>
     </svg>
     <script type="application/javascript">
-        // Compose can restore the old range after the browser replaces selected text.
         const selection = window.getSelection();
         if (selection?.setBaseAndExtent) {
             const setRange = selection.setBaseAndExtent;
+            // Compose writes back the text of a frame that began before the last letters, and the next one would land among the old ones:
+            // the field keeps what was typed until Compose has written it too, or for three frames when it takes none of it.
+            let typed = null, target = null, watched = false;
+            const put = (text, start, end) => {
+                typed.field.textContent = text;
+                typed.node = typed.field.firstChild;
+                setRange.call(selection, typed.node ?? typed.field, start, typed.node ?? typed.field, end);
+            };
+            const settle = () => {
+                watched = typed !== null && typed.frames-- > 0;
+                if (watched) return void requestAnimationFrame(settle);
+                if (typed?.late && typed.field.isConnected) put(typed.late.text, typed.late.start, typed.late.end);
+                typed = null;
+            };
+            document.addEventListener("beforeinput", event => {
+                // the ranges of a shadow tree show only to a listener inside it
+                event.composedPath()[0].addEventListener("beforeinput", inner => { target = inner.getTargetRanges()[0]; }, { once: true });
+            }, true);
+            document.addEventListener("input", event => {
+                const field = event.composedPath()[0];
+                if (!field.classList?.contains("compose-backing-field")) return;
+                if (!target || event.isComposing || !/^(insertText|delete)/.test(event.inputType)) return void (typed = null);
+                const start = target.startContainer.nodeType === Node.TEXT_NODE ? target.startOffset : 0;
+                const late = typed?.field === field ? typed.late : null;
+                typed = { field, node: field.firstChild, text: field.textContent, caret: start + (event.data?.length ?? 0), late, frames: 3 };
+                if (!watched) settle();
+            }, true);
             selection.setBaseAndExtent = function (anchor, start, focus, end) {
+                const field = anchor?.nodeType === Node.TEXT_NODE ? anchor.parentElement : anchor;
+                if (typed && typed.field === field) {
+                    const written = field.firstChild !== typed.node;
+                    if (!written || field.textContent !== typed.text) {
+                        typed.late = { text: written ? field.textContent : typed.late?.text ?? typed.text, start, end };
+                        if (written) put(typed.text, typed.caret, typed.caret);
+                        return;
+                    }
+                    typed = null;
+                }
+                // Compose can restore the old range after the browser replaces selected text.
                 if (anchor === focus && anchor?.nodeType === Node.TEXT_NODE &&
                     (start > anchor.length || end > anchor.length) &&
-                    anchor.parentElement?.classList.contains("compose-backing-field")) return;
+                    field?.classList.contains("compose-backing-field")) return;
                 return setRange.call(this, anchor, start, focus, end);
             };
         }

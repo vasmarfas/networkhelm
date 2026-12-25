@@ -1063,6 +1063,26 @@ class ListWindowTest {
         assertEquals(listOf(listOf("*3")), router.removed)
     }
 
+    // the rows of the fake stay, as those of a host that gives the number of a removed row to the next
+    @Test
+    fun aRemovedRowLeavesTheSelection() = runDesktopComposeUiTest(1000, 620) {
+        Locale.setDefault(Locale.ENGLISH)
+        val router = FakeRouter(mapOf("ip/firewall/filter" to rules))
+        val storage = MemoryStorage()
+        val tab = RouterTab(router, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        setContent { CompositionLocalProvider(LocalSettings provides Settings(confirmRemoval = false)) { NetworkHelmTheme { MainScreen(tab, onDisconnect = {}) } } }
+        tab.open(MenuEntry("Firewall", "ip/firewall/filter"))
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("reject")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("reject").performClick()
+        onNodeWithText("Remove").performClick()
+        waitUntil(timeoutMillis = 5_000) { router.removed.isNotEmpty() }
+        waitForIdle()
+        onNodeWithText("Remove").assertIsNotEnabled()
+        onNodeWithTag("table").performKeyInput { pressKey(Key.Delete) }
+        waitForIdle()
+        assertEquals(1, router.removed.size)
+    }
+
     @Test
     fun aDefaultEntryOfTheRouterStays() = runDesktopComposeUiTest(1000, 620) {
         Locale.setDefault(Locale.ENGLISH)
@@ -1485,7 +1505,7 @@ class ListWindowTest {
         picture("list-row-menu")
         onNodeWithText("Copy as command").performClick()
         waitUntil(timeoutMillis = 5_000) { clip.entry != null }
-        assertEquals("/ip firewall filter add chain=input action=drop disabled=true", runBlocking { clip.readText() })
+        assertEquals("/ip firewall filter add chain=input action=drop disabled=yes", runBlocking { clip.readText() })
         assertTrue(onAllNodes(hasText("Ctrl+C")).fetchSemanticsNodes().isEmpty(), "the menu closes")
     }
 

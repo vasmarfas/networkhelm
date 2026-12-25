@@ -88,6 +88,33 @@ class LinuxVpnLibreswanTest {
         assertTrue(delete.startsWith("ipsec delete 'bad2' >/dev/null 2>&1;"), delete)
     }
 
+    // the package of Debian 13 and Alpine 3.25 leaves the service of pluto off
+    @Test
+    fun theFirstConnStartsPluto() = runTest {
+        val off = "for f in /etc/ipsec.conf" to ok(state.replace("--nh-unit-- active", "--nh-unit-- inactive"))
+        val home = mapOf("name" to "home", "right" to "203.0.113.10")
+        val debian = host(off, "systemctl" to ok())
+        SshHostSession(debian, device, linux = true).add(conns, home)
+        assertEquals(1, debian.ran.indexOfFirst { it.startsWith("umask 077; mkdir -p") } - debian.ran.indexOf("systemctl enable --now ipsec"), "${debian.ran}")
+
+        val alpine = host(off, "for t in" to ok("ipsec\nrc-service\n"), "rc-update" to ok())
+        SshHostSession(alpine, device, linux = true).add(conns, home)
+        assertTrue("rc-update add ipsec default && rc-service ipsec start" in alpine.ran, "${alpine.ran}")
+
+        val running = host()
+        SshHostSession(running, device, linux = true).add(conns, home)
+        assertTrue(running.ran.none { it.startsWith("systemctl") }, "${running.ran}")
+    }
+
+    @Test
+    fun theProposalsGoAsTheFormShowsThem() = runTest {
+        val host = host()
+        val session = SshHostSession(host, device, linux = true)
+        val shown = session.describe(conns).argument("ike")?.placeholder.orEmpty()
+        session.add(conns, mapOf("name" to "home", "right" to "203.0.113.10", "ike" to shown, "esp" to "aes256-sha2;dh19"))
+        assertEquals("conn home\n    right=203.0.113.10\n    ike=$shown\n    esp=aes256-sha2;dh19\n", host.given.first())
+    }
+
     // an up the peer refused in the lab on 17.11, .notes/lab/samples/libreswan-pair.txt: pluto exits with 56 and keeps reviving the conn
     // until it is taken down
     @Test
@@ -99,7 +126,7 @@ class LinuxVpnLibreswanTest {
         assertTrue("AUTHENTICATION_FAILED" in failed.message.orEmpty(), failed.message)
         val (up, down) = host.ran.takeLast(2)
         assertEquals("ipsec up 'office' >&2", up)
-        assertEquals("kill 4242; sh -c 'ipsec down '\\''office'\\''' restore '/tmp/networkhelm-vpn.Ab12Cd'; rm -rf '/tmp/networkhelm-vpn.Ab12Cd'", down)
+        assertEquals("kill 4242; [ ! -e '/tmp/networkhelm-vpn.Ab12Cd/armed' ] || sh -c 'rm \"\$1/armed\" && rm -rf \"\$1\" && { ipsec down '\\''office'\\''; }' restore '/tmp/networkhelm-vpn.Ab12Cd'", down)
     }
 
     // strongSwan of Debian brings an ipsec of its own, which the overview does not take for Libreswan

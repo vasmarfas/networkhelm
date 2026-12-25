@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.packs
 
+import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.MenuSchema
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.ValueType
@@ -227,10 +228,19 @@ class PackNativeField(
     val choices: PackNativeRef? = null,
     // a password or a secret, a string the form hides
     val secret: Boolean = false,
+    // the record holds the key only while the value is set, so zero is a value too: Cost of an area range of OSPF
+    val keyed: Boolean = false,
+    // the number that says an optional field is not set where zero is a value of it, 4294967295 of Client MAC Limit of a DHCP server
+    val unset: Long? = null,
 ) {
     // the field stands in a form while one of these sets of other fields hold the values it names
-    fun dependingOn(depends: List<Map<String, String>>) =
-        PackNativeField(name, key, kind, names, scale, postfix, refers, letter, flag, pair, range, negation, members, parts, separator, writable, depends, offered, optional, default, choices, secret)
+    fun dependingOn(depends: List<Map<String, String>>) = with(depends, optional, default, keyed)
+
+    // a field that is set by its key alone starts unset in a new record, whatever its first value is called
+    fun byKey() = with(depends, optional = true, default = null, keyed = true)
+
+    private fun with(depends: List<Map<String, String>>, optional: Boolean, default: String?, keyed: Boolean) =
+        PackNativeField(name, key, kind, names, scale, postfix, refers, letter, flag, pair, range, negation, members, parts, separator, writable, depends, offered, optional, default, choices, secret, keyed, unset)
 }
 
 const val NATIVE_NO_KEY = -1
@@ -240,10 +250,20 @@ val NATIVE_WRITABLE_KINDS = setOf(
     "string", "script", "bool", "flag", "number", "integer", "bignumber", "enm", "set", "interval", "clocktime", "clockdate", "dateandtime", "timezone", "ipaddr", "netmask",
     "macaddr", "ip6addr", "bytes", "bigbytes", "kbytes", "bitrate", "bigbitrate", "fixedpoint", "decimal", "bigdecimal", "multistring", "multinumber", "multiipaddr", "multiip6addr",
     "network", "network6", "macnetwork", "numberrange", "numberrangelist", "multinumberrange", "group", "addr", "unit", "bigunit", "multi", "multitristate", "multibits", "tags",
+    "multinetwork", "multinetwork6", "multiintervalrange", "multitristatearray", "bignumberrange", "as", "multilinestring", "raw", "multiraw", "multimacaddr",
 )
 
+// only: the rows of the table a dropdown offers, the interfaces that can be ports of a bridge; also: one more table the value may name a row of, the lists
+// of interfaces beside the interfaces
 @Serializable
-data class PackNativeRef(val handler: List<Long>, val keys: List<Int>, val separator: String = "")
+data class PackNativeRef(val handler: List<Long>, val keys: List<Int>, val separator: String = "", val only: PackNativeRows? = null, val also: PackNativeRef? = null) {
+    // each table by itself
+    fun tables(): List<PackNativeRef> = generateSequence(this) { it.also }.map { it.copy(also = null) }.toList()
+}
+
+// the rows whose field under this key holds one of the values, which read as those of a PackCondition
+@Serializable
+data class PackNativeRows(val key: Int, val letter: String?, val values: List<String>)
 
 fun MenuSchema.withDefaults(defaults: Map<String, String>): MenuSchema = if (defaults.isEmpty()) this else MenuSchema(
     path, kind, children, commands,
@@ -317,6 +337,7 @@ class PackOwner(val path: String, val by: String, val title: String)
 class PackMonitor(val command: String, val argument: String? = null)
 
 // added: the form runs the action by itself for the row it has just added and stays open with what it gave, as Client Links of a new server
+// path: the menu the command belongs to, where it is not the one of the window and holds the same rows under the same ids
 @Serializable
 data class PackAction(
     val title: String,
@@ -333,7 +354,12 @@ data class PackAction(
     val at: Int = 0,
     val added: Boolean = false,
     val arrayIds: Boolean = false,
+    val path: String? = null,
 ) {
+    fun menu(window: MenuPath) = path?.let(MenuPath::parse) ?: window
+
+    fun offered(commands: List<String>) = path != null || command in commands
+
     fun runs(ids: List<String>): List<Map<String, String>> = when {
         !selection -> listOf(emptyMap())
         ids.isEmpty() -> emptyList()
@@ -369,9 +395,10 @@ class PackCondition(val fields: List<String>, val where: Map<String, List<String
     }
 }
 
-// a value a condition of the router's descriptions names for a field of a form: "a|b" one of these, "!a|b" none of them, "&mask=bits" the bits of a number;
-// the empty value is a field the record does not hold, and a trailing "|" of the bits lets such a field through
+// a value a condition of the router's descriptions names for a field of a form: "a|b" one of these, "!a|b" none of them, "&mask=bits" the bits of a number and
+// "!&mask=bits" any other bits; the empty value is a field the record does not hold, and a trailing "|" of the bits lets such a field through
 fun conditionHolds(wanted: String, value: String): Boolean = when {
+    wanted.startsWith("!&") -> !conditionHolds(wanted.drop(1), value)
     wanted.startsWith("!") -> wanted.drop(1).split('|').none { it == value }
     wanted.startsWith("&") -> {
         val test = wanted.drop(1).removeSuffix("|")

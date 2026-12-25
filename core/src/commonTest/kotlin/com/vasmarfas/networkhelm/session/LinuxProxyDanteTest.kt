@@ -60,12 +60,12 @@ class LinuxProxyDanteTest {
     fun aNewRuleGoesBeforeThePassOfItsKindForAnyAddressAndTheFileThroughDantedV() = runTest {
         val host = host()
         val id = SshHostSession(host, device, linux = true).add(rule, mapOf("kind" to "socks", "action" to "block", "from" to "0.0.0.0/0", "to" to "10.0.0.0/8"))
-        assertEquals("2", id)
+        assertEquals("socks block 0.0.0.0/0 10.0.0.0/8 log: error connect disconnect", id)
         val written = host.given.single().lines()
         val blocks = written.filter { it.endsWith("{") }
         assertEquals(listOf("client pass {", "socks block {", "socks pass {"), blocks)
         assertEquals(listOf("\tfrom: 0.0.0.0/0 to: 10.0.0.0/8", "\tlog: error connect disconnect"), written.drop(written.indexOf("socks block {") + 1).take(2))
-        assertTrue(host.ran.any { it.startsWith("umask 077; mkdir -p") && it.endsWith("danted -V -f '/etc/danted.conf' 2>&1") }, "${host.ran}")
+        assertTrue(host.ran.any { it.startsWith("umask 077; mkdir -p") && "danted -V -f /etc/danted.conf 2>&1" in it }, "${host.ran}")
         assertTrue(host.ran.any { it.startsWith("systemctl restart danted") }, "${host.ran}")
     }
 
@@ -99,10 +99,27 @@ class LinuxProxyDanteTest {
     @Test
     fun aRuleMovedStaysAmongTheLinesThatWereAroundTheRules() = runTest {
         val host = host()
-        SshHostSession(host, device, linux = true).move(rule, listOf("2"), "1")
+        val session = SshHostSession(host, device, linux = true)
+        val (client, socks) = session.rows("proxy/dante/rule").map { it.id }
+        session.move(rule, listOf(socks), client)
         val written = host.given.single().lines()
         assertEquals(listOf("socks pass {", "client pass {"), written.filter { it.endsWith("{") })
         assertEquals(listOf("# the rules of the lab", "logoutput: syslog"), written.take(2))
+    }
+
+    // by its number a rule would be the one that took its place once a rule above it was dragged or removed
+    @Test
+    fun aRuleIsKnownByWhatItSaysAndOneThatIsGoneIsRefused() = runTest {
+        val host = host()
+        val session = SshHostSession(host, device, linux = true)
+        val (client, socks) = session.rows("proxy/dante/rule").map { it.id }
+        assertEquals("client pass 0.0.0.0/0 0.0.0.0/0 log: error connect disconnect", client)
+        session.set(rule, socks, mapOf("action" to "block"))
+        assertEquals(listOf("client pass {", "socks block {"), host.given.last().lines().filter { it.endsWith("{") })
+        session.remove(rule, listOf(client))
+        assertEquals(listOf("socks pass {"), host.given.last().lines().filter { it.endsWith("{") })
+        val gone = "socks block 0.0.0.0/0 0.0.0.0/0 "
+        assertEquals("Dante has no rule $gone", assertFailsWith<DeviceException> { session.remove(rule, listOf(gone)) }.message)
     }
 
     // what danted -V of Debian 12 printed for the file of the lab with a broken rule

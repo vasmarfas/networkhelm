@@ -328,6 +328,7 @@ private fun Routers(shell: Shell, tabsInTitle: Boolean) {
                                 it.loginMs = duration
                             }
                         },
+                        active = !modal,
                     ) { session, address, login ->
                         shell.add(session, address, login)
                     }

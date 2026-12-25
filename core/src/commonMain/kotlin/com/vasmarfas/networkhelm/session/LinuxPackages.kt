@@ -46,8 +46,8 @@ internal class LinuxPackages(private val ssh: SshSession, private val root: Root
     private suspend fun updates(): List<Item> {
         val manager = need()
         val rows = when (manager) {
-            Manager.Apt -> parseAptUpgradable(output("apt list --upgradable 2>/dev/null"))
-            Manager.Dnf, Manager.Yum -> parseDnfUpdates(ssh.exec("${manager.tool} -q check-update").output)
+            Manager.Apt -> parseAptUpgradable(output("LC_ALL=C apt list --upgradable 2>/dev/null"))
+            Manager.Dnf, Manager.Yum -> parseDnfUpdates(output("LC_ALL=C ${manager.tool} -q check-update"))
             Manager.Zypper -> parseZypperUpdates(output("zypper -q --no-refresh list-updates"))
             Manager.Pacman -> parsePacmanUpdates(ssh.exec("pacman -Qu").output)
             Manager.Apk -> parseApkUpdates(output("apk list -u"))
@@ -64,10 +64,44 @@ internal class LinuxPackages(private val ssh: SshSession, private val root: Root
     }
 
     // what the manager printed as it installed what an overview offers: the engines of containers, the kinds of VPN and of proxies
-    suspend fun install(names: List<String>): String = run(installing(need(), names))
+    suspend fun install(names: List<String>): String {
+        val manager = need()
+        if (manager == Manager.Apt) keepOthers("install ${names.joined()}")
+        return run(installing(manager, names))
+    }
 
+    // apt told not to ask removes what does not go with the new package, be it the firewall; the other managers refuse
+    private suspend fun keepOthers(command: String) {
+        val going = goingWith(command)
+        if (going.isNotEmpty()) throw DeviceException(ErrorCategory.Api, "this would remove ${named(going)}: remove them first if they are to go")
+    }
+
+    private suspend fun goingWith(command: String) =
+        ssh.exec("LC_ALL=C apt-get -s $command").output.lines().filter { it.startsWith("Remv ") }.map { it.split(' ')[1] }
+
+    private fun named(packages: List<String>) = packages.take(12).joinToString(", ") + if (packages.size > 12) ", ..." else ""
+
+    // a manager told not to ask takes along whatever needs the package, be it the ssh server: nothing goes that was not chosen
     private suspend fun uninstall(ids: List<String>) {
-        run(removing(need(), names(ids.joinToString(" "))))
+        val manager = need()
+        val names = names(ids.joinToString(" "))
+        val along = needing(manager, names)
+        if (along.isNotEmpty()) throw DeviceException(ErrorCategory.Api, "this would also remove ${named(along)}: choose them as well if they are to go")
+        run(removing(manager, names))
+    }
+
+    private suspend fun needing(manager: Manager, names: List<String>): List<String> {
+        val found = when (manager) {
+            Manager.Apt -> goingWith("remove ${names.joined()}")
+            Manager.Dnf, Manager.Yum, Manager.Zypper -> NEEDED.findAll(ssh.exec("LC_ALL=C rpm -e --test ${names.joined()} 2>&1").output).map { it.groupValues[1] }.toList()
+            // apk leaves such a package and calls that a success
+            Manager.Apk -> ssh.exec("apk del -s ${names.joined()}").output.substringAfter("not removed due to:", "").substringBefore("\n\n")
+                .split(' ', '\n').filter { it.isNotEmpty() && !it.endsWith(':') }
+            // pacman refuses and names what needs the package
+            Manager.Pacman -> emptyList()
+        }
+        // dpkg-query names the architecture of a library, apt does not
+        return found.map { it.substringBefore(':') }.distinct() - names.map { it.substringBefore(':') }.toSet()
     }
 
     private fun installing(manager: Manager, names: List<String>) = when (manager) {
@@ -109,6 +143,7 @@ internal class LinuxPackages(private val ssh: SshSession, private val root: Root
             }
             "upgrade" -> {
                 val names = names(arguments["numbers"].orEmpty().replace(',', ' ')).joined()
+                if (manager == Manager.Apt) keepOthers("install --only-upgrade $names")
                 when (manager) {
                     Manager.Apt -> "$APT install --only-upgrade $names"
                     Manager.Dnf -> "dnf -y upgrade $names"
@@ -148,8 +183,13 @@ internal class LinuxPackages(private val ssh: SshSession, private val root: Root
     private fun List<String>.joined() = joinToString(" ") { quote(it) }
 
     private companion object {
-        const val APT = "DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60"
+        // dpkg asks what to do with a setting file the host has changed, and with nobody to answer it leaves the package not set up:
+        // the file of the host stays, and the new one lies beside it as .dpkg-dist
+        const val APT = "DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold"
         val PACKAGE = Regex("[A-Za-z0-9][A-Za-z0-9+._:@-]*")
+
+        // libcrypto.so.3()(64bit) is needed by (installed) openssh-server-9.9p1-7.el9.x86_64
+        val NEEDED = Regex("""is needed by \(installed\) (\S+)-[^-\s]+-[^-\s]+""")
         val INSTALLED = listOf("name", "version", "architecture", "size", "description")
         val UPDATE = listOf("name", "version", "new-version", "architecture", "repository")
     }

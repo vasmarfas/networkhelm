@@ -333,7 +333,20 @@ private val LABEL = 170.dp
 @Composable
 private fun ColourField(key: String, label: String, value: Color, onPick: (Color) -> Unit) {
     val text = remember(key) { TextFieldState(value.hex()) }
-    LaunchedEffect(text) { snapshotFlow { text.text.toString() }.collect { typed -> parseColor(typed)?.let(onPick) } }
+    // a colour the theme leaves out is drawn by another one: the field follows that one, and the theme gets its own once it is typed
+    var known by remember(key) { mutableStateOf(value) }
+    LaunchedEffect(text) {
+        snapshotFlow { text.text.toString() }.collect { typed ->
+            val colour = parseColor(typed)?.takeIf { it != known } ?: return@collect
+            known = colour
+            onPick(colour)
+        }
+    }
+    LaunchedEffect(value) {
+        if (value == known) return@LaunchedEffect
+        known = value
+        text.setTextAndPlaceCursorAtEnd(value.hex())
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(label, Modifier.width(LABEL), color = Theme.palette.muted)
         Box(Modifier.size(20.dp).clip(RoundedCornerShape(3.dp)).background(value).border(1.dp, Theme.palette.line, RoundedCornerShape(3.dp)))

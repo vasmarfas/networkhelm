@@ -32,8 +32,10 @@ private class Memory : TextStore {
 
 // the stores of a device in memory: a record a kind and id, an edit stamped by the clock of the device. A kind kept here takes nothing
 // merged, as the trust store keeps its fingerprint where another device holds another one
-private class Stores(private val clock: HlcClock, override val kinds: Set<String>, private val out: Set<String>, private val kept: Set<String>) : SyncLocal {
+private class Stores(private val clock: HlcClock, override val kinds: Set<String>, var out: Set<String>, private val kept: Set<String>) : SyncLocal {
     var all = emptyList<Record>()
+
+    override val lasting = setOf("setting")
 
     override fun leftOut(kind: String) = kind in out
 
@@ -286,6 +288,39 @@ class SynchronizerTest {
         assertNull(b.stores.value("snippet", "sa"))
         assertEquals("b", b.stores.value("snippet", "sb"))
         assertEquals("b", a.stores.value("router", "rb"))
+    }
+
+    // the other device writes nothing after the kind is let in
+    @Test
+    fun aKindLetInLaterComesFromTheFilesReadBefore() = runTest {
+        vault()
+        val a = Device(FIRST_DEVICE)
+        val b = Device(SECOND_DEVICE, out = setOf("snippet"))
+        a.stores.edit("snippet", "sa", "a")
+        a.sync.round()
+        b.sync.round()
+        assertEquals(0, b.sync.round().read)
+        b.stores.out = emptySet()
+        b.sync.round()
+        assertEquals("a", b.stores.value("snippet", "sa"))
+        assertEquals(0, b.sync.round().read)
+    }
+
+    // a version that does not know the setting finds none in its file and writes a tombstone for it
+    @Test
+    fun aSettingAnOlderVersionTakesForRemovedStays() = runTest {
+        vault()
+        val a = Device(FIRST_DEVICE, kinds = setOf("setting"))
+        val older = Device(SECOND_DEVICE, kinds = setOf("setting"))
+        a.stores.edit("setting", "limit", "80")
+        a.sync.round()
+        older.sync.round()
+        time += 1000
+        older.stores.delete("setting", "limit")
+        older.sync.round()
+        assertEquals(1, a.sync.round().read)
+        assertEquals("80", a.stores.value("setting", "limit"))
+        assertFalse(a.sync.round().wrote)
     }
 
     // a device that lost its memory, reinstalled over the same data, writes on from the version the service holds from it

@@ -159,6 +159,7 @@ class OpnsenseSession(
     private val configInterval: Duration = 10.seconds,
     // where curl reaches the API, for the commands a window copies
     private val address: String = "",
+    private val time: TimeSource = TimeSource.Monotonic,
 ) : DeviceSession {
     override val capabilities = Capabilities(
         subscriptions = false,
@@ -174,10 +175,12 @@ class OpnsenseSession(
 
     private val unapplied = MutableStateFlow(emptyMap<String, Int>())
     // the savepoint is taken before the first edit since the last apply, as OPNsense writes each edit at once,
-    // so one taken at the apply would hold the edits and the rollback would bring them back
-    private val points = mutableMapOf<Grid, String?>()
+    // so one taken at the apply would hold the edits and the rollback would bring them back; the rules and the source NAT are one
+    // model of OPNsense, which goes back whole, so one savepoint serves both
+    private var point: Point? = null
     private val edits = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    override val safeMode: SafeMode = Apply()
+    private val safe = Apply()
+    override val safeMode: SafeMode = safe
 
     private var packets = emptyList<Item>()
     private var interfaceNames = emptyMap<String, String>()
@@ -347,7 +350,7 @@ class OpnsenseSession(
         val known = packets.mapTo(HashSet()) { it.id }
         val fresh = answer.mapNotNull { row -> (row as? JsonObject)?.mapValues { flat(it.value) } }.filter { it["__digest__"] !in known }.reversed()
         if (fresh.any { it["interface"] !in interfaceNames } && named?.let { it.elapsedNow() < configInterval } != true) {
-            named = TimeSource.Monotonic.markNow()
+            named = time.markNow()
             interfaceNames = rows(grid(OVERVIEW)).mapNotNull { row -> row["device"]?.let { device -> device to (row["description"]?.ifEmpty { null } ?: device) } }.toMap()
         }
         packets = (packets + fresh.map { Item(it["__digest__"].orEmpty(), packet(it, interfaceNames)) }).takeLast(500)
@@ -425,7 +428,8 @@ class OpnsenseSession(
     }
 
     private suspend fun before(grid: Grid) {
-        if (grid.savepoint && grid !in points) points[grid] = savepoint(grid)
+        safe.expire()
+        if (grid.savepoint && point == null) point = Point(grid.controller, savepoint(grid))
     }
 
     private suspend fun savepoint(grid: Grid): String? {
@@ -453,13 +457,16 @@ class OpnsenseSession(
         throw DeviceException(ErrorCategory.ConnectionLost, e.message ?: e::class.simpleName.orEmpty(), e)
     }
 
+    // revision is null where this OPNsense keeps no savepoints
+    private class Point(val controller: String, val revision: String?)
+
     private inner class Apply : SafeMode {
-        private var revisions = emptyMap<Grid, String>()
+        private var held: Point? = null
         private var applied: TimeMark? = null
 
         override val active: Flow<Boolean> = flow {
             while (true) {
-                emit(applied?.let { it.elapsedNow() < ROLLBACK } == true)
+                emit(waits())
                 delay(1.seconds)
             }
         }
@@ -467,42 +474,62 @@ class OpnsenseSession(
         override val actions: Flow<Int> = unapplied.map { it.values.sum() }
 
         override suspend fun enter(): Boolean = calls {
-            for (apply in unapplied.value.keys) {
-                val grid = grids.first { it.apply == apply }
-                val revision = points.remove(grid)
-                if (revision != null) {
-                    api.call("POST", "$apply/$revision", JsonObject(emptyMap()))
-                    revisions = revisions + (grid to revision)
-                } else {
-                    api.call("POST", apply, JsonObject(emptyMap()))
+            expire()
+            // OPNsense counts its minute from the request, not from the answer
+            val started = time.markNow()
+            try {
+                for (apply in unapplied.value.keys) {
+                    val taken = point?.takeIf { firewall(apply) }
+                    // one timer runs at a time, and it goes back past every edit since its savepoint
+                    val revision = taken?.revision?.takeIf { held == null }
+                    api.call("POST", listOfNotNull(apply, revision).joinToString("/"), JsonObject(emptyMap()))
+                    if (revision != null) held = taken
+                    if (taken != null) point = null
+                    unapplied.update { it - apply }
                 }
+            } finally {
+                // the firewall waits to be kept, though an apply after it failed
+                if (held != null && applied == null) applied = started
+                edits.tryEmit(Unit)
             }
-            unapplied.value = emptyMap()
-            applied = if (revisions.isEmpty()) null else TimeSource.Monotonic.markNow()
-            edits.tryEmit(Unit)
             true
         }
 
         override suspend fun commit() {
-            calls { for ((grid, revision) in revisions) api.call("POST", "${grid.controller}/cancel_rollback/$revision", JsonObject(emptyMap())) }
-            revisions = emptyMap()
+            calls { held?.let { api.call("POST", "${it.controller}/cancel_rollback/${it.revision}", JsonObject(emptyMap())) } }
+            held = null
             applied = null
         }
 
         override suspend fun rollback() {
+            val back = held ?: return
             calls {
-                for ((grid, revision) in revisions) {
-                    val answer = api.call("POST", "${grid.controller}/revert/$revision", JsonObject(emptyMap()))
-                    val status = (answer as? JsonObject)?.get("status")?.jsonPrimitive?.contentOrNull
-                    if (status != "ok") throw DeviceException(ErrorCategory.Api, "OPNsense did not go back to $revision of ${grid.path}: ${status ?: answer}")
-                    // the timer of the apply would go back once more within the minute, over what was done meanwhile
-                    api.call("POST", "${grid.controller}/cancel_rollback/$revision", JsonObject(emptyMap()))
-                }
+                val answer = api.call("POST", "${back.controller}/revert/${back.revision}", JsonObject(emptyMap()))
+                val status = (answer as? JsonObject)?.get("status")?.jsonPrimitive?.contentOrNull
+                if (status != "ok") throw DeviceException(ErrorCategory.Api, "OPNsense did not go back to ${back.revision} of ${back.controller}: ${status ?: answer}")
+                // the timer of the apply would go back once more within the minute, over what was done meanwhile
+                api.call("POST", "${back.controller}/cancel_rollback/${back.revision}", JsonObject(emptyMap()))
             }
-            revisions = emptyMap()
-            applied = null
+            forget()
             edits.tryEmit(Unit)
         }
+
+        // an apply nobody kept within its minute went back by the timer of OPNsense
+        fun expire() {
+            if (held != null && !waits()) forget()
+        }
+
+        private fun waits() = applied?.let { it.elapsedNow() < ROLLBACK } == true
+
+        // the edits of the firewall made after the apply went back with it, and a savepoint taken before them holds what was applied
+        private fun forget() {
+            held = null
+            applied = null
+            point = null
+            unapplied.update { counts -> counts.filterKeys { !firewall(it) } }
+        }
+
+        private fun firewall(apply: String) = grids.first { it.apply == apply }.savepoint
     }
 
     private companion object {

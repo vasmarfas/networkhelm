@@ -73,7 +73,7 @@ class LinuxVpnUsersTest {
         assertTrue(host.given.any { "#[disabled] [Peer]\n#[disabled] # Name = laptop\n#[disabled] PublicKey = $laptopKey" in it }, "${host.given}")
         assertTrue("ifconfig-push 10.8.0.10 255.255.255.0\ndisable\n" in host.given, "${host.given}")
         assertTrue(host.ran.any { it.startsWith("wg set 'wg0' peer '$laptopKey' remove") }, "${host.ran}")
-        assertTrue(host.ran.last().startsWith("{ printf '%s\\nquit\\n' 'kill laptop'; }"), host.ran.last())
+        assertTrue(host.ran.last().startsWith("{ printf '%s\\n' 'kill laptop'; }"), host.ran.last())
     }
 
     @Test
@@ -81,7 +81,7 @@ class LinuxVpnUsersTest {
         val host = host()
         val session = SshHostSession(host, device, linux = true)
         assertEquals("tv", session.add(users, mapOf("name" to "tv", "servers" to "openvpn/srv")))
-        assertTrue(host.ran.any { it.endsWith("\"\$e\" build-client-full 'tv' nopass >/dev/null") }, "${host.ran}")
+        assertTrue(host.ran.any { it.endsWith("r build-client-full 'tv' nopass") }, "${host.ran}")
         val twice = assertFailsWith<DeviceException> { session.add(users, mapOf("name" to "laptop", "servers" to "openvpn/srv")) }
         assertEquals("the host has a VPN user laptop already", twice.message)
         val unknown = assertFailsWith<DeviceException> { session.add(users, mapOf("name" to "tv2", "servers" to "openvpn/none")) }
@@ -91,12 +91,52 @@ class LinuxVpnUsersTest {
     }
 
     @Test
+    fun theLimitOfAUserIsTheOneOfItsAddressAndIsReadBeforeAnythingIsChanged() = runTest {
+        val host = host("cat /etc/networkhelm/vpn-limits" to ok("renamed wg0 10.66.0.2/32 1000 1000\nphone wg0 10.66.0.3/32 2000 2000\n"), "/usr/local/sbin/networkhelm-vpn-limits" to ok())
+        val session = SshHostSession(host, device, linux = true)
+        assertEquals(listOf("1M/1M", "2M/2M", ""), session.rows("vpn/user").map { it["rate-limit"] })
+        session.set(users, "laptop", mapOf("rate-limit" to "5M/20M"))
+        assertEquals("phone wg0 10.66.0.3/32 2000 2000\nlaptop wg0 10.66.0.2/32 20000 5000\n", host.given.last())
+
+        val changes = host.given.size
+        val unread = assertFailsWith<DeviceException> { session.add(users, mapOf("name" to "tv", "servers" to "wireguard/wg0", "rate-limit" to "fast")) }
+        assertEquals("rate-limit: fast is not a value it takes", unread.message)
+        val nowhere = assertFailsWith<DeviceException> { session.set(users, "tablet", mapOf("disabled" to "yes", "rate-limit" to "5M")) }
+        assertEquals("a rate limit needs an address in a tunnel of WireGuard", nowhere.message)
+        assertEquals(changes, host.given.size)
+    }
+
+    // pptpd takes no user without a password, and a peer of WireGuard made before it would leave the name taken
+    @Test
+    fun aUserWithoutThePasswordAServerNeedsGetsNoServer() = runTest {
+        val pptp = "--nh-pptp-- active enabled\nlocalip 10.86.0.1\nremoteip 10.86.0.10-100\n--nh-pptp-options-- /etc/ppp/pptpd-options\nname pptpd\n--nh-pptp-users-- pptpd\n"
+        val host = host("for t in" to ok("wg\nwg-quick\nopenvpn\npptpd\nsystemctl\n"), "c=/etc/pptpd.conf" to ok(pptp))
+        val session = SshHostSession(host, device, linux = true)
+        val added = assertFailsWith<DeviceException> { session.add(users, mapOf("name" to "tv", "servers" to "wireguard/wg0,pptp")) }
+        val changed = assertFailsWith<DeviceException> { session.set(users, "phone", mapOf("servers" to "wireguard/wg0,openvpn/srv,pptp")) }
+        assertEquals(listOf("password: a value is needed", "password: a value is needed"), listOf(added.message, changed.message))
+        assertEquals(emptyList(), host.given)
+    }
+
+    @Test
+    fun theLimitsOfAPeerAndOfAnInterfaceGoWithThem() = runTest {
+        val kept = "laptop wg0 10.66.0.2/32 1000 1000\nphone wg0 10.66.0.3/32 2000 2000\nguest wg1 10.66.0.3/32 3000 3000\n"
+        val host = host("cat /etc/networkhelm/vpn-limits" to ok(kept), "/usr/local/sbin/networkhelm-vpn-limits" to ok(), "if systemctl is-active" to ok())
+        val session = SshHostSession(host, device, linux = true)
+        session.remove(MenuPath.parse("vpn/wireguard/peer"), listOf("wg0/$phoneKey"))
+        assertEquals("laptop wg0 10.66.0.2/32 1000 1000\nguest wg1 10.66.0.3/32 3000 3000\n", host.given.last())
+        session.remove(MenuPath.parse("vpn/wireguard"), listOf("wg0"))
+        assertEquals("guest wg1 10.66.0.3/32 3000 3000\n", host.given.last())
+        assertEquals("/usr/local/sbin/networkhelm-vpn-limits 'wg0'", host.ran.last())
+    }
+
+    @Test
     fun aRemovedUserLosesItsPeerAndItsCertificateIsRevoked() = runTest {
         val host = host()
         SshHostSession(host, device, linux = true).remove(users, listOf("phone", "tablet"))
         assertTrue(host.given.any { "# Name = laptop" in it && "# Name = phone" !in it }, "${host.given}")
         assertTrue(host.ran.any { it.startsWith("wg set 'wg0' peer '$phoneKey' remove") }, "${host.ran}")
-        assertTrue(host.ran.any { "\"\$e\" revoke 'tablet' >/dev/null && \"\$e\" gen-crl >/dev/null" in it }, "${host.ran}")
+        assertTrue(host.ran.any { "r revoke 'tablet' && r gen-crl" in it }, "${host.ran}")
     }
 
     @Test

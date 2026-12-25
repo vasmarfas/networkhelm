@@ -116,6 +116,9 @@ interface DeviceSession {
     fun close()
 }
 
+// a form names a field taken off with null, and a table that looks a change up takes null for a field left as it was
+internal fun emptied(changes: Map<String, String?>): Map<String, String> = changes.mapValues { it.value.orEmpty() }
+
 // false for a path the device has not, any other error goes up
 suspend fun present(ask: suspend () -> Unit): Boolean = try {
     ask()

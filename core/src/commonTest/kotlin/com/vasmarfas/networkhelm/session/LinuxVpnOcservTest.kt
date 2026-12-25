@@ -134,7 +134,7 @@ class LinuxVpnOcservTest {
         val (up, down) = deviceNat("ocserv", listOf("10.8.0.0/24"), "vpns", iptables = false)
         assertEquals(
             "nft add table inet networkhelm-nat-ocserv; nft add chain inet networkhelm-nat-ocserv nat '{ type nat hook postrouting priority 100; }'; " +
-                "nft add rule inet networkhelm-nat-ocserv nat ip saddr 10.8.0.0/24 oifname != 'vpns*' masquerade",
+                "nft add rule inet networkhelm-nat-ocserv nat ip saddr 10.8.0.0/24 ip daddr != 10.8.0.0/24 masquerade",
             up,
         )
         assertEquals(listOf("[Service]\nExecStartPost=-/bin/sh -c \"$up\"\nExecStopPost=-/bin/sh -c \"$down\"\n", "rd-test-first\nrd-test-first\n"), host.given.drop(1))
@@ -149,10 +149,20 @@ class LinuxVpnOcservTest {
         assertTrue(host.sent.none { "rd-test-first" in it }, "the password is on no command line")
 
         assertEquals(
-            "iptables -w -t nat -A POSTROUTING -s 10.8.0.0/24 ! -o vpns+ -j MASQUERADE; iptables -w -I FORWARD -i vpns+ -j ACCEPT; " +
-                "iptables -w -I FORWARD -o vpns+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+            "iptables -w -t nat -A POSTROUTING -s 10.8.0.0/24 ! -d 10.8.0.0/24 -j MASQUERADE; iptables -w -I FORWARD -i vpns+ -s 10.8.0.0/24 -j ACCEPT; " +
+                "iptables -w -I FORWARD -o vpns+ -d 10.8.0.0/24 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
             deviceNat("ocserv", listOf("10.8.0.0/24"), "vpns", iptables = true).first,
         )
+    }
+
+    @Test
+    fun aServerOfOneStepTakesNoDnsRoutesOrDomainOfTheExampleOfThePackage() = runTest {
+        val host = host("umask 077; [ -e" to ok(), "if systemctl is-active" to ok(), "systemctl" to ok())
+        val values = mapOf("client-endpoint" to "vpn.example.net", "port" to "443", "network" to "10.8.0.0/24", "dns" to "", "nat" to "false")
+        SshHostSession(host, device, linux = true).run(wizard, "create", values).toList()
+        val written = host.given.first().lines()
+        assertEquals(emptyList(), written.filter { line -> listOf("dns", "route", "default-domain").any { line.startsWith("$it ") } })
+        assertTrue("ipv4-network = 10.8.0.0" in written && "device = vpns" in written, "$written")
     }
 
     @Test

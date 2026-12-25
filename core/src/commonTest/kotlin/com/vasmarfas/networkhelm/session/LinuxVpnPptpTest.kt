@@ -106,6 +106,14 @@ class LinuxVpnPptpTest {
         assertTrue(host.sent.none { "rd-test-first" in it }, "the password is on no command line")
     }
 
+    @Test
+    fun aServerBehindUfwLetsGreInBesideItsPort() = runTest {
+        val host = VpnHost(listOf("for t in" to ok("pptpd\nsystemctl\nufw\n"), "LC_ALL=C ufw status" to ok("Status: active\n"), "for n in" to ok()) + host().answers)
+        SshHostSession(host, device, linux = true).set(pptp, "pptp", mapOf("nat" to "no", "insecure" to "yes"))
+        val mark = "comment networkhelm-port-pptp"
+        assertTrue(host.ran.last().endsWith(" && ufw allow 1723/tcp $mark && ufw allow proto gre from any to any $mark"), host.ran.last())
+    }
+
     // the reply of a new server and a connection made by the import as the read of the connections prints it
     private val reply = "PPTP\nserver: 192.168.10.250\nlogin: client1\npassword: rd-test-first"
     private val home = "--nh-pptp-client-- home inactive enabled\nserver = 192.168.10.250\nuser = client1\n"
@@ -142,6 +150,10 @@ class LinuxVpnPptpTest {
             "${host.ran}",
         )
         assertTrue("-v s='networkhelm-pptp-home' -v list='client1' -v off=gone " in host.ran.last(), host.ran.last())
+
+        val trying = VpnHost(listOf("systemctl stop" to ok(), "for f in /etc/systemd/system/networkhelm-pptp-" to ok(home.replace("inactive", "activating"))) + answers)
+        SshHostSession(trying, device, linux = true).run(MenuPath.parse("vpn/pptp/client"), "down", mapOf("numbers" to "home")).toList()
+        assertEquals(unitStopped("networkhelm-pptp-home.service"), trying.ran.last())
 
         val bare = VpnHost(listOf("command -v pptp" to ExecResult("", "", 1)) + answers)
         val none = assertFailsWith<DeviceException> { SshHostSession(bare, device, linux = true).run(importing, "import", mapOf("name" to "lab", "text" to reply)).toList() }

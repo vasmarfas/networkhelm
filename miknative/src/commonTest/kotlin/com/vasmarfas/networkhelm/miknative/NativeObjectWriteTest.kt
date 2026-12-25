@@ -2,8 +2,10 @@ package com.vasmarfas.networkhelm.miknative
 
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
+import com.vasmarfas.networkhelm.packs.NATIVE_NO_KEY
 import com.vasmarfas.networkhelm.packs.PackNative
 import com.vasmarfas.networkhelm.packs.PackNativeField
+import com.vasmarfas.networkhelm.packs.PackNativeRef
 import com.vasmarfas.networkhelm.packs.PackQuery
 import com.vasmarfas.networkhelm.packs.QUERY_NO_COMMAND
 import kotlinx.coroutines.CoroutineScope
@@ -14,17 +16,25 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
+private const val GET_ALL = 0xFE0004L
 private const val SET_RECORD = 0xFE0003L
 private const val ADD = 0xFE0005L
 private const val REMOVE = 0xFE0006L
 private const val MOVE = 0xFE0007L
 private const val SET_SINGLETON = 0xFE000EL
+private const val ELEMENT_ID = 0xFE0001
+private const val RECORDS = 0xFE0002
+private const val NAME = 0x10006
 
-private class Writer(private val code: Long? = null, private val text: String? = null) {
+private class Writer(private val code: Long? = null, private val text: String? = null, private val interfaces: Map<Long, String>? = null) {
     val asked = ArrayList<M2Message>()
 
     suspend fun FakeRouter.handle(message: M2Message) {
         val command = message.number(M2Key.Command)
+        if (command == GET_ALL) {
+            val rows = interfaces?.map { (id, name) -> M2Message.of(ELEMENT_ID to M2Value.U32(id), NAME to M2Value.Text(name)) }
+            return reply(message, if (rows == null) M2Key.ErrorCode to M2Value.U32(0xFE0003) else RECORDS to M2Value.Messages(rows))
+        }
         if (command !in setOf(SET_RECORD, ADD, REMOVE, MOVE, SET_SINGLETON) && command !in 0L..0xFFL) return
         asked += message
         if (code != null) return reply(message, *listOfNotNull(M2Key.ErrorCode to M2Value.U32(code), text?.let { M2Key.Error to M2Value.Text(it) }).toTypedArray())
@@ -78,6 +88,30 @@ class NativeObjectWriteTest {
         val asked = writer.asked.single()
         assertEquals(listOf(0xFE0001 to M2Value.U32(10), 0x66 to M2Value.Text(""), 0x74 to M2Value.Bool(false)), asked.fieldsAfterTheHead())
         assertEquals(listOf(0x20000066L, 0x00000074L), asked.numbers(M2Key.Unset))
+    }
+
+    @Test
+    fun theProcessOfRoutingIsToldOnlyTheKeysOfTheValuesTakenOff() = session { model, writer ->
+        val hold = PackNativeField("hold-time", 0x2C3009, "interval", letter = "u", writable = true, optional = true, keyed = true)
+        val templates = PackNative(listOf(44, 32), listOf(PackNativeField("name", 0x10, "string", letter = "s", writable = true), hold), edit = true)
+        model.change(templates, "*2", mapOf("name" to "rd-test", "hold-time" to null))
+        val asked = writer.asked.single()
+        assertEquals(listOf(0xFE0001 to M2Value.U32(2), 0x10 to M2Value.Text("rd-test")), asked.fieldsAfterTheHead())
+        assertEquals(listOf(0x082C3009L), asked.numbers(M2Key.Unset))
+    }
+
+    @Test
+    fun aPartThatAValueLeavesOutIsTakenOffWithIt() = session { model, writer ->
+        fun part(key: Int) = PackNativeField("as", key, "as", letter = "u", writable = true, optional = true, keyed = true)
+        fun window(handler: Long) = PackNative(listOf(handler, 48), listOf(PackNativeField("as", NATIVE_NO_KEY, "tuple", parts = listOf(part(5), part(6)), writable = true)), edit = true)
+        model.change(window(44), "*2", mapOf("as" to "65001"))
+        model.change(window(44), "*2", mapOf("as" to "65001 65010"))
+        model.change(window(48), "*2", mapOf("as" to "65001"))
+        val (left, whole, other) = writer.asked
+        assertEquals(listOf(0xFE0001 to M2Value.U32(2), 5 to M2Value.U32(65001)), left.fieldsAfterTheHead())
+        assertEquals(listOf(0x08000006L), left.numbers(M2Key.Unset))
+        assertNull(whole[M2Key.Unset])
+        assertEquals(listOf(0xFE0001 to M2Value.U32(2), 5 to M2Value.U32(65001), 6 to M2Value.U32(0)), other.fieldsAfterTheHead())
     }
 
     @Test
@@ -165,6 +199,43 @@ class NativeObjectWriteTest {
             listOf(listOf(0xFE0001 to M2Value.U32(2)), listOf(0xFE0001 to M2Value.U32(3), 0xFE0005 to M2Value.U32(1)), listOf(0xFE0001 to M2Value.U32(3))),
             writer.asked.map { it.fieldsAfterTheHead() },
         )
+    }
+
+    private val interfaces = PackNativeRef(listOf(20, 0), listOf(NAME))
+
+    private val queue = PackNative(
+        listOf(20, 9),
+        listOf(
+            PackNativeField("target", 0x72, "multi", letter = "M", parts = listOf(target()), writable = true),
+            PackNativeField("parent", 0x73, "enm", letter = "u", refers = interfaces, writable = true),
+        ),
+        edit = true,
+    )
+
+    // a network or an interface, as the target of a simple queue
+    private fun target(): PackNativeField {
+        val network = PackNativeField("target", 0x1, "network", letter = "u", pair = 0x2, writable = true)
+        return PackNativeField("target", 0x1, "union", members = listOf(network, PackNativeField("target", 0x5, "enm", letter = "u", refers = interfaces, writable = true)), writable = true)
+    }
+
+    @Test
+    fun aRowCalledByDigitsIsWrittenByItsIdAndNotByThoseDigits() = session(Writer(interfaces = mapOf(1L to "ether1", 7L to "100"))) { model, writer ->
+        model.change(queue, "*A", mapOf("parent" to "100"))
+        assertEquals(M2Value.U32(7), writer.asked.single()[0x73])
+    }
+
+    @Test
+    fun theElementsOfAListAreWrittenByTheRowsTheyName() = session(Writer(interfaces = mapOf(1L to "ether1", 7L to "100"))) { model, writer ->
+        model.change(queue, "*A", mapOf("target" to "ether1, 192.0.2.0/24, 100"))
+        assertEquals(listOf(1L, null, 7L), writer.asked.single().messages(0x72)?.map { it.number(0x5) })
+    }
+
+    @Test
+    fun digitsStayANumberWhereTheRouterRefusesTheTableTheFieldNames() = session { model, writer ->
+        model.change(queue, "*A", mapOf("parent" to "7"))
+        assertEquals(M2Value.U32(7), writer.asked.single()[0x73])
+        assertEquals(ErrorCategory.Unsupported, assertFailsWith<DeviceException> { model.change(queue, "*A", mapOf("parent" to "ether1")) }.category)
+        assertEquals(1, writer.asked.size)
     }
 
     @Test

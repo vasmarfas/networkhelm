@@ -8,11 +8,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.vasmarfas.networkhelm.session.failureOf
+import com.vasmarfas.networkhelm.session.filled
 import com.vasmarfas.networkhelm.session.keep
 import com.vasmarfas.networkhelm.session.peek
 import com.vasmarfas.networkhelm.sync.FileRecords
 import com.vasmarfas.networkhelm.sync.HlcClock
 import com.vasmarfas.networkhelm.sync.Record
+import com.vasmarfas.networkhelm.sync.readable
 import com.vasmarfas.networkhelm.sync.recordJson
 import com.vasmarfas.networkhelm.ui.kit.UiDensity
 import com.vasmarfas.networkhelm.ui.table.CommentMode
@@ -113,7 +116,7 @@ class AppSettings(private val storage: Storage, clock: HlcClock = HlcClock()) {
     var loaded by mutableStateOf(false)
         private set
     private var themesUnread = false
-    val settingRecords = FileRecords(storage, SETTINGS, "setting", clock)
+    val settingRecords = FileRecords(storage, SETTINGS, "setting", clock, lasting = true)
     val themeRecords = FileRecords(storage, THEMES, "theme", clock)
 
     // an edit of the user and the settings of other devices go into the files one after the other
@@ -142,35 +145,22 @@ class AppSettings(private val storage: Storage, clock: HlcClock = HlcClock()) {
     suspend fun load() = lock.withLock {
         failure = null
         var firstRun = false
-        settingRecords.match { existing ->
-            val text = storage.read(SETTINGS)
-            if (text == null) {
-                firstRun = !loaded && !existing
-            } else {
-                try {
-                    use(json.decodeFromString(Settings.serializer(), text))
-                } catch (e: IllegalArgumentException) {
-                    failure = "$SETTINGS: ${e.message}"
-                    // a file this version cannot read is written over with the next change and matched then
-                    return@match null
-                }
+        failureOf {
+            settingRecords.match { existing ->
+                var settings: Settings? = null
+                failureOf {
+                    settings = storage.filled(SETTINGS)?.let { json.decodeFromString(Settings.serializer(), it) }
+                    firstRun = settings == null && !loaded && !existing
+                }?.let { failure = "$SETTINGS: ${it.message}" }
+                // a file that is lost or cannot be read has its settings in the records
+                (settings ?: if (existing) current.with(settingRecords.stored()) else null)?.let(::use)
+                // a file this version cannot read is written over with the next change and matched then
+                if (failure == null) settingEntries(current) else null
             }
-            settingEntries(current)
-        }
-        themeRecords.match {
-            val stored = try {
-                storage.read(THEMES)?.let { json.decodeFromString(serializer, it) }.orEmpty()
-            } catch (e: IllegalArgumentException) {
-                themesUnread = true
-                failure = "$THEMES: ${e.message}"
-                return@match null
-            }
-            themesUnread = false
-            if (themes != stored) {
-                themes.clear()
-                themes.addAll(stored)
-            }
-            themeEntries(themes)
+        }?.let { failure = "$SETTINGS: ${it.message}" }
+        failureOf { readThemes() }?.let {
+            themesUnread = true
+            failure = "$THEMES: ${it.message}"
         }
         loaded = true
         firstRun && failure == null
@@ -196,7 +186,7 @@ class AppSettings(private val storage: Storage, clock: HlcClock = HlcClock()) {
     // the records of the settings and themes as the files hold them now
     suspend fun records(): List<Record> = lock.withLock {
         settingRecords.match { stored(storage.read(SETTINGS))?.let { settingEntries(it) } }
-        themeRecords.match { storage.read(THEMES)?.let(::listed)?.let(::themeEntries) }
+        readThemes()
         settingRecords.take() + themeRecords.take()
     }
 
@@ -205,28 +195,40 @@ class AppSettings(private val storage: Storage, clock: HlcClock = HlcClock()) {
     suspend fun applySettings(merged: List<Record>) = lock.withLock {
         settingRecords.match { stored(storage.read(SETTINGS))?.let { settingEntries(it) } }
         if (settingRecords.edited) return@withLock
-        val fields = recordJson.encodeToJsonElement(Settings.serializer(), stored(storage.read(SETTINGS)) ?: current).jsonObject
         val shared = merged.filterNot { it.id in DEVICE_SETTINGS }
-        val values = shared.filter { !it.deleted && it.id in fields }.mapNotNull { record -> record.data["value"]?.let { record.id to it } }
-        val settings = recordJson.decodeFromJsonElement(Settings.serializer(), JsonObject(fields + values))
+        val settings = (stored(storage.read(SETTINGS)) ?: current).with(shared)
         use(settings)
         storage.write(SETTINGS, json.encodeToString(Settings.serializer(), settings))
         val encoded = recordJson.encodeToJsonElement(Settings.serializer(), settings).jsonObject
-        val normalized = shared.map { record -> encoded[record.id]?.takeUnless { record.deleted }?.let { record.copy(data = JsonObject(record.data + ("value" to it))) } ?: record }
+        val normalized = shared.map { record -> encoded[record.id]?.takeIf { !record.deleted && readable(record) }?.let { record.copy(data = JsonObject(record.data + ("value" to it))) } ?: record }
         settingRecords.keep(settingRecords.all.filter { it.id in DEVICE_SETTINGS } + normalized)
     }
 
     // the themes merged with those of the other devices: those here keep their places, those from elsewhere come after them
     suspend fun applyThemes(merged: List<Record>) = lock.withLock {
+        readThemes()
         check(!themesUnread) { "$THEMES could not be read, not overwriting it" }
-        themeRecords.match { storage.read(THEMES)?.let(::listed)?.let(::themeEntries) }
         themeRecords.put(merged, ThemeFile.serializer()) { kept ->
-            val stored = storage.read(THEMES)?.let(::listed) ?: themes.toList()
-            val ordered = stored.mapNotNull { theme -> kept.firstOrNull { it.name == theme.name } } + kept.filter { theme -> stored.none { it.name == theme.name } }
-            storage.write(THEMES, json.encodeToString(serializer, ordered))
-            themes.clear()
-            themes.addAll(ordered)
+            val stored = themes.toList()
+            write(stored.mapNotNull { theme -> kept.firstOrNull { it.name == theme.name } } + kept.filter { theme -> stored.none { it.name == theme.name } })
         }
+    }
+
+    private suspend fun readThemes() = themeRecords.match {
+        val text = storage.filled(THEMES)
+        val stored = try {
+            text?.let { json.decodeFromString(serializer, it) } ?: themes.toList()
+        } catch (e: IllegalArgumentException) {
+            themesUnread = true
+            failure = "$THEMES: ${e.message}"
+            return@match null
+        }
+        themesUnread = false
+        val beside = themeRecords.beside(ThemeFile.serializer(), text?.let { entries(stored).keys })
+        val listed = if (text == null && beside.entries.isNotEmpty()) beside.entries else stored + beside.entries
+        if (beside.entries.isNotEmpty() && !storage.keep(THEMES, json.encodeToString(serializer, listed))) return@match null
+        show(listed)
+        beside.unread + entries(listed)
     }
 
     // another copy of the app writes the same file: an edit goes onto the settings as the file has them now, and this copy shows
@@ -238,6 +240,23 @@ class AppSettings(private val storage: Storage, clock: HlcClock = HlcClock()) {
             null
         }
     }
+
+    // a value this version cannot read leaves the one there is
+    private fun Settings.with(records: List<Record>): Settings {
+        val fields = recordJson.encodeToJsonElement(Settings.serializer(), this).jsonObject
+        val values = records.filter { !it.deleted && it.id in fields && readable(it) }.mapNotNull { record -> record.data["value"]?.let { record.id to it } }
+        return recordJson.decodeFromJsonElement(Settings.serializer(), JsonObject(fields + values))
+    }
+
+    // every setting is an entry of its own, so that two devices changing two settings keep both; a setting or a value that a newer version
+    // added stays as it came
+    private suspend fun settingEntries(settings: Settings): Map<String, JsonObject> {
+        val own = recordJson.encodeToJsonElement(Settings.serializer(), settings).jsonObject.mapValues { (_, value) -> JsonObject(mapOf("value" to value)) }
+        return own + settingRecords.stored().filter { !it.deleted && (it.id !in own || !readable(it)) }.associate { it.id to it.data }
+    }
+
+    private fun entries(themes: List<ThemeFile>) =
+        themes.distinctBy { it.name }.associate { it.name to recordJson.encodeToJsonElement(ThemeFile.serializer(), it).jsonObject }
 
     // the language goes to the platform before the shell reads the new settings, so that it composes in it
     private fun use(settings: Settings) {
@@ -253,20 +272,23 @@ class AppSettings(private val storage: Storage, clock: HlcClock = HlcClock()) {
 
     suspend fun remove(theme: ThemeFile) = update { list -> list.filterNot { it.name == theme.name } }
 
-    private fun listed(text: String): List<ThemeFile>? = try {
-        json.decodeFromString(serializer, text)
-    } catch (e: IllegalArgumentException) {
-        null
+    private suspend fun update(edit: (List<ThemeFile>) -> List<ThemeFile>) = lock.withLock {
+        // another copy of the app may have kept or removed a theme since this one read the list
+        readThemes()
+        check(!themesUnread) { "$THEMES could not be read, not overwriting it" }
+        write(edit(themes.toList()))
+        readThemes()
     }
 
-    private suspend fun update(edit: (List<ThemeFile>) -> List<ThemeFile>) = lock.withLock {
-        check(!themesUnread) { "$THEMES could not be read, not overwriting it" }
-        // another copy of the app may have kept or removed a theme since this one read the list
-        val changed = edit(storage.read(THEMES)?.let { json.decodeFromString(serializer, it) } ?: themes.toList())
-        storage.write(THEMES, json.encodeToString(serializer, changed))
+    private suspend fun write(themes: List<ThemeFile>) {
+        storage.write(THEMES, json.encodeToString(serializer, themes))
+        show(themes)
+    }
+
+    private fun show(listed: List<ThemeFile>) {
+        if (themes.toList() == listed) return
         themes.clear()
-        themes.addAll(changed)
-        themeRecords.match { storage.read(THEMES)?.let { themeEntries(json.decodeFromString(serializer, it)) } }
+        themes.addAll(listed)
     }
 
     companion object {
@@ -292,10 +314,6 @@ class AppSettings(private val storage: Storage, clock: HlcClock = HlcClock()) {
             ignoreUnknownKeys = true
         }
 
-        // every setting is an entry of its own, so that two devices changing two settings keep both
-        private fun settingEntries(settings: Settings) =
-            recordJson.encodeToJsonElement(Settings.serializer(), settings).jsonObject.mapValues { (_, value) -> JsonObject(mapOf("value" to value)) }
-
-        private fun themeEntries(themes: List<ThemeFile>) = themes.distinctBy { it.name }.associate { it.name to recordJson.encodeToJsonElement(ThemeFile.serializer(), it).jsonObject }
+        private fun readable(record: Record): Boolean = readable(Settings.serializer(), JsonObject(record.data["value"]?.let { mapOf(record.id to it) }.orEmpty()))
     }
 }
