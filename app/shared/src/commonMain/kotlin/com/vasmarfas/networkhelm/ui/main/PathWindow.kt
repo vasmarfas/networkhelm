@@ -845,7 +845,8 @@ private fun ListView(
             }
         }
     }
-    val canWrite = loading == null && !partial && (current != null || arrived == null && !failed) && session.device.canWrite && session.device.lacks(tab.path).isEmpty()
+    val writable = loading == null && !partial && session.device.canWrite && session.device.lacks(tab.path).isEmpty()
+    val canWrite = writable && (current != null || arrived == null && !failed)
     val switch = switchOf(schema)
     val canSwitch = canWrite && switch?.readOnly == false
     val canRemove = canWrite && "remove" in schema.commands
@@ -1054,7 +1055,7 @@ private fun ListView(
             val modernNative = LocalSettings.current.winBoxMode && path.segments.firstOrNull() == NATIVE_PATHS &&
                 !compact && !classic && !Theme.material && !evangelionActive()
             val wide = modernNative && room >= with(LocalDensity.current) { 800.dp.roundToPx() }
-            val actions = pack?.actions.orEmpty().filter { (wide || canWrite) && it.command in schema.commands }
+            val actions = pack?.actions.orEmpty().filter { (wide || canWrite || it.unloaded && writable) && it.command in schema.commands }
             val side = wide && actions.isNotEmpty()
             var needed by remember(path, side) { mutableIntStateOf(0) }
             val short = !compact && needed > room
@@ -1076,7 +1077,7 @@ private fun ListView(
                 }
             }
             fun available(action: PackAction): Boolean {
-                if (!canWrite || acting) return false
+                if (!canWrite && !(action.unloaded && writable) || acting) return false
                 if (!action.selection) return true
                 if (state.selected.isEmpty()) return false
                 if (action.depends.isEmpty() && !action.arrayIds) return true

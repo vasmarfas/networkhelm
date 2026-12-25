@@ -1697,6 +1697,13 @@
     <string name="error_neighbor_address">address: %1$s is no address</string>
     <string name="error_neighbor_mac">mac-address: %1$s is no MAC address</string>
     <string name="error_host_no_neighbor">the host has no neighbour %1$s</string>
+    <string name="error_host_no_connection">the host has no connection %1$s</string>
+    <string name="error_connections_untracked">the kernel of this host tracks no connections, as no rule of a firewall or of NAT asks for them</string>
+    <string name="error_connections_too_many">the host tracks %1$s connections, more than the %2$s this table shows</string>
+    <string name="error_connections_no_tool">this needs conntrack, which the host lacks: the button Install conntrack adds it</string>
+    <string name="error_connections_alike">conntrack cannot tell this connection from another one between the same addresses</string>
+    <string name="error_connections_zone_mark">conntrack sets no mark on a connection in a zone</string>
+    <string name="error_connections_limit">max-entries: %1$s is not above the %2$s connections tracked now</string>
     <string name="error_not_pids">%1$s are not process numbers</string>
     <string name="error_not_service">%1$s is no service</string>
     <string name="error_mtu_range">mtu: %1$s is not a number from 68 to 65535</string>

@@ -60,7 +60,7 @@ class SshHostSession(
     )
     override val safeMode: SafeMode? = null
 
-    private val host = LinuxHost(ssh, password, login)
+    private val host = LinuxHost(ssh, password, login, time)
     private val files = HostFiles(ssh)
     private val changed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
@@ -103,7 +103,7 @@ class SshHostSession(
                 val typed = if (full) table.arguments() else emptyList()
                 MenuSchema(
                     path, if (table.settings) NodeKind.Settings else NodeKind.List, children,
-                    listOf("print") + listOfNotNull("add".takeIf { table.add != null }, "set".takeIf { table.set != null }, "remove".takeIf { table.remove != null }, "move".takeIf { table.move != null }) + table.commands + table.streams.keys,
+                    listOf("print") + listOfNotNull("add".takeIf { table.add != null }, "set".takeIf { table.set != null }, "remove".takeIf { table.remove != null }, "move".takeIf { table.move != null }) + table.commands.filter { !full || table.offers(it) } + table.streams.keys,
                     table.fields.map { field -> typed.firstOrNull { it.name == field } ?: Argument(field, ValueType.Text(), readOnly = true) } + typed.filter { it.name !in table.fields },
                 )
             }
@@ -118,9 +118,10 @@ class SshHostSession(
         // the form of one element of a table that reads an element by itself polls that element alone
         val one = (filter as? Filter.Equals)?.takeIf { it.property == ".id" }?.value
         val item = table?.item
-        emitAll(polled(if (table?.slow == true) SLOW else pollInterval, changed) {
+        val rows = polled(if (table?.slow == true) SLOW else pollInterval, changed) {
             if (item != null && one != null) calls { listOfNotNull(item(one)) } else calls { read(path) }.filter { filter?.matches(it) != false }
-        })
+        }
+        emitAll(table?.live?.invoke(rows) ?: rows)
     }
 
     override suspend fun get(path: MenuPath, id: String?, properties: List<String>?): Item? = if (linux || path == FILES) calls {

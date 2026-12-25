@@ -499,6 +499,8 @@ The program runs commands that need root like this:
 
 Each command through sudo leaves a line in the log of the host. So the windows that need root are read once every 30 seconds and right after a change from the program.
 
+The table of tracked connections needs root and changes all the time. One root command answers for it as long as its tab is open, so sudo writes one line and not a line for each refresh.
+
 The commands of the windows take no more than six SSH channels. OpenSSH opens ten on one connection (MaxSessions), the rest stay for the terminal and the files.
 
 The terminal of the host has a button that makes a root console: it types `sudo -s` and answers sudo with the login password when sudo asks for it.
@@ -604,6 +606,38 @@ Where ufw or firewalld keeps the rules, they write them again on start, and the 
 
 ipset sets go to `/etc/iptables/ipsets` on Debian and Ubuntu (loaded by ipset-persistent), to `/etc/ipset.conf` on Arch and to a file for each set in `/etc/ipset.d` on Alpine. On Fedora and RHEL the ipset service (ipset-service) saves them itself, and without it they go to `/etc/sysconfig/ipset`.
 
+#### Connection tracking
+
+The "Connections" tab of the firewall window lists the connections the kernel tracks: those of the host itself and those it passes on, with their NAT. An open tab refreshes every three seconds.
+
+- Src. and Dst. are the ends of the connection as it was opened. The form also has the way back, where NAT has changed the addresses.
+- Direction says if a connection comes in, goes out, passes through the host or stays inside it. The quick filter above the table shows one of them.
+- Process is the program on the host that holds the connection, with its PID. A connection the host only passes on has none.
+- Rates, bytes and packets are counted each way. The kernel does it only when told to, and only for connections that start after that. Where it does not count, the "Count Traffic" button turns it on until a reboot.
+
+| Flag | Meaning |
+| --- | --- |
+| S | the other side has answered |
+| A | assured: when the table is full, the kernel drops others first |
+| F | a flow table of nftables has taken it over, it has no state and no timeout |
+| H | a flow table has passed it to the network card |
+| s | NAT has changed the source |
+| d | NAT has changed the destination |
+
+The mark of a connection is set in its form, as a decimal number or in hexadecimal. The rules of the host read it as `ct mark` in nftables and `-m connmark` in iptables. A removed connection is only forgotten by the kernel, and its next packet goes through the rules like the first one. The connection of the session itself is not removed. On a host with ufw, "New UFW Rule" in the menu of a row opens a rule with the protocol, the source address and the destination port of the connection.
+
+The "Tracking" button opens the settings of the kernel: the limit of the table, what is counted, the timeouts, and how many connections were dropped. A limit below the number of connections tracked now is refused, since the next login would not get in. "Keep After Reboot" writes the changed settings to `/etc/sysctl.d/99-networkhelm-conntrack.conf`, or all of them if nothing else is changed, and `/etc/modules-load.d/networkhelm-conntrack.conf` loads the tracking in time for them.
+
+The list comes from `conntrack`, and the "Install conntrack" button installs it. Without it the program reads `/proc/net/nf_conntrack` if the kernel has it, but removes nothing and sets no marks.
+
+The kernel tracks connections only when a rule needs it: `ct state` or `-m conntrack`, NAT, ufw, firewalld, Docker. If nothing asks for it, the tab says so.
+
+Limits:
+
+- the table shows up to 30,000 connections, above that it says how many there are. 10,000 connections are about 2 MB for each refresh.
+- conntrack sets no mark on a connection in a zone (`ct zone`).
+- GRE tunnels between the same two addresses can only be removed together.
+
 #### Change guard
 
 A firewall change can cut the session. The guard protects against that. The same guard stands behind the risky VPN and Docker changes described below.
@@ -646,7 +680,7 @@ The networks of the node are shown in the network windows of the host. There is 
 
 #### Tested
 
-I tested in LXC containers with Debian 12 (ifupdown), Ubuntu 24.04, Fedora 44, Arch Linux and openSUSE Leap 16 (systemd-networkd), Rocky Linux 9 (NetworkManager) and Alpine 3.24 (ifupdown-ng, OpenRC and busybox). On each a dummy interface and an address were created with "Keep After Reboot" and removed, and after that the configuration matched the original. SMART was tested on a Proxmox node with two SATA disks.
+I tested in LXC containers with Debian 12 (ifupdown), Ubuntu 24.04, Fedora 44, Arch Linux and openSUSE Leap 16 (systemd-networkd), Rocky Linux 9 (NetworkManager) and Alpine 3.24 (ifupdown-ng, OpenRC and busybox). On each a dummy interface and an address were created with "Keep After Reboot" and removed, and after that the configuration matched the original. SMART was tested on a Proxmox node with two SATA disks. Connection tracking was tested on Debian 13 with kernel 6.12 and conntrack 1.4.8, not on the other distributions.
 
 ### VPN on a Linux host
 

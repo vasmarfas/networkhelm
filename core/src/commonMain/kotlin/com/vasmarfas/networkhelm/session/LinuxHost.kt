@@ -6,6 +6,7 @@ import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.Item
+import com.vasmarfas.networkhelm.model.ListEvent
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.model.duration
 import com.vasmarfas.networkhelm.nettools.Ipv4
@@ -28,6 +29,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlin.time.Instant
+import kotlin.time.TimeSource
 
 // a table of a Linux host: what it shows, what it reads with, and what changes it; slow ones are read seldom and again after a change
 internal class HostTable(
@@ -49,9 +51,13 @@ internal class HostTable(
     val present: suspend () -> Boolean = { true },
     // the command the host runs for an edit, for the form to show before it is applied, with the rows of the ids as the table gave them last
     val shown: ((EditKind, List<String>, Map<String, String?>, List<Item>) -> String?)? = null,
+    // whether a command has anything to do on the host now: a tool that is there is not installed again
+    val offers: suspend (String) -> Boolean = { true },
+    // the reads of an open window, for a table that keeps a channel to the host for them
+    val live: (Flow<ListEvent>) -> Flow<ListEvent> = { it },
 )
 
-internal class LinuxHost(private val ssh: SshSession, password: String? = null, login: (suspend () -> Unit)? = null) {
+internal class LinuxHost(private val ssh: SshSession, password: String? = null, login: (suspend () -> Unit)? = null, time: TimeSource = TimeSource.Monotonic) {
     private var cpu: List<Long>? = null
     private var cpuLoad: String? = null
     private val sampling = Mutex()
@@ -67,6 +73,7 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
         found = null
         toolsChanged.tryEmit(Unit)
     }
+    private val connections = LinuxConnections(ssh, root, ::tools, packages, time)
     private val storage = LinuxStorage(ssh, root, ::tools)
     private val config = LinuxNetworkConfig(ssh, root, ::tools)
     private val logs = LinuxLogs(ssh, root, ::tools)
@@ -127,7 +134,7 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
             listOf("name", "enabled", "load", "status", "running", "disabled", "description"), ::services,
             commands = listOf("start", "stop", "restart", "reload", "enable", "disable"), run = ::service, present = { "systemctl" in tools() || "rc-service" in tools() },
         ),
-    ) + firewall.tables + packages.tables + storage.tables + logs.tables + vpn.tables + proxy.tables + docker.tables + proxmox.tables
+    ) + firewall.tables + connections.tables + packages.tables + storage.tables + logs.tables + vpn.tables + proxy.tables + docker.tables + proxmox.tables
 
     // the tools of the host by name, wherever they lie: over SSH Debian and openSUSE leave /usr/sbin out of PATH, and
     // command -v of busybox answers for the first name only. The menu asks for them from every table at the login, so they are looked for once
@@ -818,7 +825,7 @@ private val RESOURCE_COMMANDS = arrayOf(
 private const val SAMPLE_TICKS = 50
 
 private val HOST_TOOLS = listOf(
-    "ufw", "firewall-cmd", "nft", "iptables-save", "ip6tables-save", "ipset", "apt-get", "dnf", "yum", "zypper", "pacman", "apk", "systemctl", "rc-service", "journalctl",
+    "ufw", "firewall-cmd", "nft", "iptables-save", "ip6tables-save", "ipset", "conntrack", "apt-get", "dnf", "yum", "zypper", "pacman", "apk", "systemctl", "rc-service", "journalctl",
     "ss", "findmnt", "lsblk", "smartctl", "nmcli", "netplan", "networkctl", "ifup",
 )
 

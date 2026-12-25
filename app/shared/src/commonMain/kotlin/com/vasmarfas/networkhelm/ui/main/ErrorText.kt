@@ -27,6 +27,12 @@ import networkhelm.app.shared.generated.resources.error_config_no_route
 import networkhelm.app.shared.generated.resources.error_config_no_route_via
 import networkhelm.app.shared.generated.resources.error_connection_closed
 import networkhelm.app.shared.generated.resources.error_connection_lost
+import networkhelm.app.shared.generated.resources.error_connections_alike
+import networkhelm.app.shared.generated.resources.error_connections_limit
+import networkhelm.app.shared.generated.resources.error_connections_no_tool
+import networkhelm.app.shared.generated.resources.error_connections_too_many
+import networkhelm.app.shared.generated.resources.error_connections_untracked
+import networkhelm.app.shared.generated.resources.error_connections_zone_mark
 import networkhelm.app.shared.generated.resources.error_console_file_cut
 import networkhelm.app.shared.generated.resources.error_console_file_kept
 import networkhelm.app.shared.generated.resources.error_console_file_limit
@@ -117,6 +123,7 @@ import networkhelm.app.shared.generated.resources.error_gateway_unreadable
 import networkhelm.app.shared.generated.resources.error_home_mount
 import networkhelm.app.shared.generated.resources.error_host_files_ssh_only
 import networkhelm.app.shared.generated.resources.error_host_no_address
+import networkhelm.app.shared.generated.resources.error_host_no_connection
 import networkhelm.app.shared.generated.resources.error_host_no_interface
 import networkhelm.app.shared.generated.resources.error_host_no_json
 import networkhelm.app.shared.generated.resources.error_host_no_json_object
@@ -830,6 +837,13 @@ internal val errorTemplates: List<Pair<String, StringResource>> = listOf(
     "address: %1\$s is no address" to Res.string.error_neighbor_address,
     "mac-address: %1\$s is no MAC address" to Res.string.error_neighbor_mac,
     "the host has no neighbour %1\$s" to Res.string.error_host_no_neighbor,
+    "the host has no connection %1\$s" to Res.string.error_host_no_connection,
+    "the kernel of this host tracks no connections, as no rule of a firewall or of NAT asks for them" to Res.string.error_connections_untracked,
+    "the host tracks %1\$s connections, more than the %2\$s this table shows" to Res.string.error_connections_too_many,
+    "this needs conntrack, which the host lacks: the button Install conntrack adds it" to Res.string.error_connections_no_tool,
+    "conntrack cannot tell this connection from another one between the same addresses" to Res.string.error_connections_alike,
+    "conntrack sets no mark on a connection in a zone" to Res.string.error_connections_zone_mark,
+    "max-entries: %1\$s is not above the %2\$s connections tracked now" to Res.string.error_connections_limit,
     "%1\$s are not process numbers" to Res.string.error_not_pids,
     "%1\$s is no service" to Res.string.error_not_service,
     "mtu: %1\$s is not a number from 68 to 65535" to Res.string.error_mtu_range,

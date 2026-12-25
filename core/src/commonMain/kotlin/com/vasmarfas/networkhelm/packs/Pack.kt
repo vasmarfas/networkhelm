@@ -333,6 +333,8 @@ data class PackAction(
     val at: Int = 0,
     val added: Boolean = false,
     val arrayIds: Boolean = false,
+    // stands while the list could not be read as well, as what installs the tool that reads it
+    val unloaded: Boolean = false,
 ) {
     fun runs(ids: List<String>): List<Map<String, String>> = when {
         !selection -> listOf(emptyMap())

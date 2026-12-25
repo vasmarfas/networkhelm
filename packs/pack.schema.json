@@ -138,6 +138,11 @@
                     "type": "array",
                     "items": { "type": "string" }
                 },
+                "groups": {
+                    "description": "Counters written in groups of three digits: packets of a firewall rule.",
+                    "type": "array",
+                    "items": { "type": "string" }
+                },
                 "pairs": {
                     "description": "Properties of two values written a/b, with the names of the halves: upload-max-limit and download-max-limit of max-limit of a simple queue. The list shows the halves as columns, the dialog as fields.",
                     "type": "object",
@@ -323,7 +328,8 @@
                 "confirm": { "description": "Ask before running: Uninstall of a package.", "type": "boolean" },
                 "depends": { "description": "The button stands where one of these sets of fields holds the values it names; an empty value stands for a field the window does not show: the buttons of the update window by its .state.", "type": "array", "items": { "type": "object", "additionalProperties": { "type": "string" } } },
                 "output": { "description": "The property of the reply that is text to read and copy, shown with its QR code: conf of show-client-config of a WireGuard peer.", "type": "string" },
-                "added": { "description": "The form runs the action by itself for the row it has just added and stays open with its output: Client Links of a new server of Xray.", "type": "boolean" }
+                "added": { "description": "The form runs the action by itself for the row it has just added and stays open with its output: Client Links of a new server of Xray.", "type": "boolean" },
+                "unloaded": { "description": "The button stands while the list could not be read as well: Install conntrack, the tool that reads it.", "type": "boolean" }
             }
         },
         "form": {
@@ -372,7 +378,21 @@
                 "path": { "description": "The fields belong to the element of the same name in this path.", "type": "string" },
                 "monitor": { "$ref": "#/definitions/monitor" },
                 "chart": { "description": "A graph of tx-bits-per-second and rx-bits-per-second from the monitor.", "type": "boolean" },
-                "graph": { "description": "A graph of a pair of rates of the path, a line for each half of its pairs: rate of a simple queue.", "type": "string" }
+                "graph": { "description": "A graph of a pair of rates of the path, a line for each half of its pairs: rate of a simple queue.", "type": "string" },
+                "graphs": {
+                    "description": "Graphs of properties of the path under the fields, a line for each: the rates of a connection both ways.",
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["title", "curves"],
+                        "additionalProperties": false,
+                        "properties": {
+                            "title": { "type": "string" },
+                            "curves": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+                            "bits": { "description": "The curves are bits a second.", "type": "boolean" }
+                        }
+                    }
+                }
             }
         }
     }

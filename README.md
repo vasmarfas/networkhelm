@@ -102,7 +102,7 @@ The app uses WebView2 on Windows, WebKit on macOS and iOS, and Android WebView o
 | VyOS 1.4 and newer | view and change | rolling 2026.10.23 in a virtual machine |
 | Teltonika RutOS | as OpenWrt, plus an LTE window | not tested |
 | Keenetic, Netcraze | view and change: the menu of the web interface, internet connections, VPN, firewall, firmware update, SMS and USSD, the command line over SSH | Keenetic Launcher (KN-1221) with KeeneticOS 5.1.6 and 5.1.8 |
-| Linux over SSH | view and change: system monitor, network and routes, firewall, disks, services and packages, VPN, proxies, Docker and Podman, Proxmox VE | Debian 12, Ubuntu 24.04, Fedora 44, Rocky Linux 9, Alpine 3.24, Arch Linux, openSUSE Leap 16 |
+| Linux over SSH | view and change: system monitor, network and routes, firewall and tracked connections, disks, services and packages, VPN, proxies, Docker and Podman, Proxmox VE | Debian 12, Ubuntu 24.04, Fedora 44, Rocky Linux 9, Alpine 3.24, Arch Linux, openSUSE Leap 16 |
 | MikroTik SwOS | view ports, traffic, learned MAC addresses and system data over SNMP v2c, open the switch web interface for configuration | swos.demo and an SNMP test agent |
 | SNMP | find what an agent has, view and change values, create and delete table rows | a Wi-Fi router, net-snmp in a virtual machine |
 | UPnP, TR-064 | view only | UPnP on a Wi-Fi router, TR-064 not tested |

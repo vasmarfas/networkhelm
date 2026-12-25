@@ -1711,6 +1711,13 @@
     <string name="error_neighbor_address">address: %1$s — не адрес</string>
     <string name="error_neighbor_mac">mac-address: %1$s — не MAC-адрес</string>
     <string name="error_host_no_neighbor">на хосте нет соседа %1$s</string>
+    <string name="error_host_no_connection">на хосте нет соединения %1$s</string>
+    <string name="error_connections_untracked">ядро этого хоста не отслеживает соединения: этого не требует ни одно правило межсетевого экрана или NAT</string>
+    <string name="error_connections_too_many">хост отслеживает соединений: %1$s, а эта таблица показывает не больше %2$s</string>
+    <string name="error_connections_no_tool">для этого нужен conntrack, а на хосте его нет: его поставит кнопка «Install conntrack»</string>
+    <string name="error_connections_alike">conntrack не отличит это соединение от другого между теми же адресами</string>
+    <string name="error_connections_zone_mark">conntrack не ставит метку на соединение в отдельной зоне</string>
+    <string name="error_connections_limit">max-entries: %1$s не больше числа соединений, которые отслеживаются сейчас: %2$s</string>
     <string name="error_not_pids">%1$s — не номера процессов</string>
     <string name="error_not_service">%1$s — не служба</string>
     <string name="error_mtu_range">mtu: %1$s — не число от 68 до 65535</string>
