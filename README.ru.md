@@ -102,7 +102,7 @@
 | VyOS 1.4 и новее | смотреть и менять | rolling 2026.10.23 в виртуальной машине |
 | Teltonika RutOS | как OpenWrt, плюс окно LTE | не проверено |
 | Keenetic, Netcraze | смотреть и менять: меню веб-интерфейса, подключения к провайдеру, VPN, межсетевой экран, обновление прошивки, SMS и USSD, командная строка по SSH | Keenetic Launcher (KN-1221) с KeeneticOS 5.1.6 и 5.1.8 |
-| Linux по SSH | смотреть и менять: монитор системы, сеть и маршруты, межсетевой экран, диски, службы и пакеты, VPN, прокси, Docker и Podman, Proxmox VE | Debian 12, Ubuntu 24.04, Fedora 44, Rocky Linux 9, Alpine 3.24, Arch Linux, openSUSE Leap 16 |
+| Linux по SSH | смотреть и менять: монитор системы, сеть и маршруты, межсетевой экран и отслеживаемые соединения, диски, службы и пакеты, VPN, прокси, Docker и Podman, Proxmox VE | Debian 12, Ubuntu 24.04, Fedora 44, Rocky Linux 9, Alpine 3.24, Arch Linux, openSUSE Leap 16 |
 | MikroTik SwOS | порты, трафик, таблица MAC и системные данные по SNMP v2c, переход в веб-интерфейс для настройки | swos.demo и тестовый агент SNMP |
 | SNMP | найти, что есть у агента, смотреть и менять значения, создавать и удалять строки таблиц | Wi-Fi-роутер, net-snmp в виртуальной машине |
 | UPnP, TR-064 | только смотреть | UPnP на Wi-Fi-роутере, TR-064 не проверено |

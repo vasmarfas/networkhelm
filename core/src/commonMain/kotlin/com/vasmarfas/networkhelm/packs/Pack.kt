@@ -355,6 +355,8 @@ data class PackAction(
     val added: Boolean = false,
     val arrayIds: Boolean = false,
     val path: String? = null,
+    // stands while the list could not be read as well, as what installs the tool that reads it
+    val unloaded: Boolean = false,
 ) {
     fun menu(window: MenuPath) = path?.let(MenuPath::parse) ?: window
 

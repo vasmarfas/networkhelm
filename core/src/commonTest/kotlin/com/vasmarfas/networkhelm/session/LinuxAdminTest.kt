@@ -394,7 +394,7 @@ class LinuxAdminTest {
 
         session.remove(MenuPath.parse("firewall/iptables"), listOf("filter/INPUT/-s 192.0.2.0/24 -j DROP", "filter/INPUT/-s 192.0.2.0/24 -j DROP#2"))
         assertTrue("iptables -w -t filter -D INPUT 3 && iptables -w -t filter -D INPUT 1" in host.ran, "${host.ran}")
-        assertEquals(listOf("ip6tables", "iptables"), session.describe(MenuPath.parse("firewall")).children)
+        assertEquals(listOf("connection", "ip6tables", "iptables"), session.describe(MenuPath.parse("firewall")).children)
     }
 
     @Test

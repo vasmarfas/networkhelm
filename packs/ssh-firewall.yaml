@@ -5,6 +5,7 @@ window:
   title: Firewall
   tabs:
     - { title: Overview, path: firewall }
+    - { title: Connections, path: firewall/connection }
     - { title: UFW, path: firewall/ufw }
     - { title: UFW Settings, path: firewall/ufw/settings }
     - { title: firewalld, path: firewall/firewalld }
@@ -20,6 +21,33 @@ window:
 paths:
   firewall:
     form: overview
+  firewall/connection:
+    columns: [src-address, src-port, dst-address, dst-port, protocol, direction, tcp-state, orig-rate, repl-rate, process, timeout, orig-bytes, repl-bytes, connection-mark]
+    flags:
+      - { property: seen-reply, letter: S }
+      - { property: assured, letter: A }
+      - { property: fasttrack, letter: F }
+      - { property: hw-offload, letter: H }
+      - { property: srcnat, letter: s }
+      - { property: dstnat, letter: d }
+    quick: direction
+    category: src-address
+    bits: [orig-rate, repl-rate]
+    bytes: [orig-bytes, repl-bytes]
+    groups: [orig-packets, repl-packets]
+    totals: [orig-rate, repl-rate]
+    form: connection
+    actions:
+      - { title: Install conntrack, command: install, confirm: true, output: output, unloaded: true }
+      - { title: Count Traffic, command: count-traffic, confirm: true }
+    links:
+      - { title: Tracking, path: firewall/connection/tracking }
+    menu:
+      - { title: New UFW Rule, path: firewall/ufw, item: true, fill: [{ to: Protocol, from: Protocol }, { to: From, from: Src. Address }, { to: To Port, from: Dst. Port }] }
+  firewall/connection/tracking:
+    groups: [dropped, early-dropped, insert-failed, invalid]
+    gauges: { total-entries: max-entries }
+    form: tracking
   firewall/ufw:
     columns: [number, action, direction, protocol, to, to-port, from, from-port, interface, comment, v6]
     form: ufw
@@ -92,6 +120,26 @@ forms:
       - title: Overview
         readonly: true
         fields: [manager, ufw, firewalld, nftables-rules, iptables-rules, ip6tables-rules, iptables-backend]
+  connection:
+    title: "Connection <{src-address}->{dst-address}>"
+    tabs:
+      - title: General
+        fields: [protocol, src-address, src-port, dst-address, dst-port, icmp-type, icmp-code, icmp-id, src-key, dst-key, "-", reply-src-address, reply-src-port, reply-dst-address, reply-dst-port, "-", direction, process, tcp-state, timeout, age, "-", connection-mark, labels, connection-type, zone, orig-zone, reply-zone, security-context]
+      - title: Statistics
+        readonly: true
+        fields: [orig-rate, repl-rate, orig-bytes, repl-bytes, orig-packets, repl-packets]
+        graphs:
+          - { title: Rate, curves: [orig-rate, repl-rate], bits: true }
+  tracking:
+    title: Connection Tracking
+    tabs:
+      - title: General
+        fields: [total-entries, max-entries, buckets, "-", count-traffic, keep-start, loose-tcp-tracking, liberal-tcp-tracking, "-", persist]
+      - title: Timeouts
+        fields: [tcp-syn-sent-timeout, tcp-syn-received-timeout, tcp-established-timeout, tcp-fin-wait-timeout, tcp-close-wait-timeout, tcp-last-ack-timeout, tcp-time-wait-timeout, tcp-close-timeout, tcp-max-retrans-timeout, tcp-unacked-timeout, "-", udp-timeout, udp-stream-timeout, "-", icmp-timeout, icmpv6-timeout, generic-timeout]
+      - title: Statistics
+        readonly: true
+        fields: [dropped, early-dropped, insert-failed, invalid]
   ufw:
     title: "UFW Rule <{number}>"
     tabs:
@@ -150,3 +198,13 @@ labels:
   default-outgoing: Outgoing
   default-routed: Routed
   v6: IPv6
+  connection-type: Helper
+  tcp-state: State
+  fasttrack: Flow Offload
+  hw-offload: Hardware Offload
+  srcnat: Source NAT
+  dstnat: Destination NAT
+  buckets: Hash Buckets
+  count-traffic: Count Packets and Bytes
+  keep-start: Keep Start Time
+  persist: Keep After Reboot

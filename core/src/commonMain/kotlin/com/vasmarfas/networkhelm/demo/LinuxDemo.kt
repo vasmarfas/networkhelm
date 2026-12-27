@@ -1,11 +1,14 @@
 package com.vasmarfas.networkhelm.demo
 
+import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.Capabilities
 import com.vasmarfas.networkhelm.model.DeviceInfo
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.SafeModeKind
+import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.model.duration
+import com.vasmarfas.networkhelm.session.parseConnection
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
@@ -333,12 +336,54 @@ private fun DemoBuilder.linuxStorageDemo() {
     })
 }
 
+// a line as the host prints it, read the way a session reads it, and what the session adds
+private fun Rows.connection(line: String, vararg more: String) {
+    parseConnection(line)?.let { item -> row(".id=${item.id}", *item.values.map { (name, value) -> "$name=$value" }.toTypedArray(), *more) }
+}
+
+// the rates sway around those of the row, and the counters go on with them
+private fun linuxTraffic(row: Item, tick: Int): Map<String, String> = listOf("orig", "repl").flatMap { way ->
+    val rate = row["$way-rate"]?.toLongOrNull() ?: 0
+    val bytes = rate / 8 * tick
+    listOf(
+        "$way-rate" to "${rate * (80 + (tick * 7 + row.id.length) % 40) / 100}", "$way-bytes" to "${(row["$way-bytes"]?.toLongOrNull() ?: 0) + bytes}",
+        "$way-packets" to "${(row["$way-packets"]?.toLongOrNull() ?: 0) + bytes / 900}",
+    )
+}.toMap()
+
 private fun DemoBuilder.linuxFirewallDemo() {
     settings(
         "firewall",
         "manager=ufw", "ufw=active", "firewalld=", "nftables-rules=3", "iptables-rules=8", "ip6tables-rules=3", "iptables-backend=nf_tables",
         writable = false,
     )
+    list("firewall/connection", writable = false, live = ::linuxTraffic) {
+        connection("ipv4 2 tcp 6 431999 ESTABLISHED src=192.168.10.101 dst=192.168.10.20 sport=51522 dport=22 packets=18231 bytes=1620443 src=192.168.10.20 dst=192.168.10.101 sport=22 dport=51522 packets=20113 bytes=9120331 [ASSURED] mark=0 delta-time=8053 use=1", "direction=in", "process=sshd (4402)", "orig-rate=3100", "repl-rate=18400")
+        connection("ipv4 2 tcp 6 431997 ESTABLISHED src=192.168.10.101 dst=192.168.10.20 sport=52114 dport=8006 packets=9120 bytes=1330214 src=192.168.10.20 dst=192.168.10.101 sport=8006 dport=52114 packets=14208 bytes=18220931 [ASSURED] mark=0 delta-time=3122 use=1", "direction=in", "process=pveproxy worker (1688)", "orig-rate=11200", "repl-rate=164000")
+        connection("ipv6 10 tcp 6 431802 ESTABLISHED src=2001:db8:10::65 dst=2001:db8:10::20 sport=50844 dport=22 packets=212 bytes=24120 src=2001:db8:10::20 dst=2001:db8:10::65 sport=22 dport=50844 packets=198 bytes=60412 [ASSURED] mark=0 delta-time=431 use=1", "direction=in", "process=sshd (4417)", "orig-rate=0", "repl-rate=0")
+        connection("ipv4 2 tcp 6 431999 ESTABLISHED src=198.51.100.77 dst=192.168.10.20 sport=52810 dport=443 packets=20418 bytes=1410332 src=172.18.0.3 dst=198.51.100.77 sport=443 dport=52810 packets=61204 bytes=83120447 [ASSURED] mark=0 delta-time=96 use=1", "direction=forward", "orig-rate=118000", "repl-rate=6900000")
+        connection("ipv4 2 tcp 6 71 TIME_WAIT src=198.51.100.23 dst=192.168.10.20 sport=40112 dport=443 packets=14 bytes=2210 src=172.18.0.3 dst=198.51.100.23 sport=443 dport=40112 packets=12 bytes=9120 [ASSURED] mark=0 delta-time=52 use=1", "direction=forward", "orig-rate=0", "repl-rate=0")
+        connection("ipv4 2 tcp 6 src=10.10.10.14 dst=203.0.113.80 sport=44120 dport=443 packets=88120 bytes=6120433 src=203.0.113.80 dst=192.168.10.20 sport=443 dport=44120 packets=402118 bytes=512004338 [OFFLOAD] mark=0 delta-time=611 use=2", "direction=forward", "orig-rate=402000", "repl-rate=48300000")
+        connection("ipv4 2 tcp 6 299 ESTABLISHED src=10.10.10.14 dst=198.51.100.90 sport=51212 dport=21 packets=18 bytes=1204 src=198.51.100.90 dst=192.168.10.20 sport=21 dport=51212 packets=16 bytes=1988 [ASSURED] mark=0 helper=ftp delta-time=77 use=2", "direction=forward", "orig-rate=0", "repl-rate=0")
+        connection("ipv4 2 tcp 6 431990 ESTABLISHED src=10.8.0.2 dst=192.168.10.5 sport=53122 dport=445 packets=31877 bytes=4120338 src=192.168.10.5 dst=192.168.10.20 sport=445 dport=53122 packets=70211 bytes=91330214 [ASSURED] mark=16 delta-time=1840 use=1", "direction=forward", "orig-rate=52000", "repl-rate=2100000")
+        connection("ipv4 2 udp 17 28 src=172.18.0.4 dst=192.168.10.1 sport=38211 dport=53 packets=1 bytes=71 src=192.168.10.1 dst=192.168.10.20 sport=53 dport=38211 packets=1 bytes=135 mark=0 delta-time=2 use=1", "direction=forward", "orig-rate=0", "repl-rate=0")
+        connection("ipv4 2 udp 17 119 src=198.51.100.41 dst=192.168.10.20 sport=51820 dport=51820 packets=402331 bytes=61204433 src=192.168.10.20 dst=198.51.100.41 sport=51820 dport=51820 packets=711204 bytes=880412033 [ASSURED] mark=0 delta-time=86120 use=1", "direction=in", "orig-rate=61000", "repl-rate=2200000")
+        connection("ipv4 2 udp 17 117 src=192.168.10.20 dst=198.51.100.71 sport=41641 dport=41641 packets=12044 bytes=1510332 src=198.51.100.71 dst=192.168.10.20 sport=41641 dport=41641 packets=11980 bytes=1488201 [ASSURED] mark=0 delta-time=40211 use=1", "direction=out", "process=tailscaled (1102)", "orig-rate=900", "repl-rate=900")
+        connection("ipv4 2 tcp 6 431950 ESTABLISHED src=192.168.10.20 dst=203.0.113.80 sport=39874 dport=443 packets=8120 bytes=912044 src=203.0.113.80 dst=192.168.10.20 sport=443 dport=39874 packets=7998 bytes=1022331 [ASSURED] mark=0 delta-time=40213 use=1", "direction=out", "process=tailscaled (1102)", "orig-rate=0", "repl-rate=0")
+        connection("ipv4 2 tcp 6 88 SYN_SENT src=192.168.10.20 dst=198.51.100.90 sport=36544 dport=873 packets=3 bytes=180 [UNREPLIED] src=198.51.100.90 dst=192.168.10.20 sport=873 dport=36544 packets=0 bytes=0 mark=0 delta-time=31 use=1", "direction=out", "process=rsync (20117)", "orig-rate=0", "repl-rate=0")
+        connection("ipv4 2 tcp 6 431999 ESTABLISHED src=127.0.0.1 dst=127.0.0.1 sport=52344 dport=85 packets=402 bytes=61204 src=127.0.0.1 dst=127.0.0.1 sport=85 dport=52344 packets=391 bytes=120443 [ASSURED] mark=0 delta-time=12 use=1", "direction=local", "process=pveproxy worker (1688) → pvedaemon worker (1651)", "orig-rate=2400", "repl-rate=5100")
+        connection("ipv4 2 icmp 1 29 src=192.168.10.1 dst=192.168.10.20 type=8 code=0 id=4117 packets=88 bytes=7392 src=192.168.10.20 dst=192.168.10.1 type=0 code=0 id=4117 packets=88 bytes=7392 mark=0 delta-time=88 use=1", "direction=in", "orig-rate=672", "repl-rate=672")
+    }
+    settings(
+        "firewall/connection/tracking",
+        "total-entries=15", "max-entries=262144", "buckets=262144", "count-traffic=true", "keep-start=true", "loose-tcp-tracking=true", "liberal-tcp-tracking=false",
+        "tcp-syn-sent-timeout=120", "tcp-syn-received-timeout=60", "tcp-established-timeout=432000", "tcp-fin-wait-timeout=120", "tcp-close-wait-timeout=60",
+        "tcp-last-ack-timeout=30", "tcp-time-wait-timeout=120", "tcp-close-timeout=10", "tcp-max-retrans-timeout=300", "tcp-unacked-timeout=300",
+        "udp-timeout=30", "udp-stream-timeout=120", "icmp-timeout=30", "icmpv6-timeout=30", "generic-timeout=600",
+        "dropped=0", "early-dropped=0", "insert-failed=12", "invalid=40213",
+        fields = listOf(Argument("persist", ValueType.YesNo, optional = true)),
+    )
+    command("firewall/connection/install", run = { linuxAnswer("output=conntrack is already the newest version (1:1.4.7-1+b2).") })
     list("firewall/ufw", ordered = true) {
         row(".id=1", "number=1", "action=allow", "direction=in", "protocol=tcp", "to=any", "to-port=22", "from=192.168.10.0/24", "from-port=any", "interface=", "comment=SSH from the LAN", "v6=false")
         row(".id=2", "number=2", "action=limit", "direction=in", "protocol=tcp", "to=any", "to-port=22", "from=any", "from-port=any", "interface=", "comment=SSH from outside, rate limited", "v6=false")

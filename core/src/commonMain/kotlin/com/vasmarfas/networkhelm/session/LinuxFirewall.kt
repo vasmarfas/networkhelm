@@ -20,7 +20,7 @@ internal class LinuxFirewall(
     private val guard: LinuxGuard,
 ) {
     val tables: Map<String, HostTable> = mapOf(
-        "firewall" to HostTable(OVERVIEW, { listOf(Item("", overview())) }, settings = true, slow = true, present = { tools().any { it in KNOWN } }),
+        "firewall" to HostTable(OVERVIEW, { listOf(Item("", overview())) }, settings = true, slow = true, present = { tools().any { it in FIREWALL_TOOLS } }),
         "firewall/ufw" to HostTable(
             UFW, ::ufwRules, slow = true, arguments = { UFW_ARGUMENTS }, add = ::addUfw, set = ::changeUfwRule, remove = ::removeUfw, move = ::moveUfw,
             present = { "ufw" in tools() }, shown = { kind, _, values, _ -> values.present().takeIf { kind == EditKind.Add }?.let { ufwRule(it, it["position"].orEmpty()) } },
@@ -722,7 +722,6 @@ internal class LinuxFirewall(
     }
 
     private companion object {
-        val KNOWN = setOf("ufw", "firewall-cmd", "nft", "iptables-save", "ip6tables-save")
         val NAME = Regex("[A-Za-z0-9_.@:-]+")
         val ADDRESS = Regex("[0-9A-Fa-f.:/]+")
         val PORTS = Regex("[0-9:,]+")
@@ -835,6 +834,9 @@ internal class LinuxFirewall(
             $$"""elif command -v rc-update >/dev/null 2>&1; then rc-update show 2>/dev/null | grep -q "^ *$s |"; fi || echo "$s"; }"""
     }
 }
+
+// any of these brings the window of the firewall into the menu
+internal val FIREWALL_TOOLS = setOf("ufw", "firewall-cmd", "nft", "iptables-save", "ip6tables-save", "conntrack")
 
 internal class FirewalldZone(val name: String, val default: Boolean, val active: Boolean, val values: Map<String, String>, val entries: List<Pair<String, String>>)
 
