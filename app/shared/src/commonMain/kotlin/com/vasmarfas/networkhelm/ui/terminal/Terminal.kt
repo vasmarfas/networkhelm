@@ -505,6 +505,8 @@ internal class KeptShell(private val shell: ShellChannel, val ssh: TerminalSessi
                 answer(text)
                 prompted(text)
             }
+            // the screen of a console that has ended is empty
+            if (it < 0) cut = true
         }
     } catch (e: CancellationException) {
         throw e

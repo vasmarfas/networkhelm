@@ -41,7 +41,7 @@ class Jump private constructor(private val scope: CoroutineScope) {
             try {
                 for (hop in hops) {
                     val (host, port) = if (jump.sessions.isEmpty()) hop.host to hop.port else LOOPBACK to jump.tunnel(hop.host, hop.port)
-                    jump.sessions += connectSshTrusted(host, port, hop.user, hop.auth, trust.through(jump.leads))
+                    jump.sessions += KeptSsh.open { connectSshTrusted(host, port, hop.user, hop.auth, trust.through(jump.leads)) }
                 }
             } catch (e: Exception) {
                 jump.close()

@@ -99,6 +99,19 @@ class TableLayoutsTest {
     }
 
     @Test
+    fun anEmptyFileIsWrittenAnew() = runTest {
+        val storage = MemoryStorage()
+        storage.write(file, "")
+        val tables = TableLayouts(storage)
+        backgroundScope.launch { tables.keep() }
+        delay(1)
+        tables["interface"] = TableLayout(detail = true)
+        Snapshot.sendApplyNotifications()
+        delay(600)
+        assertEquals("""{"interface":{"detail":true}}""", storage.read(file))
+    }
+
+    @Test
     fun twoCopiesMergeTheirTablesAndFieldsUnderTheFileLock() = runTest {
         val lock = Mutex()
         var source = """{"ip/address":{"detail":true}}"""

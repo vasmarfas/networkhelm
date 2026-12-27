@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import com.vasmarfas.networkhelm.FakeClipboard
 import com.vasmarfas.networkhelm.FakeRouter
 import com.vasmarfas.networkhelm.app.MemoryStorage
+import com.vasmarfas.networkhelm.model.DeviceException
+import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.Filter
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.ListEvent
@@ -62,10 +64,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 import javax.imageio.ImageIO
 import kotlin.test.Test
@@ -373,6 +377,44 @@ class LogViewTest {
         assertEquals("log.csv", saved.single().first)
         assertTrue(saved.single().second.startsWith("time,topics,message\r\n2026-10-26 23:58:40,\"system,info,account\",user admin logged in"), saved.single().second)
         assertEquals(8, saved.single().second.lines().size)
+    }
+
+    @Test
+    fun aFailedSaveIsToldUntilTheNextOne() = runDesktopComposeUiTest(1100, 640) {
+        var full = true
+        val exchange = object : FileExchange {
+            override suspend fun pick() = emptyList<LocalFile>()
+
+            override suspend fun save(name: String, bytes: ByteArray): Boolean {
+                if (full) throw IOException("no space left")
+                return true
+            }
+        }
+        opened(exchange = exchange)
+        fun save() {
+            onNodeWithTag("log-copy").performClick()
+            waitUntil(timeoutMillis = 5_000) { texts("Save as CSV…") > 0 }
+            onAllNodes(hasText("Save as CSV…")).onFirst().performClick()
+        }
+        save()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("no space left", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        full = false
+        save()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("no space left", substring = true)).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun aLogReadAgainAfterItBrokeOffNoLongerSaysWhy() = runDesktopComposeUiTest(1100, 640) {
+        val (session, updates) = live()
+        val broken = object : DeviceSession by session {
+            override fun watch(path: MenuPath, filter: Filter?, properties: List<String>?): Flow<ListEvent> =
+                session.watch(path, filter, properties).onEach { if (it == ListEvent.Removed("the end")) throw DeviceException(ErrorCategory.Api, "the log broke off") }
+        }
+        opened(broken)
+        updates.tryEmit(ListEvent.Removed("the end"))
+        waitUntil(timeoutMillis = 5_000) { texts("the log broke off") > 0 }
+        press(Key.F5)
+        waitUntil(timeoutMillis = 5_000) { texts("the log broke off") == 0 && drawn("log-count") == "7 lines" }
     }
 
     @Test

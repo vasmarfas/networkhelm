@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.server
 
+import com.vasmarfas.networkhelm.session.writeToDisk
 import com.vasmarfas.networkhelm.sync.DirectoryFolder
 import com.vasmarfas.networkhelm.sync.FolderService
 import com.vasmarfas.networkhelm.sync.Listed
@@ -65,7 +66,7 @@ class SyncTokens(private val home: File) {
         val check = Gateway.account(home)?.check ?: error("the gateway has no account yet")
         val token = Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes(32))
         val temporary = File(home, ".sync-tokens.json.new")
-        temporary.writeText(Json.encodeToString(list, given().filter { it.check == check } + Given(hash(token), check)))
+        temporary.writeToDisk(Json.encodeToString(list, given().filter { it.check == check } + Given(hash(token), check)).encodeToByteArray())
         Gateway.ownerOnly(temporary)
         Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         return token

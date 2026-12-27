@@ -20,7 +20,7 @@ class FolderSecrets(private val folder: File, private val open: () -> KSafe) : S
 
     override val protection: KSafeProtectionInfo get() = opened().protectionInfo
 
-    override suspend fun get(key: String): String? = held { it.get<String?>(key, null) }
+    override suspend fun get(key: String): String? = held { it.secret(key) }
 
     override suspend fun put(key: String, value: String) = held { store ->
         store.put(key, value)

@@ -3,6 +3,7 @@ package com.vasmarfas.networkhelm.miknative
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.routeros.LoginTimeoutException
+import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
 import com.vasmarfas.networkhelm.ssh.ExecResult
 import com.vasmarfas.networkhelm.ssh.SftpClient
 import com.vasmarfas.networkhelm.ssh.ShellChannel
@@ -95,6 +96,8 @@ class MacTelnetSession internal constructor(
 
     val readyDeferred = CompletableDeferred<Unit>()
     val closedDeferred = CompletableDeferred<Unit>()
+
+    override val connected get() = !closedDeferred.isCompleted
 
     private val retransmitJob = scope.launch {
         retransmissionLoop()
@@ -625,6 +628,7 @@ suspend fun connectMacNative(
     destinationAddress: String = BROADCAST,
     timeoutMillis: Long = NATIVE_START_MS,
     radius: Boolean = false,
+    encoding: ApiEncoding = ApiEncoding.Utf8,
 ): NativeConnection {
     val session = MacTelnetSession(
         sink = transport,
@@ -641,7 +645,7 @@ suspend fun connectMacNative(
         session.start()
         withTimeoutOrNull(timeoutMillis) { session.readyDeferred.await() }
             ?: throw DeviceException(ErrorCategory.ConnectionLost, "MAC-Telnet connection to $destinationMac timed out")
-        return NativeConnection.open(session, user, password, scope, radius = radius)
+        return NativeConnection.open(session, user, password, scope, radius = radius, encoding = encoding)
     } catch (t: Throwable) {
         session.close()
         throw t

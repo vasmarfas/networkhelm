@@ -81,13 +81,14 @@ internal class LinuxFirewall(
         return linkedMapOf("manager" to manager, "ufw" to ufw, "firewalld" to firewalld, "nftables-rules" to nft, "iptables-rules" to four, "ip6tables-rules" to six, "iptables-backend" to backend)
     }
 
-    private suspend fun ufwStatus() = root.output("ufw status").lineSequence().first().substringAfter("Status:").trim()
+    // ufw speaks the language of the host
+    private suspend fun ufwStatus() = root.output("LC_ALL=C ufw status").lineSequence().first().substringAfter("Status:").trim()
 
     // the rule files number the rules as ufw delete does, the IPv4 ones first, whether ufw is on or off
     private suspend fun ufwRules(): List<Item> = root.output("cat /etc/ufw/user.rules; echo $SECTION; cat /etc/ufw/user6.rules").split("$SECTION\n").let { parseUfwTuples(it[0], it.getOrElse(1) { "" }) }
 
     private suspend fun ufwSettings(): Map<String, String> {
-        val (status, defaults, conf) = root.output("ufw status; echo $SECTION; cat /etc/default/ufw; echo $SECTION; cat /etc/ufw/ufw.conf").split("$SECTION\n") + List(3) { "" }
+        val (status, defaults, conf) = root.output("LC_ALL=C ufw status; echo $SECTION; cat /etc/default/ufw; echo $SECTION; cat /etc/ufw/ufw.conf").split("$SECTION\n") + List(3) { "" }
         fun value(text: String, key: String) = text.lines().firstOrNull { it.startsWith("$key=") }?.substringAfter('=')?.trim('"', ' ').orEmpty()
         fun policy(key: String) = POLICIES[value(defaults, key)].orEmpty()
         return linkedMapOf(
@@ -104,7 +105,8 @@ internal class LinuxFirewall(
         return ""
     }
 
-    private fun ufwRule(values: Map<String, String>, position: String): String {
+    // ufw makes a rule without addresses for both families, and one from the whole of a family for that family alone
+    private fun ufwRule(values: Map<String, String>, position: String, six: Boolean? = null): String {
         val action = values["action"].orEmpty().ifEmpty { "allow" }.also { require(it in listOf("allow", "deny", "reject", "limit"), "action", it) }
         val direction = values["direction"].orEmpty().ifEmpty { "in" }.also { require(it in listOf("in", "out"), "direction", it) }
         val protocol = values["protocol"].orEmpty().ifEmpty { "any" }.also { require(it in listOf("any", "tcp", "udp"), "protocol", it) }
@@ -113,6 +115,7 @@ internal class LinuxFirewall(
         val port = values["to-port"].orEmpty().also { require(it.isEmpty() || PORTS.matches(it), "to-port", it) }
         val source = values["from-port"].orEmpty().also { require(it.isEmpty() || PORTS.matches(it), "from-port", it) }
         val face = values["interface"].orEmpty().also { require(it.isEmpty() || NAME.matches(it), "interface", it) }
+        val network = if (six == null || from != "any" || to != "any") from else if (six) "::/0" else "0.0.0.0/0"
         require(position.isEmpty() || position.toIntOrNull() != null, "position", position)
         return buildList {
             add("ufw")
@@ -121,7 +124,7 @@ internal class LinuxFirewall(
             add(direction)
             if (face.isNotEmpty()) add("on $face")
             if (protocol != "any") add("proto $protocol")
-            add("from $from")
+            add("from $network")
             if (source.isNotEmpty()) add("port $source")
             add("to $to")
             if (port.isNotEmpty()) add("port $port")
@@ -130,32 +133,61 @@ internal class LinuxFirewall(
     }
 
     private suspend fun removeUfw(ids: List<String>) {
-        val numbers = ids.map { it.toIntOrNull() ?: throw DeviceException(ErrorCategory.MissingItem, "ufw has no rule $it") }.sortedDescending()
-        guard.guarded(UFW_BACKUP) { root.output(numbers.joinToString(" && ") { "ufw --force delete $it" }) }
+        val rules = ufwRules()
+        guardedSteps(UFW_BACKUP, ufwRemoval(rules, ids.map { rules.found("ufw", it) }))
     }
+
+    // the numbers go down from the last, so each still points at its rule
+    private fun ufwRemoval(rules: List<Item>, gone: List<Item>) = rules.filter { it in gone }.reversed().map { "ufw --force delete ${it["number"]}" }
+
+    // each command of ufw and firewalld takes up to a second or two, so a change of many rules has more time than a minute
+    private suspend fun guardedSteps(backup: LinuxGuard.Backup, steps: List<String>) =
+        guard.guarded(backup, maxOf(60, 30 + 2 * steps.size)) { root.output(steps.joinToString(" && ")) }
 
     private suspend fun changeUfwRule(id: String?, changes: Map<String, String?>) {
         val rules = ufwRules()
-        val old = rules.firstOrNull { it.id == id } ?: throw DeviceException(ErrorCategory.MissingItem, "ufw has no rule $id")
+        val old = rules.found("ufw", id)
         val was = ufwValues(old)
         val values = was + changes.filterKeys { it in was }.mapValues { it.value.orEmpty() }
-        if (values != was) placeUfw(rules, listOf(old), listOf(values), old.id.toInt())
+        if (values == was) return
+        val gone = listOfNotNull(old, twin(old, rules))
+        // an address is of one family: the rule of the other goes, and a rule new to a family comes last in it
+        val six = listOf("from", "to").map { values[it].orEmpty() }.firstOrNull { it.isNotEmpty() && it != "any" }?.let { ':' in it }
+        val placed = gone.filter { six == null || it.six == six }.map { rule -> UfwPlaced(values, rule.six, rules.dropWhile { it != rule }.firstOrNull { it.six == rule.six && it !in gone }) }
+        placeUfw(rules, gone, placed.ifEmpty { listOf(UfwPlaced(values, six == true, null)) })
     }
 
+    // a rule stays among those of its family: it goes before the first of them from the place on, its IPv6 twin before the twin of that,
+    // or to the end
     private suspend fun moveUfw(ids: List<String>, before: String?) {
         val rules = ufwRules()
-        val moved = ids.map { id -> rules.firstOrNull { it.id == id } ?: throw DeviceException(ErrorCategory.MissingItem, "ufw has no rule $id") }
-        val place = before?.let { id -> rules.firstOrNull { it.id == id } ?: throw DeviceException(ErrorCategory.MissingItem, "ufw has no rule $id") }
-        placeUfw(rules, moved, moved.map(::ufwValues), place?.id?.toInt())
+        val moved = ids.map { rules.found("ufw", it) }
+        val place = before?.let { rules.found("ufw", it) }
+        val twins = moved.mapNotNull { twin(it, rules) }.filter { it !in moved }
+        val gone = moved + twins
+        val after = if (place == null) emptyList() else rules.dropWhile { it != place }.filter { it !in gone }
+        placeUfw(
+            rules, gone,
+            moved.map { rule -> UfwPlaced(ufwValues(rule), rule.six, after.firstOrNull { it.six == rule.six }) } +
+                twins.map { rule -> UfwPlaced(ufwValues(rule), true, after.firstNotNullOfOrNull { twin(it, rules)?.takeIf { twin -> twin !in gone } }) },
+        )
     }
 
-    // the old rules go with their IPv6 twins, which ufw made from the same command, and the new ones come in at the place of the
-    // list the old ones left, or at its end
-    private suspend fun placeUfw(rules: List<Item>, gone: List<Item>, added: List<Map<String, String>>, place: Int?) {
-        val numbers = gone.flatMap { listOfNotNull(it, twin(it, rules)) }.map { it.id.toInt() }.distinct().sortedDescending()
-        val at = place?.let { it - numbers.count { number -> number < it } }?.takeIf { it in 1..rules.size - numbers.size }
-        val steps = numbers.map { "ufw --force delete $it" } + added.mapIndexed { index, values -> ufwRule(values, at?.let { "${it + index}" }.orEmpty()) }
-        guard.guarded(UFW_BACKUP) { root.output(steps.joinToString(" && ")) }
+    private val Item.six get() = this["v6"] == "true"
+
+    // a rule and the one of its family it comes in before; without one it goes to the end
+    private class UfwPlaced(val values: Map<String, String>, val six: Boolean, val next: Item?)
+
+    // ufw numbers the IPv4 rules first and takes a number only from the family of the rule, so a rule and its IPv6 twin come in as two.
+    // Those of IPv6 come first, and none of them moves a place of IPv4
+    private suspend fun placeUfw(rules: List<Item>, gone: List<Item>, added: List<UfwPlaced>) {
+        val left = rules.filter { it !in gone }.toMutableList<Item?>()
+        val steps = ufwRemoval(rules, gone) + added.sortedByDescending { it.six }.map { rule ->
+            val at = rule.next?.let { left.indexOf(it) }
+            if (at != null) left.add(at, null)
+            ufwRule(rule.values, at?.let { "${it + 1}" }.orEmpty(), rule.six)
+        }
+        guardedSteps(UFW_BACKUP, steps)
     }
 
     private fun ufwValues(rule: Item): Map<String, String> {
@@ -177,7 +209,7 @@ internal class LinuxFirewall(
         val steps = ufwSteps(changes)
         if (steps.isEmpty()) return
         if (changes["enabled"] in ValueType.Flag.on) sshAllowedByUfw()
-        guard.guarded(UFW_BACKUP) { root.output(steps.joinToString(" && ")) }
+        guardedSteps(UFW_BACKUP, steps)
     }
 
     private fun ufwSteps(changes: Map<String, String?>): List<String> = buildList {
@@ -231,8 +263,9 @@ internal class LinuxFirewall(
 
     private suspend fun addFirewalld(values: Map<String, String>): String {
         val line = firewalldAdding(values)
-        guard.guarded(FIREWALLD_BACKUP) { root.output(line) }
-        return listOf("zone", "kind", "value").joinToString("|") { values[it].orEmpty() }
+        val id = listOf("zone", "kind", "value").joinToString("|") { values[it].orEmpty() }
+        guard.guarded(firewalldBackup(listOf(id), added = true)) { root.output(line) }
+        return id
     }
 
     private fun firewalldAdding(values: Map<String, String>): String {
@@ -244,8 +277,28 @@ internal class LinuxFirewall(
     }
 
     private suspend fun removeFirewalld(ids: List<String>) {
-        val steps = ids.map(::firewalldRemoval)
-        guard.guarded(FIREWALLD_BACKUP) { root.output(steps.joinToString(" && ")) }
+        guardedSteps(firewalldBackup(ids, added = false), ids.map(::firewalldRemoval))
+    }
+
+    // what a change of entries puts back: each goes where it was, in what runs, in what is kept or in both. A reload of the files would drop
+    // all that only runs, as a port opened until a reboot or the bans of fail2ban, and leave an interface of NetworkManager, which keeps the
+    // zone in its own profile, where the change moved it. A value firewalld does not take fails here, before anything has changed
+    private fun firewalldBackup(ids: List<String>, added: Boolean): LinuxGuard.Backup {
+        val steps = ids.flatMapIndexed { index, id ->
+            val (zone, kind, value) = firewalldEntry(id)
+            fun option(verb: String) = quote(if (value.isEmpty()) "--$verb-$kind" else "--$verb-$kind=$value")
+            listOf("" to "now", " --permanent" to "kept").map { (way, name) ->
+                val tool = "firewall-cmd$way"
+                if (kind == "interface") {
+                    "{ $tool ${quote("--get-zone-of-interface=$value")} > \"\$B/$name$index\" 2>/dev/null || [ \$? = 2 ]; }" to
+                        "if [ -s \"\$1/$name$index\" ]; then $tool --zone=\"\$(cat \"\$1/$name$index\")\" ${option("change")}; else $tool --zone=$zone ${option("remove")}; fi"
+                } else {
+                    "{ $tool --zone=$zone ${option("query")} >/dev/null && touch \"\$B/$name$index\" || [ \$? = 1 ]; }" to
+                        "if [ ${if (added) "! " else ""}-e \"\$1/$name$index\" ]; then $tool --zone=$zone ${option(if (added) "remove" else "add")}; fi"
+                }
+            }
+        }
+        return LinuxGuard.Backup("firewall", steps.joinToString(" && ") { it.first }, steps.joinToString(" && ") { it.second })
     }
 
     private fun firewalldRemoval(id: String): String {
@@ -288,7 +341,9 @@ internal class LinuxFirewall(
 
     private suspend fun setZone(id: String?, changes: Map<String, String?>) {
         val steps = zoneSteps(id.orEmpty(), changes)
-        if (steps.isNotEmpty()) guard.guarded(FIREWALLD_BACKUP) { root.output(steps.joinToString(" && ")) }
+        if (steps.isEmpty()) return
+        val reloads = !changes["target"].isNullOrEmpty()
+        guardedSteps(if (reloads) FIREWALLD_BACKUP else firewalldBackup(listOf("$id|masquerade|"), added = changes["masquerade"] in ValueType.Flag.on), steps)
     }
 
     private fun zoneSteps(id: String, changes: Map<String, String?>): List<String> {
@@ -305,15 +360,38 @@ internal class LinuxFirewall(
 
     private suspend fun setDefaultZone(command: String, arguments: Map<String, String>): List<Item> {
         val zone = arguments["number"].orEmpty().also { require(NAME.matches(it), "zone", it) }
-        guard.guarded(FIREWALLD_BACKUP) { root.output("firewall-cmd --set-default-zone=$zone") }
+        val backup = LinuxGuard.Backup("firewall", "firewall-cmd --get-default-zone > \"\$B/zone\"", "firewall-cmd --set-default-zone=\"\$(cat \"\$1/zone\")\"")
+        guard.guarded(backup) { root.output("firewall-cmd --set-default-zone=$zone") }
         return emptyList()
     }
 
     private suspend fun nft() = parseNftRuleset(root.output("nft -a list ruleset"))
 
+    // only the tables of the change are kept: a whole ruleset put back would take the rules of Docker with it. A copy nft would not load
+    // again stops the change before it begins
+    private suspend fun guardedNft(tables: List<String>, line: String) {
+        val kept = tables.distinct()
+        madeByIptables(kept).firstOrNull()?.let {
+            throw DeviceException(ErrorCategory.Unsupported, "the table $it was made by iptables, which could not read it after an edit with nft: change its rules on the iptables tab")
+        }
+        guard.guarded(LinuxGuard.Backup("firewall", "{ ${nftCopy(kept).joinToString(" && ")}; } > \"\$B/rules\" && nft -c -f \"\$B/rules\"", "nft -f \"\$1/rules\"")) { root.output(line) }
+    }
+
+    // a table that takes the place of itself alone when the copy is loaded
+    private fun nftCopy(tables: List<String>) = tables.map { "echo 'add table $it; delete table $it' && nft list table $it" }
+
+    // iptables has parts of its own in a rule. nft prints them in its words, and iptables, with Docker and fail2ban that work through it,
+    // turns down a table once nft has written them so
+    private suspend fun madeByIptables(tables: List<String>): List<String> =
+        root.output(tables.joinToString("") { "nft --debug=netlink list table $it 2>/dev/null | grep -q '\\[ \\(match\\|target\\) name' && echo '$it'; " } + "true").lines().filter { it.isNotEmpty() }
+
+    // the family and the table of a form, and of a rule or a set by its id
+    private fun nftTable(values: Map<String, String>) = "${values["family"].orEmpty().ifEmpty { "inet" }} ${values["table"]}"
+    private fun nftTable(id: String) = id.split('/').take(2).joinToString(" ")
+
     private suspend fun addNft(values: Map<String, String>): String {
         val line = nftAdding(values)
-        guard.guarded(NFT_BACKUP) { root.output(line) }
+        guardedNft(listOf(nftTable(values)), line)
         return ""
     }
 
@@ -327,7 +405,7 @@ internal class LinuxFirewall(
 
     private suspend fun removeNft(ids: List<String>) {
         val steps = ids.map { id -> nftRule(id).let { (family, table, chain, handle) -> "nft delete rule $family $table $chain handle $handle" } }
-        guard.guarded(NFT_BACKUP) { root.output(steps.joinToString(" && ")) }
+        guardedNft(ids.map { nftTable(it) }, steps.joinToString(" && "))
     }
 
     private fun nftRule(id: String): List<String> {
@@ -344,7 +422,7 @@ internal class LinuxFirewall(
     private suspend fun changeNft(id: String?, changes: Map<String, String?>) {
         val old = nft().second.firstOrNull { it.id == id } ?: throw DeviceException(ErrorCategory.MissingItem, "nftables has no rule $id")
         val line = nftChange(old, changes).ifEmpty { return }
-        guard.guarded(NFT_BACKUP) { root.output(line) }
+        guardedNft(listOf(nftTable(old.id)), line)
     }
 
     private fun nftChange(old: Item, changes: Map<String, String?>): String {
@@ -368,14 +446,14 @@ internal class LinuxFirewall(
             val text = quote(nftText(rule["rule"].orEmpty(), rule["comment"].orEmpty()))
             if (anchor == null) "nft add rule $family $table $chain $text" else "nft insert rule $family $table $chain position ${anchor["handle"]} $text"
         }
-        guard.guarded(NFT_BACKUP) { root.output(steps.joinToString(" && ")) }
+        guardedNft(listOf("$family $table"), steps.joinToString(" && "))
     }
 
     private suspend fun nftSets() = parseNftSets(root.output("nft -a list ruleset"))
 
     private suspend fun addNftSet(values: Map<String, String>): String {
         val line = nftSetAdding(values)
-        guard.guarded(NFT_BACKUP) { root.output(line) }
+        guardedNft(listOf(nftTable(values)), line)
         return ""
     }
 
@@ -410,12 +488,12 @@ internal class LinuxFirewall(
     private suspend fun changeNftSet(id: String?, changes: Map<String, String?>) {
         val old = nftSets().firstOrNull { it.id == id } ?: throw DeviceException(ErrorCategory.MissingItem, "nftables has no set $id")
         val line = nftSetChange(old, changes).ifEmpty { return }
-        guard.guarded(NFT_BACKUP) { root.output(line) }
+        guardedNft(listOf(nftTable(old.id)), line)
     }
 
     private suspend fun removeNftSets(ids: List<String>) {
         val steps = ids.map { id -> "nft delete set ${nftSetId(id).joinToString(" ")}" }
-        guard.guarded(NFT_BACKUP) { root.output(steps.joinToString(" && ")) }
+        guardedNft(ids.map { nftTable(it) }, steps.joinToString(" && "))
     }
 
     private fun nftSetId(id: String): List<String> =
@@ -426,13 +504,25 @@ internal class LinuxFirewall(
 
     private fun elementLine(verb: String, set: List<String>, elements: List<String>) = "nft $verb element ${set.joinToString(" ")} ${quote(elements.joinToString(", ", "{ ", " }"))}"
 
-    // the file the nftables service loads at boot; ufw and firewalld write the ruleset again when they start
+    // the file the nftables service loads at boot; ufw and firewalld write the ruleset again when they start, and what works through iptables
+    // makes its tables again. A flush of the whole ruleset would empty those tables at each reload, and at boot what iptables loaded first.
+    // A file nft would not load leaves the old one, whose copy from before the first save stays beside it
     private suspend fun saveNft(): List<Item> {
         if (ufwOwns()) throw DeviceException(ErrorCategory.Unsupported, "ufw or firewalld keeps the rules of this host and writes them again when it starts")
-        root.output(
-            "for f in /etc/nftables.conf /etc/sysconfig/nftables.conf /etc/nftables.nft; do [ -f \"\$f\" ] && break; done; " +
-                "[ -f \"\$f\" ] || f=/etc/nftables.conf; { echo '#!/usr/sbin/nft -f'; echo 'flush ruleset'; nft list ruleset; } > \"\$f.new\" && mv \"\$f.new\" \"\$f\"",
+        val tables = root.output("nft list tables").lines().map { it.removePrefix("table ").trim() }.filter { it.isNotEmpty() }
+        val own = tables - madeByIptables(tables).toSet()
+        if (own.isEmpty() && tables.isNotEmpty()) throw DeviceException(ErrorCategory.Unsupported, "iptables made every table of this host: they are saved on the iptables tab")
+        return saveForBoot(
+            "s=nftables; for f in /etc/nftables.conf /etc/sysconfig/nftables.conf /etc/nftables.nft; do [ -f \"\$f\" ] && break; done; [ -f \"\$f\" ] || f=/etc/nftables.conf; " +
+                "{ ${(listOf("echo '#!/usr/sbin/nft -f'") + nftCopy(own)).joinToString(" && ")}; } > \"\$f.new\" && nft -c -f \"\$f.new\" && " +
+                "{ [ ! -f \"\$f\" ] || [ -f \"\$f.networkhelm-old\" ] || cp -p \"\$f\" \"\$f.networkhelm-old\"; } && mv \"\$f.new\" \"\$f\" || { rm -f \"\$f.new\"; exit 1; }",
         )
+    }
+
+    // nothing reads the file while the service of the distribution is not there or off, and the rules would be gone after a restart
+    private suspend fun saveForBoot(command: String): List<Item> {
+        val service = root.output("$command && $NOT_AT_BOOT").trim()
+        if (service.isNotEmpty()) throw DeviceException(ErrorCategory.General, "saved, but not loaded at boot: $service is not installed or not enabled")
         return emptyList()
     }
 
@@ -460,7 +550,7 @@ internal class LinuxFirewall(
 
     private suspend fun addRule(family: Family, values: Map<String, String>): String {
         val line = ruleAdding(family, values)
-        guard.guarded(backup(family)) { root.output(line) }
+        guard.guarded(backup(family, values["table"].orEmpty().ifEmpty { "filter" })) { root.output(line) }
         return ""
     }
 
@@ -472,29 +562,25 @@ internal class LinuxFirewall(
         return "${family.tool} -w -t $table $where ${spec(values["rule"].orEmpty())}"
     }
 
-    // the numbers of a chain go down from the last, so each still points at its rule
+    // Docker and fail2ban put their rules above the others at any time, so the numbers are of the rules as they stand now. Those of a
+    // chain go down from the last, and each still points at its rule
     private suspend fun removeRules(family: Family, ids: List<String>) {
-        val rules = ids.map { iptRule(family, it) }.sortedWith(compareBy<Triple<String, String, Int>>({ it.first }, { it.second }).thenByDescending { it.third })
-        guard.guarded(backup(family)) { root.output(rules.joinToString(" && ") { (table, chain, number) -> "${family.tool} -w -t $table -D $chain $number" }) }
-    }
-
-    private fun iptRule(family: Family, id: String): Triple<String, String, Int> {
-        val parts = id.split('/')
-        if (parts.size != 3 || parts[0] !in IPT_TABLES || !NAME.matches(parts[1]) || parts[2].toIntOrNull() == null) throw DeviceException(ErrorCategory.MissingItem, "${family.tool} has no rule $id")
-        return Triple(parts[0], parts[1], parts[2].toInt())
+        val rules = iptables(family).second
+        val gone = ids.map { rules.found(family.tool, it) }.sortedWith(compareBy<Item>({ it["table"] }, { it["chain"] }).thenByDescending { it["number"]?.toInt() })
+        guard.guarded(backup(family)) { root.output(gone.joinToString(" && ") { "${family.tool} -w -t ${it["table"]} -D ${it["chain"]} ${it["number"]}" }) }
     }
 
     private fun spec(rule: String) = words(rule).ifEmpty { throw DeviceException(ErrorCategory.ArgumentValue, "a rule needs its matches and its action, as -p tcp --dport 22 -j ACCEPT") }.joinToString(" ") { quote(it) }
 
     // a rule changed in its chain keeps its place; one sent to another chain goes to its end
     private suspend fun changeRule(family: Family, id: String?, changes: Map<String, String?>) {
-        val old = iptables(family).second.firstOrNull { it.id == id } ?: throw DeviceException(ErrorCategory.MissingItem, "${family.tool} has no rule $id")
+        val old = iptables(family).second.found(family.tool, id)
         val line = ruleChange(family, old, changes).ifEmpty { return }
-        guard.guarded(backup(family)) { root.output(line) }
+        guard.guarded(backup(family, changes["table"])) { root.output(line) }
     }
 
     private fun ruleChange(family: Family, old: Item, changes: Map<String, String?>): String {
-        val (table, chain, number) = iptRule(family, old.id)
+        val (table, chain, number) = listOf("table", "chain", "number").map { old[it].orEmpty() }
         val rule = changes["rule"] ?: old["rule"].orEmpty()
         val newTable = changes["table"]?.ifEmpty { null } ?: table
         val newChain = changes["chain"]?.ifEmpty { null } ?: chain
@@ -511,8 +597,8 @@ internal class LinuxFirewall(
     // the moved rules leave their chain from the last up and come back in their order before the rule they are put above
     private suspend fun moveRules(family: Family, ids: List<String>, before: String?) {
         val rules = iptables(family).second
-        val moved = ids.map { id -> rules.firstOrNull { it.id == id } ?: throw DeviceException(ErrorCategory.MissingItem, "${family.tool} has no rule $id") }
-        val (table, chain) = iptRule(family, moved.first().id)
+        val moved = ids.map { rules.found(family.tool, it) }
+        val (table, chain) = listOf("table", "chain").map { moved.first()[it].orEmpty() }
         val same = rules.filter { it["table"] == table && it["chain"] == chain }
         if (moved.any { it !in same }) throw DeviceException(ErrorCategory.ArgumentValue, "a rule moves within its chain")
         val left = same.filter { it !in moved }
@@ -562,14 +648,19 @@ internal class LinuxFirewall(
         } else {
             listOf("/etc/iptables/rules6-save", "/etc/iptables/ip6tables.rules", "/etc/sysconfig/ip6tables", "/etc/iptables/rules.v6")
         }
-        root.output(
-            "if [ -f /etc/alpine-release ]; then f=$alpine; elif [ -f /etc/arch-release ]; then f=$arch; elif [ -d /etc/sysconfig ]; then f=$redHat; else f=$debian; fi; " +
+        val plugin = if (family.v4) "15-ip4tables" else "25-ip6tables"
+        return saveForBoot(
+            "s=${family.tool}; if [ -f /etc/alpine-release ]; then f=$alpine; elif [ -f /etc/arch-release ]; then f=$arch; elif [ -d /etc/sysconfig ]; then f=$redHat; " +
+                "else f=$debian; s=netfilter-persistent; [ -e /usr/share/netfilter-persistent/plugins.d/$plugin ] || s=iptables-persistent; fi; " +
                 "mkdir -p \"\${f%/*}\" && ${family.tool}-save > \"\$f.new\" && mv \"\$f.new\" \"\$f\"",
         )
-        return emptyList()
     }
 
-    private fun backup(family: Family) = LinuxGuard.Backup("firewall", "${family.tool}-save > \"\$B/rules\"", "${family.tool}-restore < \"\$1/rules\"")
+    // iptables-save leaves out a table nothing has used yet, and what the change puts there would stay: an empty one in the copy takes it out
+    private fun backup(family: Family, table: String? = null): LinuxGuard.Backup {
+        val empty = if (table.isNullOrEmpty()) "" else " && { grep -qx '\\*$table' \"\$B/rules\" || printf '*$table\\nCOMMIT\\n' >> \"\$B/rules\"; }"
+        return LinuxGuard.Backup("firewall", "${family.tool}-save > \"\$B/rules\"$empty", "${family.tool}-restore < \"\$1/rules\"")
+    }
 
     private suspend fun ipsets() = parseIpsetSave(root.output("ipset save"))
 
@@ -622,10 +713,9 @@ internal class LinuxFirewall(
         text.split(IPSET_SEPARATOR).map { it.trim().trimEnd(',') }.filter { it.isNotEmpty() }.onEach { require(IPSET_WORD.matches(it), "elements", it) }
 
     // the service of RHEL saves the sets itself, Alpine loads a file for each set from /etc/ipset.d, the rest the output of ipset save
-    private suspend fun saveIpsets(): List<Item> {
-        root.output(SAVE_IPSETS)
-        return emptyList()
-    }
+    private suspend fun saveIpsets(): List<Item> = saveForBoot(SAVE_IPSETS)
+
+    private fun List<Item>.found(tool: String, id: String?) = firstOrNull { it.id == id } ?: throw DeviceException(ErrorCategory.MissingItem, "$tool has no rule $id")
 
     private fun require(valid: Boolean, field: String, value: String) {
         if (!valid) throw DeviceException(ErrorCategory.ArgumentValue, "$field: $value is not a value it takes")
@@ -640,7 +730,6 @@ internal class LinuxFirewall(
         val TARGETS = listOf("default", "ACCEPT", "DROP", "%%REJECT%%")
         val NFT_FAMILIES = listOf("inet", "ip", "ip6", "arp", "bridge", "netdev")
         val IPT_TABLES = listOf("filter", "nat", "mangle", "raw", "security")
-        val NFT_BACKUP = LinuxGuard.Backup("firewall", "nft list ruleset > \"\$B/rules\"", "{ echo 'flush ruleset'; cat \"\$1/rules\"; } | nft -f -")
 
         // the sets there now are emptied and the gone ones made again before the elements come back. Only the missing ones are created:
         // a set whose hash grew since would refuse its old create line and stop the restore
@@ -733,12 +822,17 @@ internal class LinuxFirewall(
         val IPSET_NAME = Regex("[A-Za-z0-9_.@:-]{1,31}")
         val IPSET_WORD = Regex("[A-Za-z0-9_.:/,@-]+")
         val IPSET_SEPARATOR = Regex(",?\\s+")
-        val SAVE_IPSETS = $$"""if [ -x /usr/libexec/ipset/ipset.start-stop ]; then /usr/libexec/ipset/ipset.start-stop save; """ +
+        val SAVE_IPSETS = $$"""s=ipset; if [ -x /usr/libexec/ipset/ipset.start-stop ]; then /usr/libexec/ipset/ipset.start-stop save; """ +
             $$"""elif [ -f /etc/alpine-release ]; then mkdir -p /etc/ipset.d && ipset save | awk -v d=/etc/ipset.d '$1 == "create" { if (f) close(f); f = d "/" $2 } """ +
             $$"""{ sub(/^[a-z]+ [^ ]+ /, ""); print > f }' && for f in /etc/ipset.d/*; do """ +
             $$"""if [ -f "$f" ] && ! ipset -n list "${f##*/}" >/dev/null 2>&1; then rm -f "$f"; fi; done; """ +
-            $$"""else if [ -f /etc/arch-release ]; then f=/etc/ipset.conf; elif [ -d /etc/sysconfig ]; then f=/etc/sysconfig/ipset; else f=/etc/iptables/ipsets; fi; """ +
+            $$"""else if [ -f /etc/arch-release ]; then f=/etc/ipset.conf; elif [ -d /etc/sysconfig ]; then f=/etc/sysconfig/ipset; """ +
+            $$"""else f=/etc/iptables/ipsets; s=netfilter-persistent; [ -e /usr/share/netfilter-persistent/plugins.d/10-ipset ] || s=ipset-persistent; fi; """ +
             $$"""mkdir -p "${f%/*}" && ipset save > "$f.new" && mv "$f.new" "$f"; fi"""
+
+        // prints the service s when it does not start at boot; a host with neither systemd nor OpenRC has nothing to ask
+        val NOT_AT_BOOT = $$"""{ if [ -d /run/systemd/system ]; then systemctl is-enabled -q "$s" 2>/dev/null; """ +
+            $$"""elif command -v rc-update >/dev/null 2>&1; then rc-update show 2>/dev/null | grep -q "^ *$s |"; fi || echo "$s"; }"""
     }
 }
 
@@ -747,24 +841,27 @@ internal class FirewalldZone(val name: String, val default: Boolean, val active:
 private const val SECTION = "--nh-section--"
 
 // ### tuple ### allow tcp 80 0.0.0.0/0 1000:2000 192.0.2.0/24 in_eth0 comment=72642062: action, protocol, port and address of the
-// destination, port and address of the source, the application profiles if any, the direction with the interface
+// destination, port and address of the source, the application profiles if any, the direction with the interface. The tuple is the id: a
+// number goes to another rule once one comes in above
 internal fun parseUfwTuples(v4: String, v6: String): List<Item> {
     fun tuples(text: String, six: Boolean) = text.lines().filter { it.startsWith("### tuple ### ") }.map { it.removePrefix("### tuple ### ").trim().split(' ') to six }
-    return (tuples(v4, false) + tuples(v6, true)).mapIndexed { index, (all, six) ->
+    // a profile with ports of two protocols, as Samba, has a tuple for each, and ufw counts them as one rule
+    val rules = (tuples(v4, false) + tuples(v6, true)).withIndex().groupBy { (index, tuple) -> ufwProfile(tuple.first) ?: index }.values.map { same -> same.map { it.value } }
+    return rules.mapIndexed { index, same ->
+        val (all, six) = same.first()
         val comment = all.lastOrNull()?.takeIf { it.startsWith("comment=") }
         val words = if (comment != null) all.dropLast(1) else all
         val apps = words.size >= 9
         val way = words.getOrElse(if (apps) 8 else 6) { "in" }
         fun any(value: String) = value.takeIf { it != "any" && it != "-" && it != "0.0.0.0/0" && it != "::/0" }.orEmpty()
         val faces = way.split('!').filter { '_' in it }
-        val number = "${index + 1}"
         Item(
-            number,
+            words.joinToString(" "),
             linkedMapOf(
-                "number" to number,
+                "number" to "${index + 1}",
                 "action" to words[0].removePrefix("route:"),
                 "direction" to if (words[0].startsWith("route:")) "route" else way.substringBefore('_'),
-                "protocol" to any(words.getOrElse(1) { "" }),
+                "protocol" to same.map { (tuple, _) -> any(tuple.getOrElse(1) { "" }) }.filter { it.isNotEmpty() }.distinct().joinToString(", "),
                 "to" to any(words.getOrElse(3) { "" }),
                 "to-port" to (if (apps) any(words[6]) else "").ifEmpty { any(words.getOrElse(2) { "" }) },
                 "from" to any(words.getOrElse(5) { "" }),
@@ -777,31 +874,43 @@ internal fun parseUfwTuples(v4: String, v6: String): List<Item> {
     }
 }
 
+// what ufw knows a rule of a profile by: the profile or the port at each end, the addresses and the way with its interfaces
+private fun ufwProfile(tuple: List<String>): List<String>? {
+    val words = tuple.filterNot { it.startsWith("comment=") }
+    if (words.size < 9) return null
+    return listOf(words[6].takeIf { it != "-" } ?: words[2], words[3], words[7].takeIf { it != "-" } ?: words[4], words[5], words[8])
+}
+
 internal fun parseFirewalldZones(text: String): List<FirewalldZone> {
     val zones = mutableListOf<FirewalldZone>()
     var name: String? = null
     var flags = ""
     val values = linkedMapOf<String, String>()
-    val rich = mutableListOf<String>()
+    // the port forwards and the rich rules, which come a line each below their name
+    val listed = mutableListOf<Pair<String, String>>()
+    var key = ""
     fun close() {
         val zone = name ?: return
-        val entries = values.filterKeys { it in FIREWALLD_KINDS && it != "rich rules" }.flatMap { (key, value) ->
+        val entries = values.filterKeys { it in FIREWALLD_KINDS }.flatMap { (key, value) ->
             value.split(' ').filter { it.isNotEmpty() }.map { FIREWALLD_KINDS.getValue(key) to it }
-        } + rich.map { "rich-rule" to it }
+        } + listed
         zones += FirewalldZone(zone, "default" in flags, "active" in flags, values.toMap(), entries)
         values.clear()
-        rich.clear()
+        listed.clear()
     }
     for (line in text.lines()) {
         when {
             line.isBlank() -> Unit
-            line.startsWith("\t") -> rich += line.trim()
+            line.startsWith("\t") -> FIREWALLD_KINDS[key]?.let { listed += it to line.trim() }
             !line.startsWith(" ") -> {
                 close()
                 name = line.substringBefore(" (").trim()
                 flags = line.substringAfter(" (", "").substringBefore(')')
             }
-            ':' in line -> values[line.substringBefore(':').trim()] = line.substringAfter(':').trim()
+            ':' in line -> {
+                key = line.substringBefore(':').trim()
+                values[key] = line.substringAfter(':').trim()
+            }
         }
     }
     close()
@@ -961,6 +1070,7 @@ internal fun parseIptablesSave(text: String): Pair<List<Item>, List<Item>> {
     val rules = mutableListOf<Item>()
     var table = ""
     val numbers = mutableMapOf<String, Int>()
+    val seen = HashMap<String, Int>()
     for (line in text.lines()) {
         when {
             line.startsWith("*") -> table = line.drop(1).trim()
@@ -979,6 +1089,9 @@ internal fun parseIptablesSave(text: String): Pair<List<Item>, List<Item>> {
                 val rule = spec.substringAfter(' ', "")
                 val number = (numbers["$table/$chain"] ?: 0) + 1
                 numbers["$table/$chain"] = number
+                val key = "$table/$chain/$rule"
+                val count = (seen[key] ?: 0) + 1
+                seen[key] = count
                 chains["$table/$chain"]?.set("rules", "$number")
                 val parts = try {
                     words(rule)
@@ -987,7 +1100,7 @@ internal fun parseIptablesSave(text: String): Pair<List<Item>, List<Item>> {
                 }
                 fun after(option: String) = parts.indexOf(option).takeIf { it >= 0 }?.let { parts.getOrNull(it + 1) }.orEmpty()
                 rules += Item(
-                    "$table/$chain/$number",
+                    if (count == 1) key else "$key#$count",
                     linkedMapOf(
                         "table" to table, "chain" to chain, "number" to "$number", "rule" to rule, "target" to after("-j").ifEmpty { after("-g") },
                         "comment" to after("--comment"), "packets" to counters.getOrElse(0) { "" }, "bytes" to counters.getOrElse(1) { "" },

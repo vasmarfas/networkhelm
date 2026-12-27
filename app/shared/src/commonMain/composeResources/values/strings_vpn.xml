@@ -46,6 +46,7 @@
     <string name="vpn_error_ovpn_password_break">the password may hold no line break</string>
     <string name="vpn_error_user_exists">the host has a VPN user %1$s already</string>
     <string name="vpn_error_no_user">the host has no VPN user %1$s</string>
+    <string name="vpn_error_no_limit">a rate limit needs an address in a tunnel of WireGuard</string>
     <string name="vpn_error_collector_runner">the host has neither systemd nor the crontabs of cron for the collector</string>
     <string name="vpn_error_collector_command">the collector has no command %1$s</string>
     <string name="vpn_error_ipsec_exists">the host has an IPsec connection %1$s already</string>
@@ -62,7 +63,7 @@
     <string name="vpn_error_ipsec_client_kept">%1$s is a client connection, which its tab keeps</string>
     <string name="vpn_error_openconnect_exists">the host has an OpenConnect connection %1$s already</string>
     <string name="vpn_error_openconnect_no_connection">the host has no OpenConnect connection %1$s</string>
-    <string name="vpn_error_no_device">%1$s made no device %2$s in 20 s</string>
+    <string name="vpn_error_no_address">%1$s got no address for %2$s in 20 s</string>
     <string name="vpn_error_geneve_nm">this change lasts until a reboot: NetworkManager keeps no GENEVE tunnel</string>
     <string name="vpn_error_geneve_netplan">this change lasts until a reboot: netplan keeps no GENEVE tunnel</string>
     <string name="vpn_error_ts_no_peer">the tailnet has no peer %1$s</string>

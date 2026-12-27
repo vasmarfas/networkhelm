@@ -21,7 +21,7 @@ class LinuxDockerSystemTest {
 
     // root is the login, and the guard keeps its folder and answers after the change
     private fun host(vararg answers: Pair<String, ByteArray>, commands: List<Pair<String, ExecResult>> = emptyList(), tool: String = "docker") = DockerHost(
-        listOf("$tool system dial-stdio </dev/null" to ok(), "date +%z" to ok("+0300\n"), "id -u" to ok("0\n"), "B=" to ok("4242 /tmp/networkhelm-docker.k3Jd9a\n"), "true" to ok()) +
+        listOf("$tool system dial-stdio </dev/null" to ok(), "date +%z" to ok("+0300\n"), "id -u" to ok("0\n"), "B=" to ok("4242 /tmp/networkhelm-docker.k3Jd9a\n"), "kill 4242" to ok(), "true" to ok()) +
             commands,
     ) { DockerEngine(listOf("GET /version " to engineAnswer(VERSION)) + answers) }
 
@@ -75,10 +75,16 @@ class LinuxDockerSystemTest {
         val install = assertNotNull(docker(fresh, setOf("apt-get", "systemctl")).tables.getValue("container-engine").run)
         assertEquals("apt said\nsystemctl said", install("install", mapOf("numbers" to "docker,compose")).single()["output"])
         assertEquals(
-            listOf("DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 install 'docker.io' 'docker-compose-v2' 2>&1"),
+            listOf("DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold install 'docker.io' 'docker-compose-v2' 2>&1"),
             fresh.ran.filter { it.startsWith("DEBIAN_FRONTEND=") },
         )
         assertTrue(fresh.ran.last().startsWith("if command -v systemctl >/dev/null 2>&1; then systemctl enable --now docker; else rc-update add docker default"))
+
+        // Podman of Alpine 3.25 says Cgroups v1 not supported until the service cgroups has mounted them
+        val alpine = host(commands = listOf("[ ! -f /etc/os-release ]" to ok("--nh-os-- alpine\n"), "apk " to ok("apk said\n"), "rc-update add cgroups default && " to ok("cgroups said\n")))
+        val podman = assertNotNull(docker(alpine, setOf("apk", "rc-service")).tables.getValue("container-engine").run)
+        assertEquals("apk said\ncgroups said", podman("install", mapOf("numbers" to "podman")).single()["output"])
+        assertEquals("rc-update add cgroups default && rc-service cgroups start 2>&1", alpine.ran.last())
 
         // Docker that is there already is left as it runs; the rows of Compose v1 and of podman-docker have nothing to install
         val vps = host(commands = listOf("[ ! -f /etc/os-release ]" to ok(UBUNTU_COMPOSE_V1), "DEBIAN_FRONTEND=" to ok("apt said\n")))

@@ -131,7 +131,7 @@ class CopyTest {
         picture("copy-row-menu")
         onNodeWithText("Copy as command").performClick()
         waitUntil(timeoutMillis = 5_000) { clip.entry != null }
-        assertEquals("/ip firewall filter add chain=input action=drop disabled=true", runBlocking { clip.readText() })
+        assertEquals("/ip firewall filter add chain=input action=drop disabled=yes", runBlocking { clip.readText() })
 
         assertEquals("/ip firewall filter add chain=forward protocol=tcp dst-port=443 comment=web", copiedBy(clip, "Copy as command"))
         assertEquals("/ip firewall filter\nadd chain=forward protocol=tcp dst-port=443 comment=web", copiedBy(clip, "Copy as script"))

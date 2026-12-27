@@ -46,9 +46,8 @@ import kotlinx.serialization.SerializationException
 import kotlin.random.Random
 
 private val BOOLEAN = Regex("invalid value of (\\S+), must be either yes or no")
-private val REFUSAL = Regex("^bad (?:parameter|command name) (\\S+)")
+private val REFUSAL = Regex("^(?:bad (?:parameter|command name)|input does not match any value of) (\\S+)")
 private const val UNKNOWN_FIELD = "input does not match any value of value-name"
-private const val PROFILE = "/tool/profile"
 internal const val LINE_LIMIT = 16_000
 
 // RouterOS 6 redraws the line after every key, so a line of n characters costs about n squared
@@ -57,6 +56,21 @@ private const val ROUND_MILLIS = 1_000L
 private const val LONGEST_WAIT_MILLIS = 30_000L
 private const val SHARED_MOST = 40
 private const val CRASHED = "Console has crashed"
+
+// numbers under a scale of which the schema says nothing
+private val SCALES = mapOf(
+    "/queue/tree" to mapOf("bucket-size" to 1_000),
+    "/routing/stats/memory" to mapOf("object-size" to 1_000, "page-slack" to 1_000),
+    "/tool/netwatch" to mapOf("loss-percent" to 10),
+)
+
+// the figures of a command that the console writes as whole numbers under a scale and the API as decimal ones
+private val FIGURES = mapOf(
+    "/tool/profile" to mapOf("usage" to 10),
+    "/tool/sniffer/quick" to mapOf("time" to 1_000_000),
+    "/tool/traceroute" to listOf("last", "avg", "best", "worst", "std-dev", "loss").associateWith { 10 },
+)
+private const val NO_ANSWER = "4294967295"
 
 // every console is a login of its own, and a server of RADIUS may count them against the sessions it allows an account
 const val CONSOLES = 4
@@ -83,10 +97,13 @@ class ConsoleClient internal constructor(
     // the switches of each menu and command, as the schema tells them
     private val switches = MutableStateFlow(emptyMap<String, Set<String>>())
 
-    // a settings menu has no rows to find
+    // the states of the rows of each menu that this router prints only by their names
+    private val states = MutableStateFlow(emptyMap<String, Set<String>>())
+
+    // a settings menu has no rows to find, and an advertised route found gives nothing but its id
     private val refused = MutableStateFlow(
         if (dialect == Dialect.Classic) {
-            listOf("/system resource", "/system identity", "/system clock", "/system license", "/system device-mode", "/system package update", "/ip dns").associateWith { setOf(FIND) }
+            listOf("/system resource", "/system identity", "/system clock", "/system license", "/system device-mode", "/system package update", "/ip dns", ADVERTISEMENTS).associateWith { setOf(FIND) }
         } else emptyMap(),
     )
     private val tables = BigTables(earlyPreview = dialect == Dialect.Classic, shortPages = shortPages && dialect == Dialect.Classic)
@@ -108,6 +125,7 @@ class ConsoleClient internal constructor(
     private var leaders = 0
     private val separator = "rds" + Random.nextInt(1 shl 30).toString(36)
     private val joint = "; :put \"$separator\"; "
+    private val limit = if (dialect == Dialect.Classic) CLASSIC_LINE_LIMIT else LINE_LIMIT
 
     override val status: Flow<LinkState> = link.asStateFlow()
 
@@ -201,6 +219,15 @@ class ConsoleClient internal constructor(
             call = translate(words, portion)
             answer = run(call, heavy)
         }
+        // the older consoles describe no menu: the line stops at the sign of fib=yes, where the word takes no value
+        while (!answer.ok && answer.word?.endsWith('=') == true) {
+            val name = answer.word.orEmpty().dropLast(1)
+            val menu = words.first().substringBeforeLast('/')
+            if (name in switches.value[menu].orEmpty()) break
+            switches.update { it + (menu to it[menu].orEmpty() + name) }
+            call = translate(words, portion)
+            answer = run(call, heavy)
+        }
         while (!answer.ok) {
             val last = answer.text.substringAfterLast('\n')
             val menu = call.menu
@@ -212,18 +239,24 @@ class ConsoleClient internal constructor(
                     refused.update { it + (menu to it[menu].orEmpty() + word) }
                     translate(words, portion)
                 }
-                last.startsWith(AS_VALUE) -> call.fallback ?: break
+                stopped == AS_VALUE -> call.fallback ?: if (dialect == Dialect.Classic) throw unavailable(words.first().substringAfterLast('/')) else break
                 else -> break
             }
             answer = run(call, heavy)
         }
-        if (!answer.ok) throw trap(answer.text.ifBlank { "the console gave no answer" }.let { if (call.probe) probed(it) else it })
+        if (!answer.ok) {
+            val refusal = trap(answer.text.ifBlank { "the console gave no answer" })
+            if (!call.probe) throw refusal
+            val said = probed(refusal.message.orEmpty())
+            val command = refusal.category in 0..1 && !said.startsWith("no such") && call.fallback?.let { trap(run(it).text).category } == 0
+            throw trap(if (command) "no such command" else said)
+        }
         return result(call, answer.text)
     }
 
     private fun translate(words: List<String>, portion: IntRange? = null) = try {
         when (dialect) {
-            Dialect.Serialize -> consoleCall(words, yesNo.value, refused.value, encoding, portion, switches.value)
+            Dialect.Serialize -> consoleCall(words, yesNo.value, refused.value, encoding, portion, switches.value, states.value)
             Dialect.Classic -> classicCall(words, yesNo.value, refused.value, encoding, portion, switches.value)
         }
     } catch (e: IllegalArgumentException) {
@@ -233,14 +266,13 @@ class ConsoleClient internal constructor(
     override fun command(words: List<String>, sent: CompletableDeferred<Unit>?): Flow<ApiReply> = flow {
         if (words.first().endsWith("/listen")) throw ApiTrapException(null, "listen is not available over the console")
         sent?.complete(Unit)
-        val stream = rounds(words) { asked -> call(asked).rows.map { row -> if (words.first() == PROFILE) percents(row) else row } }
+        val stream = rounds(words) { asked -> call(asked).rows.map { figures(words.first(), it) } }
         if (stream == null) call(words).rows.forEach { emit(ApiReply("!re", it, null)) } else emitAll(stream)
     }
 
-    // the console writes the usage of profile in tenths of a percent, the API in percents
-    private fun percents(row: Map<String, String>): Map<String, String> {
-        val tenths = row["usage"]?.toIntOrNull() ?: return row
-        return row + ("usage" to if (tenths % 10 == 0) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}")
+    private fun figures(command: String, row: Map<String, String>): Map<String, String> {
+        val scales = FIGURES[command] ?: return row
+        return row.mapValues { (name, value) -> scales[name]?.let { if (value == NO_ANSWER) "timeout" else unscaled(value, it) } ?: value }
     }
 
     // a watch outlives a lost console, as it does a lost connection of the API
@@ -266,7 +298,8 @@ class ConsoleClient internal constructor(
     internal suspend fun keep() {
         var wait = ROUND_MILLIS
         while (withTimeoutOrNull(wait) { link.first { it == LinkState.Closed } } == null) {
-            if (!alive()) held.value?.let(::forget)
+            // the connection may have been opened again since the last round, and the console of Safe Mode stayed with the old one
+            held.value?.let { if (!alive() || !it.connected) forget(it) }
             if (link.value == LinkState.Up) {
                 wait = ROUND_MILLIS
                 if (!alive()) lost(ApiConnectionClosedException("the connection went down"))
@@ -300,7 +333,6 @@ class ConsoleClient internal constructor(
     private suspend fun undoable(): Int = call(listOf("/system/history/print", "=count-only=", "?floating-undo=true")).done["ret"]?.toIntOrNull() ?: 0
 
     private suspend fun run(call: ConsoleCall, heavy: Boolean = false): Answer {
-        val limit = if (dialect == Dialect.Classic) CLASSIC_LINE_LIMIT else LINE_LIMIT
         if (call.line.length > limit) throw DeviceException(ErrorCategory.ArgumentValue, "the line for the console is ${call.line.length} characters long, longer than the $limit that this router takes")
         if (encoding == ApiEncoding.Windows1251) {
             try {
@@ -393,7 +425,7 @@ class ConsoleClient internal constructor(
         var count = 0
         while (count < minOf(waiting.size, SHARED_MOST)) {
             length += waiting[count].call.line.length + joint.length
-            if (count > 0 && length > LINE_LIMIT) break
+            if (count > 0 && length > limit) break
             count++
         }
         return waiting.take(count).also { waiting.subList(0, count).clear() }
@@ -401,7 +433,7 @@ class ConsoleClient internal constructor(
 
     private suspend fun together(console: ConsoleTerminal, taken: List<Shared>) {
         try {
-            val answer = ask(console, ConsoleCall(taken.joinToString(joint) { it.call.line }, Reply.Rows))
+            val answer = ask(console, ConsoleCall(taken.joinToString(joint) { it.call.line }, Reply.Rows, quick = taken.all { it.call.quick }))
             if (taken.size == 1) {
                 taken.single().answer.complete(answer)
                 return
@@ -462,12 +494,12 @@ class ConsoleClient internal constructor(
             } catch (e: SerializationException) {
                 throw DeviceException(ErrorCategory.Api, "the router answered with something other than rows")
             }
-            ApiResult(asked(call, unscaled(call.menu, rows)), emptyMap())
+            ApiResult(asked(call, printed(call.menu.orEmpty(), rows)), emptyMap())
         }
         Reply.Records -> {
-            val printed = records(text)
-            yesNo.update { it + printed.flags }
-            ApiResult(asked(call, printed.rows), emptyMap())
+            val read = records(text)
+            yesNo.update { it + read.flags }
+            ApiResult(asked(call, printed(call.menu.orEmpty().replace(' ', '/'), read.rows)), emptyMap())
         }
         Reply.Pairs -> ApiResult(pairs(text), emptyMap())
         Reply.Ping -> ApiResult(pingRows(text), emptyMap())
@@ -488,9 +520,15 @@ class ConsoleClient internal constructor(
         if (names.isNotEmpty()) switches.update { it + ("/" + menu.segments.joinToString("/") to names) }
     }
 
-    private fun unscaled(menu: String?, rows: List<Map<String, String>>): List<Map<String, String>> {
-        val fields = scales.value[menu] ?: return rows
-        return rows.map { row -> row.mapValues { (name, value) -> fields[name]?.let { scale -> unscaled(value, scale) } ?: value } }
+    fun states(menu: MenuPath, names: Set<String>) {
+        if (names.isNotEmpty()) states.update { it + ("/" + menu.segments.joinToString("/") to names) }
+    }
+
+    private fun printed(menu: String, rows: List<Map<String, String>>): List<Map<String, String>> {
+        // get of RouterOS 6 gives a decimal number as it is
+        val fields = (if (dialect == Dialect.Classic) emptyMap() else scales.value[menu].orEmpty()) + SCALES[menu].orEmpty()
+        fun own(name: String, value: String) = fields[name]?.let { scale -> unscaled(value, scale) } ?: word(menu, name, value)
+        return rows.map { row -> if (row.all { (name, value) -> own(name, value) == null }) row else row.mapValues { (name, value) -> own(name, value) ?: value } }
     }
 
     private fun asked(call: ConsoleCall, rows: List<Map<String, String>>) =

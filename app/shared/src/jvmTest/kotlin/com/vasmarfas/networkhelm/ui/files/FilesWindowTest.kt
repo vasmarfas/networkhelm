@@ -1,6 +1,7 @@
 package com.vasmarfas.networkhelm.ui.files
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -8,6 +9,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.doubleClick
@@ -305,6 +307,15 @@ class FilesWindowTest {
     }
 
     @Test
+    fun aListAtItsTopShowsTheNewFirstFilesAfterASort() = runDesktopComposeUiTest(1100, 700) {
+        val many = List(100) { Item("*${it + 1}", mapOf("name" to "log-%03d.txt".format(it), "type" to ".txt file", "size" to "${100 - it}")) }
+        window(FakeRouter(mapOf("file" to many), ssh = Ssh(Sftp())), "log-000.txt")
+        onNodeWithText("Size").performClick()
+        waitForIdle()
+        onNodeWithTag("row-log-099.txt").assertIsDisplayed()
+    }
+
+    @Test
     fun theFilterShowsMatchesWithTheWayToThemOpen() = runDesktopComposeUiTest(1100, 700) {
         window(FakeRouter(mapOf("file" to files), ssh = Ssh(Sftp())))
         onNodeWithTag("find").performTextInput("dark")
@@ -330,6 +341,46 @@ class FilesWindowTest {
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Saved")).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(1, tab.files.size)
         onNodeWithTag("file-via").assertExists()
+    }
+
+    @Test
+    fun aDoubleClickOpensTheFileTheEdgeCuts() = runDesktopComposeUiTest(1100, 700) {
+        val notes = List(60) { Item("*${it + 100}", mapOf("name" to "note-%02d".format(it), "type" to "file", "size" to "10")) }
+        val router = FakeRouter(mapOf("file" to notes), ssh = Ssh(Sftp()), fileTexts = notes.associate { it.id to "contents of ${it["name"]}" })
+        window(router, "note-00")
+        // the line about the chosen one takes its room first
+        onNodeWithText("note-00").performClick()
+        waitForIdle()
+        val edge = onNodeWithTag("tree").fetchSemanticsNode().boundsInRoot.bottom - 2
+        val cut = notes.map { it["name"].orEmpty() }.last { name -> onAllNodes(hasTestTag("row-$name")).fetchSemanticsNodes().any { it.positionInRoot.y < edge } }
+        onNodeWithTag("tree").performMouseInput { doubleClick(Offset(60f, height - 2f)) }
+        waitUntil(timeoutMillis = 5_000) { shown("contents of $cut") }
+    }
+
+    @Test
+    fun aFileDownloadedAfterItIsSavedIsTheSavedOne() = runDesktopComposeUiTest(1100, 700) {
+        Locale.setDefault(Locale.ENGLISH)
+        val kept = mutableListOf<String>()
+        val exchange = object : FileExchange {
+            override suspend fun pick() = emptyList<LocalFile>()
+            override suspend fun save(name: String, bytes: ByteArray) = kept.add("$name: ${bytes.decodeToString()}")
+        }
+        val router = FakeRouter(mapOf("file" to files), ssh = Ssh(Sftp()), fileTexts = mapOf("*1" to "contents of /rc.local"))
+        val storage = MemoryStorage()
+        val tab = RouterTab(router, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        setContent { NetworkHelmTheme(dark = true) { CompositionLocalProvider(LocalFileExchange provides exchange) { MainScreen(tab, onDisconnect = {}) } } }
+        tab.open(MenuEntry("Files", "file"))
+        waitUntil(timeoutMillis = 5_000) { shown("rc.local") }
+        onNodeWithText("rc.local").performMouseInput { doubleClick() }
+        waitUntil(timeoutMillis = 5_000) { shown("contents of /rc.local") }
+        onNodeWithTag("editor-text").performTextInput("rd-test ")
+        onNodeWithTag("file-download").performClick()
+        waitUntil(timeoutMillis = 5_000) { kept.isNotEmpty() }
+        onNodeWithTag("file-save").performClick()
+        waitUntil(timeoutMillis = 5_000) { shown("Saved") }
+        onNodeWithTag("file-download").performClick()
+        waitUntil(timeoutMillis = 5_000) { kept.size == 2 }
+        assertEquals(listOf("rc.local: contents of /rc.local", "rc.local: rd-test contents of /rc.local"), kept)
     }
 
     @Test

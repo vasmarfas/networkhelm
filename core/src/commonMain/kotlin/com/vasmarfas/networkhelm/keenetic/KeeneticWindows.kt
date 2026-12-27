@@ -1073,7 +1073,7 @@ internal class Firewall(private val api: KeeneticCall, private val words: () -> 
         val direction = values["direction"]?.ifEmpty { null } ?: "in"
         if (face.isEmpty()) throw DeviceException(ErrorCategory.ArgumentValue, "a rule needs the interface whose traffic it filters")
         val rules = read()
-        val acl = rules.firstOrNull { it["interface"] == face && it["direction"] == direction }?.get("acl") ?: "_WEBADMIN_$face"
+        val acl = rules.firstOrNull { it["interface"] == face && it["direction"] == direction }?.get("acl") ?: newList(face, direction, rules)
         val place = rules.count { it["acl"] == acl }
         api.post(listOfNotNull(JsonObject(mapOf("access-list" to JsonObject(mapOf<String, JsonElement>("acl" to JsonPrimitive(acl)) + match(values)))), binding(face, acl, direction).takeIf { rules.none { it["acl"] == acl && it["interface"] == face } }))
         api.send(extras(acl, place, values, emptyMap()))
@@ -1167,6 +1167,10 @@ internal class Firewall(private val api: KeeneticCall, private val words: () -> 
         val PROTOCOLS = linkedMapOf("tcp" to "TCP", "udp" to "UDP", "icmp" to "ICMP", "esp" to "ESP", "gre" to "GRE", "ip" to "IPv4", "ipip" to "IPIP")
     }
 }
+
+// a list is bound to one direction, so the rules of the other one go to a list of their own beside that of the web interface
+internal fun newList(face: String, direction: String, rules: List<Item>): String =
+    "_WEBADMIN_$face".let { own -> if (rules.any { it["acl"] == own }) "${own}_$direction" else own }
 
 // 0.0.0.0 with 0.0.0.0 is any address; a contiguous mask goes as a prefix, any other as it is
 internal fun network(address: String?, mask: String?): String {

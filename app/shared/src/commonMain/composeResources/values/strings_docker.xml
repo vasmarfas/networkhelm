@@ -168,7 +168,7 @@
     <string name="docker_events_none_filter">No event matches the filter.</string>
     <string name="docker_daemon_save">Save and Restart Docker</string>
     <string name="docker_daemon_hint">dockerd --validate checks the file before Docker restarts.</string>
-    <string name="docker_daemon_question">Docker restarts with the new daemon.json, and its containers with it. If this session or a new login fails after the restart, or Docker does not come back in half a minute, the old file returns and Docker restarts again. Go on?</string>
+    <string name="docker_daemon_question">Docker restarts with the new daemon.json. Its containers stop, and only those with a restart policy start again. If this session or a new login fails after the restart, or Docker does not come back in half a minute, the old file returns and Docker restarts again. Go on?</string>
     <string name="docker_daemon_done">Docker runs with the new daemon.json.</string>
     <string name="docker_registries_server">Registry</string>
     <string name="docker_registries_login">Login</string>

@@ -69,8 +69,10 @@ internal class LinuxDocker(
         val rows = engines().filter { it.id in chosen && it["packages"].orEmpty().isNotEmpty() }
         if (rows.isEmpty()) throw DeviceException(ErrorCategory.ArgumentValue, "the rows chosen have nothing to install")
         val said = packages.install(rows.flatMap { it["packages"].orEmpty().split(' ') })
-        val started = if (rows.any { it.id == "docker" && it["installed"] == "false" }) checked(root.exec("$START 2>&1")).trim() else ""
-        return listOf(Item("", mapOf("output" to listOf(said, started).filter { it.isNotEmpty() }.joinToString("\n"))))
+        val fresh = rows.filter { it["installed"] == "false" }.map { it.id }
+        val starts = listOfNotNull(START.takeIf { "docker" in fresh }, CGROUPS.takeIf { "podman" in fresh && "rc-service" in tools() })
+        val started = starts.map { checked(root.exec("$it 2>&1")).trim() }
+        return listOf(Item("", mapOf("output" to (listOf(said) + started).filter { it.isNotEmpty() }.joinToString("\n"))))
     }
 }
 
@@ -93,6 +95,9 @@ private val OTHER_DISTRIBUTION = "docker" to "docker-compose"
 
 // systemd, or OpenRC on Alpine
 private const val START = "if command -v systemctl >/dev/null 2>&1; then systemctl enable --now docker; else rc-update add docker default && rc-service docker start; fi"
+
+// Podman runs nothing without the control groups, and on Alpine a service that is off mounts them. Docker brings it up with itself
+private const val CGROUPS = "rc-update add cgroups default && rc-service cgroups start"
 
 // the login reads what is installed: the version of each engine and what the first Compose that answers says of its version, the plugin
 // before the program

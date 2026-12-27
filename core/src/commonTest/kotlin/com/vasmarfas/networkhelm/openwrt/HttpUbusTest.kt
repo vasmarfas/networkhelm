@@ -25,6 +25,9 @@ class HttpUbusTest {
 
     private val denied = "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32002,\"message\":\"Access denied\"}}"
 
+    // what uhttpd of OpenWrt 25.12 answers to a subscription the session may not have
+    private val refused = "{\"code\":-13,\"message\":\"Permission denied\"}"
+
     private val access = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[0,{\"access\":true}]}"
 
     private val done = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[0,{}]}"
@@ -154,7 +157,7 @@ class HttpUbusTest {
 
     @Test
     fun aSubscriptionTheAclDoesNotAllowIsDenied() = runTest {
-        val server = Server(login("0a"), ok(denied), ok(access))
+        val server = Server(login("0a"), ok(refused), ok(access))
         val subscription = HttpUbus("192.0.2.1", "root", "secret", server::open).subscribe("log")
         assertEquals(UbusStatus.PERMISSION_DENIED, assertFailsWith<UbusException> { subscription.toList() }.status)
         assertTrue(server.opened[1].written.contains("Authorization: Bearer 0a\r\n"))
@@ -165,7 +168,7 @@ class HttpUbusTest {
     @Test
     fun aSubscriptionOfALapsedSessionIsMadeAgainAfterANewLogin() = runTest {
         val events = CannedStream("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\nevent: message\ndata: {\"msg\":\"rd-test\"}\n\n")
-        val server = Server(login("0a"), ok(denied), ok(denied), login("0b"), events)
+        val server = Server(login("0a"), ok(refused), ok(denied), login("0b"), events)
         val notifications = HttpUbus("192.0.2.1", "root", "secret", server::open).subscribe("log").toList()
         assertEquals("rd-test", notifications.single()["message"]?.jsonObject?.get("msg")?.jsonPrimitive?.content)
         assertTrue(events.written.contains("Authorization: Bearer 0b\r\n"))

@@ -138,6 +138,9 @@ internal class LinuxVpnOcserv(private val ssh: SshSession, private val root: Roo
         text.set("server-cert", listOf("server-cert = $CERT"))
         text.set("server-key", listOf("server-key = $KEY"))
         for ((field, value) in fields) text.put(field, value)
+        // the package brings a DNS server, routes and a domain that only serve as an example
+        for (field in listOf("dns", "routes")) if (field !in fields) text.put(field, "")
+        if (host.value("default-domain") == "example.com") text.put("default-domain", "")
         root.write(CONF, text.text(), "ocserv --test-config -c $CONF 2>&1", failed = ::ocFailed)
         val after = state()
         natFor(host, after, natOn)

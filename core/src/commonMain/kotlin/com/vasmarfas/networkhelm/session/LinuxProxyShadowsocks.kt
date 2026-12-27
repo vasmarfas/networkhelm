@@ -166,5 +166,5 @@ u=shadowsocks-libev
 for n in shadowsocks-libev shadowsocks-libev-server@config ss-server; do if systemctl cat "$n" >/dev/null 2>&1 || [ -e "/etc/init.d/$n" ]; then u=$n; break; fi; done
 echo "--nh-ss-- $u $(s "$u")"
 echo --nh-ss-conf--
-sed 's/\("password"[[:space:]]*:[[:space:]]*"\)[^"]*"/\1(hidden)"/' "$c"
+$$JSON_MASK "$c"
 true"""

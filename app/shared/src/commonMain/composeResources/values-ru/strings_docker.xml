@@ -168,7 +168,7 @@
     <string name="docker_events_none_filter">Под фильтр не подходит ни одно событие.</string>
     <string name="docker_daemon_save">Сохранить и перезапустить Docker</string>
     <string name="docker_daemon_hint">dockerd --validate проверяет файл до перезапуска Docker.</string>
-    <string name="docker_daemon_question">Docker перезапустится с новым daemon.json, а с ним и контейнеры. Если после перезапуска этот сеанс или новый вход не пройдут или Docker не поднимется за полминуты, вернётся старый файл и Docker перезапустится снова. Продолжить?</string>
+    <string name="docker_daemon_question">Docker перезапустится с новым daemon.json. Контейнеры остановятся, и снова запустятся только те, у которых есть политика перезапуска. Если после перезапуска этот сеанс или новый вход не пройдут или Docker не поднимется за полминуты, вернётся старый файл и Docker перезапустится снова. Продолжить?</string>
     <string name="docker_daemon_done">Docker работает с новым daemon.json.</string>
     <string name="docker_registries_server">Реестр</string>
     <string name="docker_registries_login">Логин</string>

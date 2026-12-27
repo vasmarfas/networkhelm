@@ -133,14 +133,15 @@ internal class LinuxVpnOpenVpn(
         }
     }
 
-    // a start goes under the guard; a server this session comes in by is not stopped
+    // a start goes under the guard; a server this session comes in by is not stopped. One that fails starts again and again, and a
+    // connection of OpenRC waits for its server: neither is active then
     private suspend fun bring(command: String, arguments: Map<String, String>, find: (OpenVpnState, String) -> OvpnConf): List<Item> {
         val host = state()
         val systemd = systemd()
         for (conf in ids(arguments["numbers"]).map { find(host, it) }) {
             when (command) {
                 "up" -> if (!conf.running) guard.guarded(conf.backup(systemd)) { start(conf, conf.start(systemd)) }
-                "down" -> if (conf.running) {
+                "down" -> {
                     conf.directive("dev")?.let { keepSession(ssh, it) }
                     root.masked(conf.stop(systemd))
                 }
@@ -238,7 +239,9 @@ internal class LinuxVpnOpenVpn(
         }
         val changes = values.filterKeys { it in CLIENT_SETTINGS }
         changes["address"]?.takeIf { it.isNotEmpty() }?.let { checkAddress(conf, it) }
-        root.masked(easyrsa(pki, "build-client-full ${quote(name)} nopass"))
+        // since 3.2 easy-rsa leaves the request and the key of a revoked certificate in place, and refuses its name for them
+        val old = if (conf.certificates().any { it.name == name }) "rm -f ${quote("$pki/reqs/$name.req")} ${quote("$pki/private/$name.key")}; " else ""
+        root.masked(old + easyrsa(pki, "build-client-full ${quote(name)} nopass"))
         ccd(conf, name, changes)
         return "${conf.name}/$name"
     }
@@ -580,17 +583,21 @@ internal fun parseOpenVpn(text: String): OpenVpnState {
 }
 
 // a command to the management interface of a server and its answer; the password the interface asks for goes from its file on the
-// host, and socat reaches a socket of unix, else nc where it has -U
+// host, and socat reaches it, else nc, for a socket of unix where it has -U. The end of the input closes the connection, as OpenVPN
+// drops an answer not sent yet when it reads quit; one nc passes that end on with -q, another with -N, others by themselves
 internal suspend fun Root.manage(server: OvpnConf, command: String): String {
     val management = server.directive("management")?.split(BLANKS) ?: throw DeviceException(ErrorCategory.Unsupported, "${server.name} has no management interface to end a session with")
     val password = management.getOrNull(2)?.let { "head -n 1 ${quote(server.path(it))}; " }.orEmpty()
-    val connect = if (management.getOrNull(1) == "unix") {
+    val (socat, nc) = if (management.getOrNull(1) == "unix") {
         val socket = quote(server.path(management[0]))
-        "if command -v socat >/dev/null 2>&1; then socat - UNIX-CONNECT:$socket; else nc -U $socket; fi"
+        "UNIX-CONNECT:$socket" to "-U $socket"
     } else {
-        "nc ${quote(management[0])} ${quote(management.getOrElse(1) { "" })}"
+        val host = management[0]
+        val port = quote(management.getOrElse(1) { "" })
+        "TCP:${quote(if (':' in host) "[$host]" else host)}:$port" to "${quote(host)} $port"
     }
-    return masked("{ ${password}printf '%s\\nquit\\n' ${quote(command)}; } | { $connect; }")
+    val connect = "if command -v socat >/dev/null 2>&1; then socat -t 5 - $socat; else case \"\$(nc -h 2>&1)\" in *-q*) nc -q 5 $nc;; *-N*) nc -N $nc;; *) nc $nc;; esac; fi"
+    return masked("{ ${password}printf '%s\\n' ${quote(command)}; } | { $connect; }")
 }
 
 // the servers among the configurations of openvpn-server@ and openvpn@ with their lines that hold no key and the status file each
@@ -601,7 +608,7 @@ private val OPENVPN_SCRIPT = $$"""echo "--nh-zone-- $(date +%z)"
 m() { awk '{ l = tolower($0); sub(/^[ \t]+/, "", l) } h && l ~ /^<\/(key|tls-crypt|tls-crypt-v2|tls-auth|secret|pkcs12|auth-user-pass)>/ { h = 0 } !h { print } l ~ /^<(key|tls-crypt|tls-crypt-v2|tls-auth|secret|pkcs12|auth-user-pass)>/ { h = 1 }' "$1"; }
 a() { awk -v k="$1" 'tolower($1) == k { print $2; exit }' "$2"; }
 r() { case "$1" in ""|/*) echo "$1";; *) echo "$2/$1";; esac; }
-s() { x=$(systemctl is-active "$1" 2>/dev/null); [ -n "$x" ] || x=$(rc-service "$2" status 2>/dev/null | sed -n 's/.*status: *//p'); y=$(systemctl is-enabled "$1" 2>/dev/null); [ ! -e "/etc/runlevels/default/$2" ] || y=enabled; echo "${x:-unknown} ${y:-disabled}"; }
+s() { x=$(systemctl is-active "$1" 2>/dev/null); [ -n "$x" ] || x=$(rc-service "$2" status 2>&1 | sed -n 's/.*status: *//p'); y=$(systemctl is-enabled "$1" 2>/dev/null); [ ! -e "/etc/runlevels/default/$2" ] || y=enabled; echo "${x:-unknown} ${y:-disabled}"; }
 for c in /etc/openvpn/server/*.conf /etc/openvpn/*.conf; do
 [ -f "$c" ] || continue
 grep -qiE '^[[:space:]]*(server|server-bridge|mode[[:space:]]+server)([[:space:]]|$)' "$c" || continue
@@ -642,7 +649,7 @@ true"""
 
 // the lines of the journal of OpenVPN that tell of a client coming and going, over the last month
 internal const val OPENVPN_HISTORY = "date +%z; echo --nh-section--; journalctl -q -o json --no-pager --since '31 days ago' _COMM=openvpn 2>/dev/null | " +
-    "grep -E 'Peer Connection Initiated|MULTI_sva|client-instance' | tail -n 20000; true"
+    "grep -E 'Peer Connection Initiated|previous active sessions|MULTI_sva|primary virtual IP for|client-instance' | tail -n 20000; true"
 
 // the clients a status file lists, by the titles OpenVPN gives its columns: the CLIENT_LIST lines of versions 2 and 3, named by their
 // HEADER, or the client list of version 1 with the virtual address its routing table gives
@@ -666,9 +673,9 @@ internal fun parseOpenVpnStatus(text: String): List<Map<String, String>> {
     }
 }
 
-// the sessions the journal of OpenVPN tells of, newest first: a client comes in by its address, gets its address in the tunnel and
-// leaves with a signal and its reason; a session without its end is still on, or the server stopped without saying. The journal
-// counts no bytes
+// the sessions the journal of OpenVPN tells of, newest first: a client comes in by its address, gets its address in the tunnel, one
+// of the pool or its own, and leaves with a signal and its reason, or without a word as it comes in anew; a session without its end
+// is still on, or the server stopped without saying. The journal counts no bytes
 internal fun parseOpenVpnJournal(text: String, offset: String): List<Item> {
     val open = linkedMapOf<String, MutableMap<String, String>>()
     val closed = mutableListOf<Map<String, String>>()
@@ -682,12 +689,17 @@ internal fun parseOpenVpnJournal(text: String, offset: String): List<Item> {
         val message = (entry["MESSAGE"] as? JsonPrimitive)?.contentOrNull ?: continue
         val unit = (entry["_SYSTEMD_UNIT"] as? JsonPrimitive)?.contentOrNull.orEmpty().removeSuffix(".service")
         val service = unit.substringAfter('@', unit).ifEmpty { "openvpn" }
+        val process = (entry["_PID"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         CAME.find(message)?.let { match ->
             val (address, user) = match.destructured
             open.remove("$service/$user/$address")?.let { closed += it }
-            open["$service/$user/$address"] = mutableMapOf("service" to service, "user" to user, "endpoint" to address, "start" to "$seconds")
+            open["$service/$user/$address"] = mutableMapOf("service" to service, "user" to user, "endpoint" to address, "start" to "$seconds", "process" to process)
         }
-        POOLED.find(message)?.let { match -> open["$service/${match.groupValues[1]}/${match.groupValues[2]}"]?.put("address", match.groupValues[3]) }
+        DROPPED.find(message)?.let { match ->
+            val same = open.filter { (key, session) -> key.startsWith("$service/${match.groupValues[1]}/") && session["process"] == process }.keys.toList()
+            for (key in same.dropLast(1)) open.remove(key)?.let { closed += it + mapOf("end" to "$seconds") }
+        }
+        (POOLED.find(message) ?: OWN.find(message))?.let { match -> open["$service/${match.groupValues[1]}/${match.groupValues[2]}"]?.put("address", match.groupValues[3]) }
         LEFT.find(message)?.let { match ->
             open.remove("$service/${match.groupValues[1]}/${match.groupValues[2]}")?.let { session ->
                 closed += session + mapOf("end" to "$seconds", "reason" to match.groupValues[3])
@@ -852,7 +864,7 @@ private fun OvpnConf.start(systemd: Boolean) = if (systemd) "systemctl start ${u
 
 private fun OvpnConf.restart(systemd: Boolean) = if (systemd) "systemctl restart ${unit()}" else "rc-service ${service()} restart"
 
-private fun OvpnConf.stop(systemd: Boolean) = if (systemd) "systemctl stop ${unit()}" else "rc-service ${service()} stop"
+private fun OvpnConf.stop(systemd: Boolean) = if (systemd) "systemctl stop ${unit()}" else "{ [ ! -e /etc/init.d/${service()} ] || rc-service ${service()} stop; }"
 
 private fun OvpnConf.active(systemd: Boolean) = if (systemd) "systemctl is-active -q ${unit()}" else "rc-service ${service()} status >/dev/null 2>&1"
 
@@ -879,12 +891,13 @@ private fun OvpnConf.backup(systemd: Boolean): LinuxGuard.Backup {
 
 // easy-rsa 3 wherever the distribution puts it, in batch mode on one PKI: keys of EC, certificates and the CRL good for ten years, as a
 // CRL that runs out locks every client out. Version 3.0 looks for its x509-types beside its script, which is off the path there. The
-// name of the CA goes as --req-cn to build-ca alone: 3.1 refuses build-server-full and build-client-full with EASYRSA_REQ_CN set
+// name of the CA goes as --req-cn to build-ca alone: 3.1 refuses build-server-full and build-client-full with EASYRSA_REQ_CN set. What
+// it fails with is printed among all else it prints, by 3.2 even on stdout
 private fun easyrsa(pki: String, vararg steps: String) =
     "umask 077; e=\$(command -v easyrsa 2>/dev/null || ls /usr/share/easy-rsa/easyrsa /usr/share/easy-rsa/3/easyrsa 2>/dev/null | head -n 1); " +
         "[ -n \"\$e\" ] || { echo 'the host has no easy-rsa' >&2; exit 1; }; case \"\$e\" in /usr/share/*) export EASYRSA=\"\${e%/*}\";; esac; " +
         "export EASYRSA_BATCH=1 EASYRSA_PKI=${quote(pki)} EASYRSA_ALGO=ec EASYRSA_CURVE=prime256v1 EASYRSA_CERT_EXPIRE=3650 EASYRSA_CRL_DAYS=3650 && " +
-        steps.joinToString(" && ") { "\"\$e\" $it >/dev/null" }
+        "r() { o=\$(\"\$e\" \"\$@\" 2>&1) || { echo \"\$o\" >&2; exit 1; }; } && " + steps.joinToString(" && ") { "r $it" }
 
 // a line of index.txt: status, expiry, revocation with its reason, serial, file name and subject, by tabs
 private fun certificate(line: String): OvpnCertificate? {
@@ -944,6 +957,12 @@ private val CAME = Regex("""^(?:\S+/)?(\S+) \[([^\]]+)\] Peer Connection Initiat
 
 // client1/203.0.113.5:51234 MULTI_sva: pool returned IPv4=10.8.0.2, IPv6=(Not enabled)
 private val POOLED = Regex("""^(\S+)/(\S+) MULTI_sva: pool returned IPv4=([^,]*)""")
+
+// MULTI: primary virtual IP for client1/203.0.113.5:51234: 10.8.0.10
+private val OWN = Regex("""MULTI: primary virtual IP for (\S+)/(\S+): (\S+)""")
+
+// MULTI: new connection by client 'client1' will cause previous active sessions by this client to be dropped.
+private val DROPPED = Regex("""MULTI: new connection by client '(.+)' will cause previous active sessions""")
 
 // client1/203.0.113.5:51234 SIGTERM[soft,remote-exit] received, client-instance exiting
 private val LEFT = Regex("""^(\S+)/(\S+) SIG\w+\[\w+,([^\]]*)\] received, client-instance (?:exiting|restarting)""")

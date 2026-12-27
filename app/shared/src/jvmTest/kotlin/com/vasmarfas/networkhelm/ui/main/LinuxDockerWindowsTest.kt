@@ -10,17 +10,20 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SkikoComposeUiTest
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -39,6 +42,7 @@ import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.packs.MenuEntry
 import com.vasmarfas.networkhelm.packs.bundledPacks
+import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.ssh.ExecResult
 import com.vasmarfas.networkhelm.ssh.SftpClient
 import com.vasmarfas.networkhelm.ssh.ShellChannel
@@ -47,13 +51,20 @@ import com.vasmarfas.networkhelm.transport.ByteStream
 import com.vasmarfas.networkhelm.ui.table.TableLayout
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.util.Locale
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 // pictures of the windows of Docker and Podman in build/screenshots, to look at; the data are those the lab gave
@@ -249,6 +260,34 @@ class LinuxDockerWindowsTest {
     }
 
     @Test
+    fun aPullGoesOnWhileItsWindowIsMinimizedAndEndsAsItCloses() = runDesktopComposeUiTest(1400, 700) {
+        Locale.setDefault(Locale.ENGLISH)
+        val sent = Channel<Item>(Channel.UNLIMITED)
+        var ended = false
+        val router = object : DeviceSession by FakeRouter(schemas = menus("container/image" to schema("container/image", listOf("pull"))), platform = Platform.Ssh, ssh = Ssh) {
+            override fun run(path: MenuPath, command: String, arguments: Map<String, String>) = sent.receiveAsFlow().onCompletion { ended = true }
+        }
+        val storage = MemoryStorage()
+        val tab = RouterTab(router, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        screen(tab)
+        tab.open(MenuEntry("Pull Image", "container/image", window = "docker-pull", fill = mapOf("image" to "busybox:1.37")))
+        shown("Pull")
+        onNodeWithTag("docker-pull-start").performClick()
+        sent.trySend(item("", "id" to "37bb94b0940b", "status" to "Downloading", "current" to "1048576", "total" to "2226163"))
+        shown("Downloading")
+        val window = tab.workspace.windows.single()
+        tab.workspace.minimize(window)
+        waitForIdle()
+        onAllNodes(hasTestTag("docker-pull")).assertCountEquals(0)
+        sent.trySend(item("", "id" to "37bb94b0940b", "status" to "Pull complete"))
+        tab.workspace.bringToFront(window)
+        shown("Pull complete")
+        assertFalse(ended)
+        tab.workspace.close(window)
+        waitUntil(timeoutMillis = 5_000) { ended }
+    }
+
+    @Test
     fun theHistoryOfAnImage() = runDesktopComposeUiTest(1100, 500) {
         Locale.setDefault(Locale.ENGLISH)
         val router = FakeRouter(
@@ -383,6 +422,53 @@ class LinuxDockerWindowsTest {
         tab(".env")
         shown("WEB_PORT")
         picture("docker-stack-env")
+    }
+
+    @Test
+    fun theTextOfAStackStaysWhileAnotherTabIsShownUntilItIsSaved() = runDesktopComposeUiTest(1100, 650) {
+        Locale.setDefault(Locale.ENGLISH)
+        val router = FakeRouter(
+            output = mapOf(
+                "container/stack/config" to listOf(
+                    item("compose", "file" to "/home/nhlab/stacks/nhstack/compose.yaml", "text" to STACK),
+                    item("env", "file" to "/home/nhlab/stacks/nhstack/.env", "text" to "WEB_PORT=18081\n"),
+                ),
+            ),
+            platform = Platform.Ssh,
+        )
+        window(tab(router), DockerCall("stack-compose", "nhstack"))
+        shown("httpd")
+        onNodeWithTag("editor-text").performTextInput("# typed ")
+        tab(".env")
+        shown("WEB_PORT")
+        onNodeWithTag("editor-text").performTextInput("NH_NEW=1\n")
+        tab("Services")
+        tab("compose.yaml *")
+        shown("# typed")
+        onNodeWithTag("docker-stack-save").performClick()
+        shown("the file is saved")
+        assertEquals(mapOf("id" to "nhstack", "compose" to "# typed $STACK"), router.ran.last { it.first == "container/stack/save-config" }.second)
+        onAllNodesWithText("compose.yaml *").assertCountEquals(0)
+        tab(".env *")
+        shown("NH_NEW=1")
+        assertEquals(1, router.ran.count { it.first == "container/stack/config" })
+    }
+
+    @Test
+    fun aNewStackKeepsWhatWasTypedWhileItsWindowIsMinimized() = runDesktopComposeUiTest(1400, 850) {
+        Locale.setDefault(Locale.ENGLISH)
+        val tab = tab(FakeRouter(schemas = menus("container/stack" to schema("container/stack", listOf("create"))), platform = Platform.Ssh, ssh = Ssh))
+        screen(tab)
+        tab.open(MenuEntry("New Stack", "container/stack", window = "docker-stack-new", fill = mapOf("template" to "PostgreSQL")))
+        shown("POSTGRES_PASSWORD")
+        onNodeWithTag("docker-stack-name").performTextReplacement("nh-typed")
+        onAllNodes(hasTestTag("editor-text")).onFirst().performTextInput("# typed ")
+        val window = tab.workspace.windows.single()
+        tab.workspace.minimize(window)
+        waitForIdle()
+        tab.workspace.bringToFront(window)
+        shown("# typed")
+        shown("nh-typed")
     }
 
     @Test
@@ -529,6 +615,41 @@ class LinuxDockerWindowsTest {
         // an entry that fills a field of its window opens that window as before
         tab.open(MenuEntry("New Stack", "container/stack", window = "docker-stack-new", fill = mapOf("template" to "Redis")))
         assertEquals(2, tab.workspace.windows.size)
+    }
+
+    @Test
+    fun anInstallTellsThatItRunsAndStartsOnce() = runDesktopComposeUiTest(1400, 700) {
+        Locale.setDefault(Locale.ENGLISH)
+        val router = FakeRouter(
+            rows = mapOf("container-engine" to listOf(item("podman", "name" to "Podman", "installed" to "false", "version" to "", "packages" to "podman"))),
+            schemas = menus("container-engine" to schema("container-engine", listOf("install"))),
+            platform = Platform.Ssh,
+            ssh = Ssh,
+        )
+        val end = CompletableDeferred<Unit>()
+        val slow = object : DeviceSession by router {
+            override fun run(path: MenuPath, command: String, arguments: Map<String, String>): Flow<Item> = flow {
+                router.run(path, command, arguments).collect()
+                end.await()
+                emit(Item("", mapOf("output" to "Setting up podman")))
+            }
+        }
+        val tab = RouterTab(slow, "192.0.2.1", bundledPacks().values, MemoryStorage(), TableLayouts(MemoryStorage()))
+        screen(tab)
+        tab.open(MenuEntry("Overview", "container-engine"))
+        shown("Podman")
+        onAllNodesWithText("Podman").onFirst().performClick()
+        onNodeWithText("Install Now").performClick()
+        shown("Run Install Now?")
+        onAllNodesWithText("Install Now").onLast().performClick()
+        shown("Install Now is running…")
+        onNodeWithText("Install Now").performClick()
+        waitForIdle()
+        assertTrue(onAllNodesWithText("Run Install Now?").fetchSemanticsNodes().isEmpty())
+        end.complete(Unit)
+        shown("Setting up podman")
+        assertEquals(1, router.ran.size)
+        assertTrue(onAllNodesWithText("Install Now is running…").fetchSemanticsNodes().isEmpty())
     }
 
     // a layout of /container of a router with RouterOS under the bare path, as a copy of the app that knows such routers keeps it

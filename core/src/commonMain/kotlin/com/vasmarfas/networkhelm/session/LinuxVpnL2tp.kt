@@ -110,7 +110,9 @@ internal class LinuxVpnL2tp(
         if (!on) return
         nat.forward(false)
         if (manager != null) {
-            nat.set(manager, "l2tp", listOfNotNull(after.network()), listOf("500/udp", "4500/udp"), true, policy = true, sealed = L2TP_SEALED)
+            // firewalld puts its direct rules in by iptables and without it only warns in its log, so a table of nft seals the port there
+            if ("iptables-save" !in tools()) root.natUnit(L2TP_UNIT, L2TP_HOOK, deviceNat("l2tp", emptyList(), "ppp", iptables = false, "1701"))
+            nat.set(manager, "l2tp", listOfNotNull(after.network()), IKE_PORTS, true, policy = true, sealed = L2TP_SEALED)
         } else {
             root.natUnit(L2TP_UNIT, L2TP_HOOK, deviceNat("l2tp", listOfNotNull(after.network()), "ppp", "iptables-save" in tools(), "1701"))
         }
@@ -171,9 +173,10 @@ internal class LinuxVpnL2tp(
         if (result.exitStatus != 0) throw DeviceException(ErrorCategory.Api, "xl2tpd did not start: ${hidden(result.output.trim().ifEmpty { result.error.trim() })}")
     }
 
-    // a server that stops ends the SAs of its IPsec too; swanctl unloads no single connection, so charon keeps it for the next start
+    // a server that stops ends the SAs of its IPsec too; swanctl unloads no single connection, so charon keeps it for the next start. On
+    // Debian xl2tpd has a script of init alone, which systemd takes for active after xl2tpd has ended and would not start again
     private suspend fun bring(command: String): List<Item> {
-        root.masked(if (command == "up") "systemctl start xl2tpd" else "systemctl stop xl2tpd && ${ikeTerminate("networkhelm-l2tp")}")
+        root.masked(if (command == "up") "! $L2TP_EXITED || systemctl stop xl2tpd; systemctl start xl2tpd" else "systemctl stop xl2tpd && ${ikeTerminate("networkhelm-l2tp")}")
         return emptyList()
     }
 
@@ -263,16 +266,17 @@ internal class LinuxVpnL2tp(
         }
     }
 
-    // a connection that does not come up is stopped at once; one this session comes in by is not stopped
+    // a connection that does not come up is stopped at once; one this session comes in by is not stopped. One whose server does not
+    // answer starts again and again, and is not active then
     private suspend fun bringClients(command: String, arguments: Map<String, String>): List<Item> {
         val hosts = clients()
         for (client in arguments["numbers"].orEmpty().split(',').filter { it.isNotEmpty() }.map { find(hosts, it) }) {
             val unit = l2tpUnit(client.name)
             when (command) {
                 "up" -> if (client.state != "active") guard.guarded(LinuxGuard.Backup("vpn", "true", "systemctl stop $unit")) { root.masked(unitWithDevice(unit, l2tpDevice(client.name), "xl2tpd")) }
-                "down" -> if (client.state == "active") {
+                "down" -> {
                     keepSession(ssh, l2tpDevice(client.name))
-                    root.masked("systemctl stop $unit")
+                    root.masked(unitStopped(unit))
                 }
             }
         }
@@ -415,6 +419,7 @@ private val L2TP_ARGUMENTS = listOf(
 )
 
 private const val L2TP_UNIT = "xl2tpd.service"
+private const val L2TP_EXITED = "systemctl show -p SubState xl2tpd 2>/dev/null | grep -q exited"
 private const val L2TP_HOOK = "/etc/systemd/system/xl2tpd.service.d/networkhelm-nat-l2tp.conf"
 private val L2TP_HOST = Regex("[A-Za-z0-9.:-]+")
 private val L2TP_CLIENT_NAME = Regex("[a-z0-9][a-z0-9-]{0,9}")
@@ -493,7 +498,7 @@ private const val L2TP_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
 
 // the service of xl2tpd, its settings and those of the file of pppd made here without comments, the users of this server in
 // chap-secrets by name, never their passwords, and whether charon has the IPsec of L2TP
-private val L2TP_STATE = $$"""echo "--nh-l2tp-- $(systemctl is-active xl2tpd 2>/dev/null) $(systemctl is-enabled xl2tpd 2>/dev/null)"
+private val L2TP_STATE = $$"""echo "--nh-l2tp-- $($$L2TP_EXITED && echo inactive || systemctl is-active xl2tpd 2>/dev/null) $(systemctl is-enabled xl2tpd 2>/dev/null)"
 [ ! -f /etc/xl2tpd/xl2tpd.conf ] || grep -vE '^[[:space:]]*([;#]|$)' /etc/xl2tpd/xl2tpd.conf
 echo --nh-l2tp-ppp--
 [ ! -f /etc/ppp/options.networkhelm-l2tp ] || grep -vE '^[[:space:]]*(#|$)' /etc/ppp/options.networkhelm-l2tp

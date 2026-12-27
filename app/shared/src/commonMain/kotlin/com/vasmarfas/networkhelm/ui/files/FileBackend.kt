@@ -235,7 +235,7 @@ internal class FileBackend(private val session: DeviceSession, private val files
 
     private suspend fun listing(client: SftpClient, folder: String): List<Entry> = client.list("/$folder").map { file ->
         val path = if (folder.isEmpty()) file.name else "$folder/${file.name}"
-        Entry(path, path, file.directory, file.size, cleanTime(utcText(file.modifiedEpochSeconds)), if (file.directory) "directory" else "file")
+        Entry(path, path, file.directory, file.size, cleanTime(utcText(file.modifiedEpochSeconds)), if (file.directory) "directory" else "file", file.link)
     }
 
     suspend fun rename(entry: Entry, to: String) {
@@ -262,7 +262,7 @@ internal class FileBackend(private val session: DeviceSession, private val files
     suspend fun delete(targets: List<Entry>, all: List<Entry>) {
         val ids = LinkedHashSet<String>()
         for (target in targets) {
-            if (target.directory) {
+            if (target.directory && !target.link) {
                 val prefix = target.path + "/"
                 val inside = all.filter { it.path.startsWith(prefix) }
                 if (routerOs || !rpcd && state.value !is Bulk.Ready) {
@@ -278,9 +278,10 @@ internal class FileBackend(private val session: DeviceSession, private val files
 
     private fun idOf(entry: Entry): String? = if (routerOs) entry.id else entry.id ?: entry.path
 
+    // a link is taken as it is: the files it leads to are not of this folder
     private suspend fun SftpClient.tree(path: String): List<String> = list(path).flatMap { child ->
         val full = "$path/${child.name}"
-        if (child.directory) tree(full) + full else listOf(full)
+        if (child.directory && !child.link) tree(full) + full else listOf(full)
     }
 
     suspend fun enableSsh() {

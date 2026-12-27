@@ -162,7 +162,8 @@ internal fun LogView(session: DeviceSession, tab: WindowTab, tables: TableLayout
     val exchange = LocalFileExchange.current
     val windows = LocalLogWindows.current
     var refresh by remember { mutableIntStateOf(0) }
-    var problem by remember { mutableStateOf<String?>(null) }
+    var problem by remember(session, path, refresh) { mutableStateOf<String?>(null) }
+    var unsaved by remember { mutableStateOf<String?>(null) }
     var lost by remember(session, path, refresh) { mutableStateOf(false) }
     val arrived by remember(session, path, refresh) {
         session.watch(path).rows().drop(1).atMostEvery(150.milliseconds).catch {
@@ -172,10 +173,7 @@ internal fun LogView(session: DeviceSession, tab: WindowTab, tables: TableLayout
             }
         }
     }.collectAsState(null)
-    AgainOnReturn(lost) {
-        problem = null
-        refresh++
-    }
+    AgainOnReturn(lost) { refresh++ }
     val clock by produceState(localClock(), session) {
         while (true) {
             value = readClock(session)
@@ -370,13 +368,14 @@ internal fun LogView(session: DeviceSession, tab: WindowTab, tables: TableLayout
     fun save(kind: CopyKind) {
         val name = if (kind == CopyKind.Csv) "log.csv" else "log.txt"
         val bytes = formed(kind, exported()).encodeToByteArray()
+        unsaved = null
         scope.launch {
             try {
                 exchange.save(name, bytes)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                problem = getString(Res.string.log_save_failed, e.message ?: e.toString())
+                unsaved = getString(Res.string.log_save_failed, e.message ?: e.toString())
             }
         }
     }
@@ -533,7 +532,7 @@ internal fun LogView(session: DeviceSession, tab: WindowTab, tables: TableLayout
                     details(Modifier.height(paneHeight.coerceAtMost(limit)))
                 }
             }
-            problem?.let { Text(deviceMessage(it), Modifier.fillMaxWidth().background(palette.raised).padding(horizontal = 8.dp, vertical = 2.dp), style = Theme.type.small, color = palette.danger) }
+            (problem ?: unsaved)?.let { Text(deviceMessage(it), Modifier.fillMaxWidth().background(palette.raised).padding(horizontal = 8.dp, vertical = 2.dp), style = Theme.type.small, color = palette.danger) }
             LogStatus(state, shown.size, source.size, severityList, order.count { it in state.selected }, arrived == null, fresh, day.takeIf { state.times == TimeStyle.Short })
         }
     }

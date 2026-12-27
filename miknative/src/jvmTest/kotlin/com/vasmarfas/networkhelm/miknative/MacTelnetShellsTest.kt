@@ -106,6 +106,7 @@ class MacTelnetShellsTest {
             one.banner()
             two.banner()
             one.close()
+            assertTrue(two.connected && !one.connected)
             val three = ssh.shell("vt102", 80, 24)
             three.banner()
             two.write("still\r".encodeToByteArray())

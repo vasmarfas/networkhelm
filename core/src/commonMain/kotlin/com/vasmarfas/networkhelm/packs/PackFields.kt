@@ -32,7 +32,7 @@ class PackFieldsSession(private val delegate: DeviceSession, packs: Collection<P
                 packed += MenuPath.parse(path)
                 readonly.getOrPut(MenuPath.parse(path)) { mutableSetOf() } += shown.readonly
                 if (shown.form == null && shown.columns.isNotEmpty() && shown.columns.all { it in shown.readonly }) filled += MenuPath.parse(path)
-                actions.getOrPut(MenuPath.parse(path)) { mutableSetOf() } += shown.actions.map { it.command }
+                for (action in shown.actions) actions.getOrPut(action.menu(MenuPath.parse(path))) { mutableSetOf() } += action.command
                 types.getOrPut(MenuPath.parse(path)) { mutableMapOf() } += shown.types
                 val form = shown.form?.let(pack.forms::get) ?: continue
                 for (tab in form.tabs) {
@@ -54,8 +54,10 @@ class PackFieldsSession(private val delegate: DeviceSession, packs: Collection<P
     override suspend fun outline(path: MenuPath): MenuSchema = shaped(delegate.outline(path), path, offer = false)
 
     private suspend fun shaped(schema: MenuSchema, path: MenuPath, offer: Boolean): MenuSchema {
-        val fixed = readonly[path].orEmpty()
-        val own = editable[path].orEmpty()
+        // the form of a command holds what it is given, and its rows tell some of it back under the same names, as address of a traceroute
+        val asked = if (schema.kind == NodeKind.Command) fields[path].orEmpty() else emptySet()
+        val fixed = readonly[path].orEmpty() - asked
+        val own = editable[path].orEmpty() + asked
         val common = if (schema.kind == NodeKind.List && path in packed && path !in filled) listArguments else emptyMap()
         val given = types[path].orEmpty().mapValues { (name, type) -> Argument(name, type) }
         val typed = (common + knownArguments(path) + given).mapValues { (name, argument) -> if (argument.readOnly && name in own) argument.copy(readOnly = false) else argument }
@@ -66,7 +68,9 @@ class PackFieldsSession(private val delegate: DeviceSession, packs: Collection<P
             actions[path].orEmpty().filter { it !in schema.commands && it !in lacking }
         val listed = mutableMapOf<String, List<String>>()
         val local = localReferences[path.toString()].orEmpty()
+        val printed = if (schema.kind == NodeKind.Command) emptySet() else states + localStates[path.toString()].orEmpty()
         val arguments = (known + more.map { typed[it] ?: Argument(it, ValueType.Text()) }).map { argument ->
+            if (argument.name in printed) return@map argument.copy(readOnly = true)
             val source = (local[argument.name] ?: references[argument.name])?.takeIf { offer && argument.type == ValueType.Text() && !argument.readOnly } ?: return@map argument
             argument.copy(choices = listed.getOrPut(source) { names(MenuPath.parse(source)) })
         }
@@ -83,6 +87,30 @@ class PackFieldsSession(private val delegate: DeviceSession, packs: Collection<P
 
     private companion object {
         val listArguments = mapOf("comment" to Argument("comment", ValueType.Text()), "disabled" to Argument("disabled", ValueType.YesNo))
+
+        // print of RouterOS 6 gives them among the settings of a row, and add refuses a copy of the row that repeats them
+        val states = setOf(
+            "DHCP", "about", "active-server", "actual-interface", "actual-mtu", "agent-circuit-id", "agent-remote-id", "backup", "bgp-signaled", "blocked", "builtin", "bypassed",
+            "cisco-bgp-signaled", "current-address", "current-peers", "current-remote-address", "default", "default-name", "deprecated", "dynamic", "expires-after", "failure",
+            "free", "global", "grp-authority", "grp-member", "hw-crypto", "hw-offload-group", "idle-time", "inactive", "invalid", "last-seen", "link-local", "loop-protect-status",
+            "master", "match-count", "name-count", "pause-left", "pause-till", "port-number", "proxy-status", "radius", "rate-limited", "raw-value", "resolved-address", "running",
+            "slave", "status", "transit-capable", "used", "vcno",
+        )
+
+        val localStates = mapOf(
+            "interface/bonding" to setOf("mac-address"),
+            "interface/eoip" to setOf("l2mtu"),
+            "interface/eoipv6" to setOf("l2mtu"),
+            "interface/macvlan" to setOf("l2mtu"),
+            "interface/ovpn-client" to setOf("tls-auth"),
+            "interface/vlan" to setOf("l2mtu", "mac-address"),
+            "interface/vrrp" to setOf("mac-address"),
+            "interface/vxlan" to setOf("l2mtu"),
+            "ip/dhcp-client" to setOf("netmask"),
+            "ip/dhcp-server/lease" to setOf("age", "src-mac-address"),
+            "ip/ipsec/peer" to setOf("responder"),
+            "ipv6/dhcp-server" to setOf("duid"),
+        )
 
         val references = mapOf(
             "interface" to "interface",

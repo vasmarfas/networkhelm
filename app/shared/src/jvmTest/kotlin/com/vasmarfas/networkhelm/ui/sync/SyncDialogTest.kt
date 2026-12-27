@@ -48,7 +48,6 @@ import javax.imageio.ImageIO
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -195,7 +194,13 @@ class SyncDialogTest {
         // the status line says why the rounds stopped and what to do, and nothing repeats it
         assertEquals(1, onAllNodes(hasText("the key of the vault was changed on another device", substring = true, ignoreCase = true)).fetchSemanticsNodes().size)
         picture("key-changed-en")
-        onNodeWithTag("sync-new-key").performTextInput(phrase)
+        // the round a switch to another window and back brings leaves what is typed
+        onNodeWithTag("sync-new-key").performTextInput(phrase.take(8))
+        val failed = second.running.value?.status?.value
+        second.now()
+        waitUntil(timeoutMillis = 10_000) { second.running.value?.status?.value.let { it is SyncStatus.Failed && it !== failed } }
+        waitForIdle()
+        onNodeWithTag("sync-new-key").performTextInput(phrase.drop(8))
         onNodeWithTag("sync-open").performClick()
         waitUntil(timeoutMillis = 30_000) { second.setup.value?.epoch == 2 }
 
@@ -242,7 +247,8 @@ class SyncDialogTest {
         picture("place-failed-en")
         onNodeWithTag("sync-remove-place-$id").performScrollTo().performClick()
         waitUntil(timeoutMillis = 30_000) { first.setup.value?.more?.isEmpty() == true }
-        assertFalse(File(second, "$SYNC_FOLDER/state/$device").exists())
+        // the files of the device go after the place is left
+        waitUntil(timeoutMillis = 5_000) { !File(second, "$SYNC_FOLDER/state/$device").exists() }
         onNodeWithTag("sync-remove-place-").assertDoesNotExist()
     }
 

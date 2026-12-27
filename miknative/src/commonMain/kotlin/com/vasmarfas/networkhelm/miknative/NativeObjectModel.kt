@@ -22,6 +22,7 @@ import com.vasmarfas.networkhelm.session.NativeSide
 import com.vasmarfas.networkhelm.session.RouterFacts
 import com.vasmarfas.networkhelm.session.RouterMark
 import com.vasmarfas.networkhelm.session.keepsWindow
+import com.vasmarfas.networkhelm.uidefs.TYPE_FIELD
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -57,6 +58,8 @@ private const val ADD = 0xFE0005L
 private const val REMOVE = 0xFE0006L
 private const val MOVE = 0xFE0007L
 private const val BEFORE = 0xFE0005
+// the first number of every handler of the routing process: OSPF, BGP, the tables and the rules
+private const val ROUTING = 44L
 private const val PAGES = 2_000
 // the numbers a router gives the reads it keeps for a source
 private val KEPT_READS = 0xFFFFF001L..0xFFFFFFFCL
@@ -77,8 +80,10 @@ internal const val ADDRESS_INTERFACE = 0xFEFF22
 internal const val ADDRESS_VRF = 0xFEFF23
 internal const val ADDRESS_LENGTH = 0xFEFF25
 internal const val ADDRESS_NAME = 0xFEFF26
-private const val ADDRESS_DISTINGUISHER = 0xFEFF27
+internal const val ADDRESS_DISTINGUISHER = 0xFEFF27
 internal const val ADDRESS_MAC = 0xFEFF2F
+// an optional field that names a row holds this number while no row is chosen, as the interface of a server of a DHCPv6 relay
+private const val NO_ROW = 0xFFFFFFFFL
 private const val DAY_SECONDS = 86_400L
 private const val HOUR_SECONDS = 3_600L
 private const val KIBI = 1024
@@ -336,7 +341,7 @@ class NativeObjectModel(
         items(spec, records).also { made -> records.forEachIndexed { at, record -> record.number(ELEMENT_ID)?.let { into[it] = made[at] } } }
 
     private suspend fun items(spec: PackNative, records: List<M2Message>, offset: Int = 0, typeFilter: Filter? = null): List<Item> {
-        val type = if (typeFilter == null) null else spec.fields.singleOrNull { it.name == ".type" }
+        val type = if (typeFilter == null) null else spec.fields.singleOrNull { it.name == TYPE_FIELD }
         val included = if (typeFilter != null && type != null && !type.optional && !type.hasReferences()) {
             BooleanArray(records.size) { at ->
                 val value = rendered(records[at], type, emptyMap())
@@ -401,6 +406,8 @@ class NativeObjectModel(
 
     private fun rendered(record: M2Message, field: PackNativeField, names: Map<PackNativeRef, Map<Long, String>>): String? {
         if (field.flag?.let { record.raised(it) } == false) return null
+        val empty = field.unset ?: NO_ROW.takeIf { field.optional && field.refers != null && it !in field.names }
+        if (empty != null && record.fieldOf(field.key, field.letter).number() == empty) return null
         // of the shapes a value may take the record holds the one whose key it has; shapes that share a key take the value by turns, the names of the enumeration first
         val shape = if (field.members.isEmpty()) field else shaped(record, field.members) ?: return null
         val text = when {
@@ -427,9 +434,17 @@ class NativeObjectModel(
         val fields = values.flatMap { (name, text) -> typed(spec, name, text) }
         if (fields.isEmpty()) return
         // a field with a flag of presence is taken off by the flag alone
-        val off = values.filterValues { it == null }.keys.mapNotNull { name -> spec.fields.firstOrNull { it.name == name }?.takeIf { it.flag == null } }
-            .flatMap(::cleared).map { (key, value) -> (M2Message.typeOf(value).toLong() shl 24) or key.toLong() }
-        val all = if (off.isEmpty()) fields else fields + (M2Key.Unset to M2Value.U32s(off.toLongArray()))
+        val (off, set) = spec.fields.filter { it.name in values && it.flag == null }.partition { values[it.name] == null }
+        // a part the value leaves out, Sub AS of an AS, goes with it
+        val left = set.filter { it.kind == "tuple" }.flatMap(::cleared).filter { (key) -> fields.none { it.first == key } }
+        val empty = off.flatMap(::cleared) + left
+        val unset = M2Key.Unset to M2Value.U32s(empty.map { (key, value) -> (M2Message.typeOf(value).toLong() shl 24) or key.toLong() }.toLongArray())
+        val all = when {
+            empty.isEmpty() -> fields
+            // the process of routing would keep an empty value as a value, a hold time of infinity for one, and takes off what only the list names
+            spec.handler.first() == ROUTING -> fields.filter { (key) -> empty.none { it.first == key } } + unset
+            else -> fields + left + unset
+        }
         if (spec.single) write(spec.handler, SET_SINGLETON, all) else write(spec.handler, SET_RECORD, listOf(ELEMENT_ID to idOf(id)) + all)
     }
 
@@ -449,10 +464,19 @@ class NativeObjectModel(
 
     private suspend fun typed(spec: PackNative, name: String, text: String?): List<Pair<Int, M2Value>> {
         val field = spec.fields.firstOrNull { it.name == name } ?: throw DeviceException(ErrorCategory.ArgumentValue, "$name is no field of this window")
-        val tables = (listOf(field) + field.members).mapNotNull { it.refers }.distinct()
-        val resolved = if (text.isNullOrEmpty() || text.toLongOrNull() != null) null else tables.flatMap { named(it, emptySet()).entries }.associate { it.key to it.value }
-        return encoded(field, text, resolved)
+        return encoded(field, text, if (text.isNullOrEmpty()) null else namesFor(field, text))
     }
+
+    // digits are looked for among the names as well, an interface may be called 100; where the router refuses the table they stay a number
+    private suspend fun namesFor(field: PackNativeField, text: String): Map<Long, String>? = try {
+        field.tables().distinct().flatMap { named(it, emptySet()).entries }.associate { it.key to it.value }
+    } catch (e: DeviceException) {
+        if (text.toLongOrNull() == null || e.keepsWindow()) throw e
+        null
+    }
+
+    // the elements of a list and the parts of a pair name rows of their own
+    private fun PackNativeField.tables(): List<PackNativeRef> = listOfNotNull(refers) + (members + parts).flatMap { it.tables() }
 
     private fun idOf(id: String?): M2Value = id?.removePrefix("*")?.toLongOrNull(16)?.let(M2Value::U32) ?: throw DeviceException(ErrorCategory.MissingItem, "the element has no id on the router")
 
@@ -486,9 +510,7 @@ class NativeObjectModel(
         // the row a command window works on is named by its id, *1A as the tables give it
         if (field.key == ELEMENT_ID && field.letter == "U" && (name == "id" || text.startsWith("*"))) return listOf(ELEMENT_ID to selectedIds(text))
         if (field.key == ELEMENT_ID && text.startsWith("*")) return listOf(ELEMENT_ID to idOf(text))
-        val tables = (listOf(field) + field.members + field.parts).mapNotNull { it.refers }.distinct()
-        val names = text.isNotEmpty() && text.toLongOrNull() == null && (field.kind != "addr" || '%' in text)
-        return encoded(field, text, if (names) tables.flatMap { named(it, emptySet()).entries }.associate { it.key to it.value } else null)
+        return encoded(field, text, if (text.isNotEmpty() && (field.kind != "addr" || '%' in text)) namesFor(field, text) else null)
     }
 
     override suspend fun names(ref: PackNativeRef): Map<Long, String> = named(ref, emptySet())
@@ -873,7 +895,15 @@ class NativeObjectModel(
     // a tuple has no key of its own: it is there when one of its parts is
     private fun M2Message.holds(field: PackNativeField): Boolean = if (field.kind == "tuple") field.parts.any { holds(it) } else fieldOf(field.key, field.letter) != null
 
+    // every row names a value, also one the dropdown leaves out; the next table is asked only for a number this one does not name
     private suspend fun named(ref: PackNativeRef, wanted: Set<Long>): Map<Long, String> {
+        val own = rowsOf(ref.copy(only = null, also = null), wanted)
+        val left = wanted - own.keys
+        val next = ref.also?.takeIf { wanted.isEmpty() || left.isNotEmpty() } ?: return own
+        return own + named(next, left)
+    }
+
+    private suspend fun rowsOf(ref: PackNativeRef, wanted: Set<Long>): Map<Long, String> {
         val table = lock.withLock { kept.getOrPut(ref) { Names() } }
         return table.lock.withLock {
             if (table.read?.let { it.elapsedNow() < NAMES_FRESH } == true && wanted.all { it in table.names || it in table.asked }) return@withLock table.names
@@ -941,7 +971,12 @@ internal fun written(field: PackNativeField, value: M2Value, named: Map<Long, St
         "numberrangelist", "multinumberrange" -> ranges(value.value)
         "multicommunity" -> ranges(value.value, ::community)
         "multiintervalrange" -> value.value.toList().chunked(2).joinToString(", ") { pair -> pair.joinToString(field.separator ?: "-") { duration(it) } }
-        "multinetwork" -> value.value.toList().chunked(2).joinToString(",") { network(field, it[0], it.getOrNull(1)?.let(M2Value::U32)) }
+        // the second number of a network stands behind the first, or in a list of its own, as in a template of the traffic generator
+        "multinetwork" -> {
+            val beside = (paired as? M2Value.U32s)?.value
+            val networks = if (field.pair == null) value.value.toList().chunked(2) else value.value.mapIndexed { i, address -> listOfNotNull(address, beside?.getOrNull(i)) }
+            networks.joinToString(",") { network(field, it[0], it.getOrNull(1)?.let(M2Value::U32)) }
+        }
         "multiipaddr" -> value.value.joinToString(",") { dotted(it) }
         // a list of frequencies of CAPsMAN counts kilohertz, and the scale of its element gives megahertz, as the console writes them
         else -> value.value.joinToString(",") { named?.get(it) ?: field.names[it] ?: scaled(it, field.scale?.takeIf { scale -> scale > 1 }) }
@@ -957,7 +992,11 @@ internal fun written(field: PackNativeField, value: M2Value, named: Map<Long, St
     is M2Value.Bools -> value.value.joinToString(",")
     is M2Value.U64s -> if (field.kind in LATEST) number(field, value.value.lastOrNull() ?: 0, named, paired) else value.value.joinToString(",")
     is M2Value.Texts -> value.value.joinToString(",")
-    is M2Value.Raws -> value.value.takeIf { field.kind == "multiraw" }?.joinToString(",") { hexOf(it) }
+    is M2Value.Raws -> when (field.kind) {
+        "multiraw" -> value.value.joinToString(",") { hexOf(it) }
+        "multimacaddr" -> value.value.joinToString(",") { macOf(it) }
+        else -> null
+    }
     is M2Value.Raw -> when (field.kind) {
         "macaddr" -> value.value.takeIf { it.size == MAC_BYTES }?.let(::macOf)
         "macnetwork" -> value.value.takeIf { it.size == MAC_BYTES }?.let { macOf(it) + (paired as? M2Value.Raw)?.value?.takeIf { mask -> mask.size == MAC_BYTES }?.let { mask -> "/" + macOf(mask) }.orEmpty() }

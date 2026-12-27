@@ -63,7 +63,11 @@ class LinuxVpnCollectorTest {
         )
         val merged = mergeHistory(listOf(journal), listOf(open, laptop, closed))
         assertEquals(listOf(open.id, journal.id, closed.id), merged.map { it.id })
-        assertEquals(listOf("remote-exit", "123456", "654321"), listOf("reason", "rx", "tx").map { merged[1][it] })
+        assertEquals(listOf("remote-exit", "123456", "654321", "504"), listOf("reason", "rx", "tx", "seconds").map { merged[1][it] })
+        val ended = Item(journal.id, journal.values + mapOf("disconnected" to "2026-11-17 21:01:46", "seconds" to "10"))
+        assertEquals(listOf("123456", "10"), listOf("rx", "seconds").map { mergeHistory(listOf(ended), listOf(laptop)).single()[it] })
+        val again = Item("srv/1794938530/laptop/198.51.100.20:40112", journal.values + mapOf("start" to "1794938530"))
+        assertEquals(listOf("", "123456"), mergeHistory(listOf(again, journal), listOf(laptop)).map { it["rx"] }, "the bytes go to the session they are of")
     }
 
     // awg prints the line of a peer as wg does, and the script keys it by amneziawg; a peer without a name goes by the start of its key

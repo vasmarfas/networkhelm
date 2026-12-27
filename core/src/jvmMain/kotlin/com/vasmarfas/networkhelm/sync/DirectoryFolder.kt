@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.sync
 
+import com.vasmarfas.networkhelm.session.writeToDisk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -26,7 +27,7 @@ class DirectoryFolder(private val root: File) : Folder {
             Files.createDirectories(file.parentFile.toPath())
             val written = File.createTempFile(".${file.name}", ".tmp", file.parentFile)
             try {
-                written.writeBytes(bytes)
+                written.writeToDisk(bytes)
                 Files.move(written.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             } finally {
                 written.delete()

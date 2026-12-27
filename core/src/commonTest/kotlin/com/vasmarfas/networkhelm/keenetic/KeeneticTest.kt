@@ -426,6 +426,10 @@ class KeeneticTest {
         session.set(clients, "02:00:5e:10:00:01", mapOf("static-ip" to ""))
         assertEquals(listOf("""{"ip":{"dhcp":{"host":{"no":true,"mac":"02:00:5e:10:00:01"}}}}"""), router.posted)
         router.posted.clear()
+        // the form names a field taken off with null
+        session.set(clients, "02:00:5e:10:00:01", mapOf("static-ip" to null))
+        assertEquals(listOf("""{"ip":{"dhcp":{"host":{"no":true,"mac":"02:00:5e:10:00:01"}}}}"""), router.posted)
+        router.posted.clear()
         session.remove(clients, listOf("02:00:5e:10:00:01"))
         assertEquals(listOf("""{"known":{"host":{"no":true,"mac":"02:00:5e:10:00:01"}}}""", """{"ip":{"dhcp":{"host":{"no":true,"mac":"02:00:5e:10:00:01"}}}}"""), router.posted)
         router.posted.clear()
@@ -464,6 +468,9 @@ class KeeneticTest {
         assertEquals(listOf("192.168.1.33", "25200", "false", "running"), listOf("begin", "lease", "disabled", "state").map { session.get(pools, "_WEBADMIN")?.get(it) })
         session.set(pools, "_WEBADMIN", mapOf("end" to "192.168.1.200", "disabled" to "yes"))
         assertEquals("""{"ip":{"dhcp":{"pool":{"_WEBADMIN":{"range":{"begin":"192.168.1.33","end":"192.168.1.200"},"enable":{"no":true}}}}}}""", router.posted.last())
+        session.set(pools, "_WEBADMIN", mapOf("begin" to null, "end" to null, "lease" to null))
+        assertEquals("""{"ip":{"dhcp":{"pool":{"_WEBADMIN":{"range":{"no":true},"lease":{"no":true}}}}}}""", router.posted.last())
+        assertEquals(ErrorCategory.ArgumentValue, assertFailsWith<DeviceException> { session.set(pools, "_WEBADMIN", mapOf("end" to null)) }.category)
         session.remove(pools, listOf("_WEBADMIN"))
         assertEquals("""{"parse":"no ip dhcp pool \"_WEBADMIN\""}""", router.posted.last())
         assertEquals(ErrorCategory.ArgumentValue, assertFailsWith<DeviceException> { session.remove(pools, listOf("")) }.category)
@@ -518,6 +525,17 @@ class KeeneticTest {
             router.posted,
         )
         assertEquals("TCP/22 - Secure Shell (SSH)", session.describe(firewall).arguments.single { it.name == "protocol" }.labels["tcp/22"])
+
+        router.posted.clear()
+        session.add(firewall, mapOf("interface" to "PPPoE0", "direction" to "out", "action" to "deny", "protocol" to "tcp", "destination-port" to "25"))
+        assertEquals(
+            listOf(
+                """{"access-list":{"acl":"_WEBADMIN_PPPoE0_out","action":"deny","protocol":"tcp","source":"0.0.0.0","source-mask":"0.0.0.0","destination":"0.0.0.0","destination-mask":"0.0.0.0","dst-port-operator":"eq","destination-port":"25"}}""",
+                """{"interface":{"PPPoE0":{"ip":{"access-group":{"acl":"_WEBADMIN_PPPoE0_out","direction":"out"}}}}}""",
+            ),
+            router.posted,
+            "the list the interface has filters what comes in",
+        )
 
         router.posted.clear()
         session.set(firewall, "r1", mapOf("description" to "rd-test udp", "disabled" to "no"))

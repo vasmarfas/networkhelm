@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -241,4 +242,10 @@ fun Modifier.fadedEdges(state: ScrollState, color: Color, mark: Color): Modifier
         drawRect(Brush.horizontalGradient(listOf(color, color.copy(alpha = 0f)), startX = 0f, endX = band), Offset.Zero, Size(band, size.height))
         chevron(6.dp.toPx(), -1f)
     }
+}
+
+// a lazy list goes with the row that was its first when the order changes, so at its top the new first rows would come above the view
+@Composable
+fun StayAtTop(state: LazyListState, first: Any?) = SideEffect(first) {
+    if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) state.requestScrollToItem(0)
 }

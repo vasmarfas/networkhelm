@@ -1,15 +1,29 @@
 package com.vasmarfas.networkhelm.routeros.console
 
 import com.vasmarfas.networkhelm.model.duration
+import com.vasmarfas.networkhelm.routeros.api.routerTime
 
-internal fun recordLine(source: String) =
-    ":foreach k,v in=[$source] do={:put (\"\\01\".\$k.\"\\02\".[:typeof \$v].\"\\02\".[:tostr \$v])};:put \"\\03\""
+private const val FIELD = "\"\\01\".\$k.\"\\02\".[:typeof \$v].\"\\02\".[:tostr \$v]"
+private const val PRINTED = "do={:put ($FIELD)};:put \"\\03\""
+private const val TOGETHER = 4_000
+
+internal fun recordLine(source: String) = ":foreach k,v in=[$source] $PRINTED"
+
+// a tool gives a list of rows, a monitor of one interface its fields alone
+internal fun tableLine(source: String) = "${rowsOf(source)}{:foreach k,v in=\$r $PRINTED}"
+
+// a :put costs the console more than most inspections, so the rows of one go out together
+internal fun inspectionLine(source: String) =
+    ":local s \"\";${rowsOf(source)}{:foreach k,v in=\$r do={:set s (\$s.$FIELD.\"\\n\")};:set s (\$s.\"\\03\\n\");" +
+        ":if ([:len \$s]>$TOGETHER) do={:put \$s;:set s \"\"}};:put \$s"
+
+private fun rowsOf(source: String) = ":local a [$source];:if ([:typeof (\$a->0)]!=\"array\") do={:set a {\$a}};:foreach r in=\$a do="
 
 private const val PROPERTY = '\u0001'
 private const val TYPE = '\u0002'
 private const val END = "\u0003"
 private val PING_COLUMN = Regex("\\S+")
-private val TIME = Regex("(?:(\\d+)w)?(?:(\\d+)d)?(\\d\\d):(\\d\\d):(\\d\\d)(?:\\.\\d+)?")
+private val TIME = Regex("(?:(\\d+)w)?(?:(\\d+)d)?(\\d\\d):(\\d\\d):(\\d\\d)(?:\\.(\\d+))?")
 
 internal class Records(val rows: List<Map<String, String>>, val flags: Set<String>)
 
@@ -45,7 +59,8 @@ internal fun records(text: String): Records {
     val value = StringBuilder()
     fun close() {
         name?.let { property ->
-            convert(type, value.toString())?.let { row[property] = if (property == ".id") it.consoleId() else it }
+            // the clock tells the time of day, any other time is a span
+            convert(type.takeIf { property != "time" }, value.toString())?.let { row[property] = if (property == ".id") it.consoleId() else it }
         }
         name = null
     }
@@ -61,7 +76,7 @@ internal fun records(text: String): Records {
             }
             line == END -> {
                 close()
-                rows += row
+                if (row.isNotEmpty()) rows += row
                 row = LinkedHashMap()
             }
             name != null -> value.append('\n').append(line)
@@ -70,12 +85,14 @@ internal fun records(text: String): Records {
     return Records(rows, flags)
 }
 
-private fun convert(type: String, value: String): String? = when (type) {
+private fun convert(type: String?, value: String): String? = when (type) {
     "nil", "nothing" -> null
     "array" -> value.split(';').joinToString(",") { unmapped(it) }
     "time" -> TIME.matchEntire(value)?.let { time ->
-        val (weeks, days, hours, minutes, seconds) = time.destructured
-        duration((weeks.toLongOrNull() ?: 0) * 604_800 + (days.toLongOrNull() ?: 0) * 86_400 + hours.toLong() * 3_600 + minutes.toLong() * 60 + seconds.toLong())
+        val (weeks, days, hours, minutes, seconds, fraction) = time.destructured
+        val whole = (weeks.toLongOrNull() ?: 0) * 604_800 + (days.toLongOrNull() ?: 0) * 86_400 + hours.toLong() * 3_600 + minutes.toLong() * 60 + seconds.toLong()
+        val micros = fraction.padEnd(6, '0').take(6).toLong()
+        if (micros == 0L) duration(whole) else (if (whole == 0L) "" else duration(whole)) + routerTime(micros)
     } ?: value
     else -> unmapped(value)
 }

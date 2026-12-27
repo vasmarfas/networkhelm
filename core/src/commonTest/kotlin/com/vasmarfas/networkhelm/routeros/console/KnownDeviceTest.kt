@@ -117,7 +117,8 @@ class KnownDeviceTest {
         rememberRouterOs(knownRouterOs(ssh, ap, Dialect.Classic, this), store, "k", side(RouterMark("build", "CHR-local")), 8291)
         assertNull(known(ssh, store, RouterMark("build with another package", "CHR-local")))
         assertNull(known(ssh, store, null), "a router that refuses a part of its mark")
-        assertEquals(false, assertNotNull(known(ssh, store, RouterMark("build", "CHR-local"))).capabilities.menuContents, "the classic dialect stays")
+        assertTrue("\"Classic\"" in store.kept.getValue("k"), "the classic dialect stays")
+        assertTrue(assertNotNull(known(ssh, store, RouterMark("build", "CHR-local"))).capabilities.menuContents, "and describes the menus on RouterOS 7")
         store.kept["k"] = "{"
         assertNull(known(ssh, store, RouterMark("build", "CHR-local")), "a file that does not read")
     }

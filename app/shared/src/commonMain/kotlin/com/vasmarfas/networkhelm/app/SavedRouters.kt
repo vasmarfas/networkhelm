@@ -1,6 +1,12 @@
 package com.vasmarfas.networkhelm.app
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
+import com.vasmarfas.networkhelm.session.failureOf
+import com.vasmarfas.networkhelm.session.filled
+import com.vasmarfas.networkhelm.session.keep
 import com.vasmarfas.networkhelm.snmp.AuthProtocol
 import com.vasmarfas.networkhelm.snmp.PrivProtocol
 import com.vasmarfas.networkhelm.sync.FileRecords
@@ -54,10 +60,11 @@ class SavedRouters(private val storage: Storage, clock: HlcClock = HlcClock()) {
     // an edit of the user and the routers of other devices go into the file one after the other
     private val lock = Mutex()
 
-    var failure: Exception? = null
+    var failure by mutableStateOf<Exception?>(null)
         private set
 
-    suspend fun load() = lock.withLock { read() }
+    // a file the system does not give is told as a damaged one
+    suspend fun load() = lock.withLock { failureOf { read() }?.let { failure = it } }
 
     suspend fun save(router: SavedRouter) = update { routers -> routers.filterNot { it.address == router.address && it.user == router.user } + router }
 
@@ -86,16 +93,20 @@ class SavedRouters(private val storage: Storage, clock: HlcClock = HlcClock()) {
     }
 
     private suspend fun read() = records.match {
-        storage.read(FILE)?.let { text ->
-            try {
-                list.value = json.decodeFromString(serializer, text)
-                failure = null
-            } catch (e: IllegalArgumentException) {
-                failure = e
-                return@match null
-            }
+        val text = storage.filled(FILE)
+        try {
+            text?.let { list.value = json.decodeFromString(serializer, it) }
+            failure = null
+        } catch (e: IllegalArgumentException) {
+            failure = e
+            return@match null
         }
-        entries(list.value)
+        val beside = records.beside(SavedRouter.serializer(), text?.let { entries(list.value).keys })
+        if (beside.entries.isNotEmpty()) {
+            list.value = sorted(if (text == null) beside.entries else list.value + beside.entries)
+            if (!storage.keep(FILE, json.encodeToString(serializer, list.value))) return@match null
+        }
+        beside.unread + entries(list.value)
     }
 
     private suspend fun update(change: (List<SavedRouter>) -> List<SavedRouter>) = lock.withLock {
@@ -108,10 +119,12 @@ class SavedRouters(private val storage: Storage, clock: HlcClock = HlcClock()) {
     }
 
     private suspend fun write(routers: List<SavedRouter>) {
-        val sorted = routers.sortedWith(compareBy({ it.group }, { it.address }))
+        val sorted = sorted(routers)
         storage.write(FILE, json.encodeToString(serializer, sorted))
         list.value = sorted
     }
+
+    private fun sorted(routers: List<SavedRouter>) = routers.sortedWith(compareBy({ it.group }, { it.address }))
 
     companion object {
         const val FILE = "routers.json"

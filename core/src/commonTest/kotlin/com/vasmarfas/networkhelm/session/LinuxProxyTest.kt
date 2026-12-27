@@ -63,6 +63,17 @@ class LinuxProxyTest {
         assertEquals("", rows.getValue("3proxy")["packages"])
     }
 
+    // rc-service says nothing of danted on Alpine, where Dante runs as sockd
+    @Test
+    fun aServiceIsReadByTheNameTheHostHasForIt() = runTest {
+        for ((state, shown) in listOf("stopped" to "stopped", "started" to "started", "unknown" to "unknown")) {
+            val openrc = "--nh-service-- danted unknown disabled\n--nh-service-- sockd $state enabled\n--nh-sockets--\n"
+            val host = host("for t in" to ok("sockd\nrc-service\napk\n"), "for c in /etc/squid/squid.conf" to ok(openrc))
+            val dante = SshHostSession(host, device, linux = true).rows("proxy/overview").single { it.id == "dante" }
+            assertEquals(listOf(shown, "true"), listOf(dante["state"], dante["autostart"]))
+        }
+    }
+
     @Test
     fun installNowPutsThePackagesOfTheChosenRowsOnTheHostAtOnceAndAnswersWithWhatTheManagerPrinted() = runTest {
         val host = host("DEBIAN_FRONTEND=noninteractive apt-get" to ok("Setting up squid (5.7-2+deb12u2) ...\nSetting up dante-server (1.4.2+dfsg-7+b8) ...\n"))
@@ -135,6 +146,31 @@ class LinuxProxyTest {
         assertEquals("[Service]\nEnvironment=\"HTTP_PROXY=${url.replace("%", "%%")}\" \"NO_PROXY=localhost,127.0.0.1\"\n", docker)
         assertTrue(host.ran.any { it.startsWith("systemctl daemon-reload") }, "${host.ran}")
         assertTrue(host.sent.none { "rd%3Atest" in it || "rd:test" in it }, "${host.sent}")
+    }
+
+    // OpenSSH and login of Alpine 3.25 know no PAM, and a login got none of the variables of /etc/environment
+    @Test
+    fun aLoginOfAlpineTakesTheProxyFromAScriptOfItsProfile() = runTest {
+        val read = "--nh-proxy-environment--\nexport http_proxy=\"http://proxy.example.net:3128\"\nexport HTTP_PROXY=\"http://proxy.example.net:3128\"\n\n--nh-proxy-apt--\n"
+        val host = host("for t in" to ok("rc-service\napk\n"), "m() {" to ok(read), "rm -f /etc/profile.d" to ok())
+        val session = SshHostSession(host, device, linux = true)
+        assertEquals(listOf("http://proxy.example.net:3128", "true"), listOf("http-proxy", "environment").map { session.rows("proxy/system").single()[it] })
+        session.set(system, "system", mapOf("no-proxy" to "localhost"))
+        assertTrue(host.ran.none { "/etc/environment" in it } && host.ran.any { "/etc/profile.d/networkhelm-proxy.sh" in it }, "${host.ran}")
+        val address = "http://proxy.example.net:3128"
+        assertEquals("export http_proxy=\"$address\"\nexport HTTP_PROXY=\"$address\"\nexport no_proxy=\"localhost\"\nexport NO_PROXY=\"localhost\"\n", host.given.single())
+        session.set(system, "system", mapOf("environment" to "no"))
+        assertEquals("rm -f /etc/profile.d/networkhelm-proxy.sh", host.ran.last())
+    }
+
+    // the form names a field taken off with null
+    @Test
+    fun aFieldTakenOffLeavesTheHostAsAnEmptyOneDoes() = runTest {
+        for (taken in listOf(null, "")) {
+            val host = host()
+            SshHostSession(host, device, linux = true).set(system, "system", mapOf("no-proxy" to taken))
+            assertTrue(host.given.isNotEmpty() && host.given.none { "no_proxy" in it.lowercase() }, "${host.given}")
+        }
     }
 
     @Test

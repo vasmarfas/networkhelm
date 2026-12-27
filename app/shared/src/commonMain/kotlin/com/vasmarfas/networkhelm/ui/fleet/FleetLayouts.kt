@@ -7,6 +7,7 @@ import com.vasmarfas.networkhelm.app.DeviceKind
 import com.vasmarfas.networkhelm.app.SavedRouter
 import com.vasmarfas.networkhelm.app.Storage
 import com.vasmarfas.networkhelm.app.folderOf
+import com.vasmarfas.networkhelm.session.filled
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -64,7 +65,7 @@ internal class FleetLayouts(private val storage: Storage, private val scope: Cor
     suspend fun load() = lock.withLock {
         if (loaded) return@withLock
         try {
-            val text = storage.read(file)
+            val text = storage.filled(file)
             if (text != null) {
                 val read = json.decodeFromString<Panels>(text)
                 require(read.active in read.items.indices && read.items.all { it.columns in 0..4 && it.widgets.distinct() == it.widgets })

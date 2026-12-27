@@ -27,7 +27,7 @@ internal class RpcdFiles(private val ubus: Ubus) : SftpClient {
             "symlink" -> folder("${path.trimEnd('/')}/$name")
             else -> false
         }
-        RemoteFile(name, it.number("size") ?: 0, directory, it.number("mtime") ?: 0)
+        RemoteFile(name, it.number("size") ?: 0, directory, it.number("mtime") ?: 0, it.text("type") == "symlink")
     }
 
     // the ACL of LuCI lets a login list any folder and stat none, so the link is listed: a link to a file, to nothing or to where
@@ -59,9 +59,21 @@ internal class RpcdFiles(private val ubus: Ubus) : SftpClient {
         } while (at < bytes.size)
     }
 
+    // remove of rpcd takes a folder with all that is in it, so a folder goes to rmdir
     override suspend fun remove(path: String) {
-        if (call("stat", "path" to JsonPrimitive(path)).text("type") == "directory") run("/bin/rmdir", path) else call("remove", "path" to JsonPrimitive(path))
+        val folder = try {
+            call("stat", "path" to JsonPrimitive(path)).text("type") == "directory" && !linked(path)
+        } catch (e: DeviceException) {
+            // a link that leads nowhere has no stat
+            if (!linked(path)) throw e
+            false
+        }
+        if (folder) run("/bin/rmdir", path) else call("remove", "path" to JsonPrimitive(path))
     }
+
+    // stat follows a link, the list of its folder names it
+    private suspend fun linked(path: String) = call("list", "path" to JsonPrimitive(path.substringBeforeLast('/').ifEmpty { "/" })).list("entries")
+        .any { it.text("name") == path.substringAfterLast('/') && it.text("type") == "symlink" }
 
     override suspend fun rename(from: String, to: String) {
         if (exists(to)) throw DeviceException(ErrorCategory.General, "${to.substringAfterLast('/')} exists")

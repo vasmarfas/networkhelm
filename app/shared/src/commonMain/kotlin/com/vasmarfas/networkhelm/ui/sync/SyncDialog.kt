@@ -70,6 +70,7 @@ import eu.anifantakis.lib.ksafe.KSafeProtectionLevel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -774,6 +775,10 @@ private fun Running(
     val held by synchronisation.held.collectAsState()
     val disputes by synchronisation.disputes.collectAsState()
     val status = rounds?.let { it.status.collectAsState().value }
+    // what the last round found stays in its place while the next one runs, and so does what the user types there
+    val found = rounds?.let { loop ->
+        produceState<SyncStatus>(SyncStatus.Waiting, loop) { loop.status.filter { it != SyncStatus.Running }.collect { value = it } }.value
+    }
     // the devices as the last round read them
     val devices by produceState(emptyMap<String, DeviceContent>(), status) { value = synchronisation.devices() }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -805,7 +810,7 @@ private fun Running(
     }
     val failed = trouble != null || status is SyncStatus.Failed
     Text(line, Modifier.testTag("sync-status"), color = if (failed) palette.danger else palette.muted)
-    if ((status as? SyncStatus.Failed)?.error is KeyChangedException) {
+    if ((found as? SyncStatus.Failed)?.error is KeyChangedException) {
         val password = remember { TextFieldState() }
         val secretKey = remember { TextFieldState() }
         // the device that changed the key made a new secret key as well, where the vault has one
@@ -819,12 +824,12 @@ private fun Running(
         }
     }
     // places the last round did not get through while others went through
-    (status as? SyncStatus.Done)?.round?.failed?.forEach { (id, error) ->
+    (found as? SyncStatus.Done)?.round?.failed?.forEach { (id, error) ->
         val place = setup.places.firstOrNull { it.id == id } ?: return@forEach
         Text(stringResource(Res.string.sync_place_failed, described(place.service), deviceMessage(error.message.orEmpty())), Modifier.testTag("sync-place-failed"), color = palette.warning, style = Theme.type.small)
     }
     // files a round did not take: given back by the service from before, written with an earlier key, changed on the way
-    (status as? SyncStatus.Done)?.round?.refused?.forEach { (path, error) ->
+    (found as? SyncStatus.Done)?.round?.refused?.forEach { (path, error) ->
         val owner = devices[path.substringAfter('/')]?.name ?: path
         Text(stringResource(Res.string.sync_refused, owner, deviceMessage(error.message.orEmpty())), Modifier.testTag("sync-refused"), color = palette.warning, style = Theme.type.small)
     }

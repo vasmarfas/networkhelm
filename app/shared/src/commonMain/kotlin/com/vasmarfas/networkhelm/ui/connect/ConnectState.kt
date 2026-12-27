@@ -906,7 +906,7 @@ class ConnectState(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            problem = Problem.SavedList(saved.failure?.message ?: e.message ?: e.toString())
+            problem = Problem.SavedList(savedListReason(saved.failure ?: e))
         }
     }
 
@@ -1226,6 +1226,9 @@ private val VirtualLink = Regex(
         "|hyper-v|vethernet|virtual|vmware|virtualbox|wintun|wireguard|zerotier|tailscale|loopback|tap-",
     RegexOption.IGNORE_CASE,
 )
+
+// the parser puts a piece of the file from the second line on
+internal fun savedListReason(e: Exception): String = e.message?.lineSequence()?.first() ?: e.toString()
 
 internal fun orderedLinks(labels: List<String>): List<String> = labels.sortedBy { VirtualLink.containsMatchIn(it.substringBefore(", ")) }
 

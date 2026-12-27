@@ -11,20 +11,26 @@ import com.vasmarfas.networkhelm.openwrt.quote
 internal class LinuxVpnLimits(private val root: Root) {
     suspend fun read(): List<VpnLimit> = parseVpnLimits(root.exec("cat $LIMITS").takeIf { it.exitStatus == 0 }?.output.orEmpty())
 
-    // the lines of a user replaced by those given, and tc made again on every device either of them is on
-    suspend fun set(user: String, limits: List<VpnLimit>) {
-        val before = read()
-        val devices = (before.filter { it.user == user } + limits).map { it.device }.distinct()
+    // the lines of these addresses of devices replaced by those given, and tc made again on every device either of them is on. A line is
+    // found by its address, as a peer can be renamed in the window of WireGuard
+    suspend fun set(places: List<Pair<String, String>>, limits: List<VpnLimit>) {
+        val (gone, rest) = read().partition { it.place in places }
+        val devices = (gone + limits).map { it.device }.distinct()
         if (devices.isEmpty()) return
         root.write(LIMITS_SCRIPT_FILE, LIMITS_SCRIPT, "true", mode = "755")
         root.write(LIMITS_RULE, "ACTION==\"add\", SUBSYSTEM==\"net\", KERNEL!=\"ifb-*\", RUN+=\"$LIMITS_SCRIPT_FILE %k\"", "udevadm control --reload 2>/dev/null; true", mode = "644")
-        root.write(LIMITS, (before.filter { it.user != user } + limits).joinToString("\n") { "${it.user} ${it.device} ${it.address} ${it.down} ${it.up}" }, "true", mode = "644")
+        root.write(LIMITS, (rest + limits).joinToString("\n") { "${it.user.replace(' ', '_')} ${it.device} ${it.address} ${it.down} ${it.up}" }, "true", mode = "644")
         root.masked(devices.joinToString(" && ") { "$LIMITS_SCRIPT_FILE ${quote(it)}" })
     }
+
+    // the next interface of this name gets the same addresses
+    suspend fun drop(device: String) = set(read().map { it.place }.filter { it.first == device }, emptyList())
 }
 
 // a limit of a user on one address of one device, in kbit/s toward the client and from it; 0 for none
-internal class VpnLimit(val user: String, val device: String, val address: String, val down: Long, val up: Long)
+internal class VpnLimit(val user: String, val device: String, val address: String, val down: Long, val up: Long) {
+    val place get() = device to address
+}
 
 internal fun parseVpnLimits(text: String): List<VpnLimit> = text.lines().map { it.trim().split(Regex("\\s+")) }.filter { it.size == 5 }.mapNotNull { words ->
     VpnLimit(words[0], words[1], words[2], words[3].toLongOrNull() ?: return@mapNotNull null, words[4].toLongOrNull() ?: return@mapNotNull null)

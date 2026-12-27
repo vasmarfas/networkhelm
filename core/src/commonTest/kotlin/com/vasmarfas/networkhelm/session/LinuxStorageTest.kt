@@ -47,6 +47,9 @@ class LinuxStorageTest {
 
     private val sudo = arrayOf("id -u" to ok("1000\n"), "sudo -n true" to ok())
 
+    // how systemd learns of a changed fstab
+    private val reread = "if [ -d /run/systemd/system ]; then systemctl daemon-reload; fi"
+
     // what printf writes into the new fstab
     private fun written(host: Host) = words(host.rooted.last { it.startsWith("cp -p /etc/fstab /etc/fstab.networkhelm &&") }).let { it[it.indexOf("printf") + 2] }
 
@@ -180,7 +183,7 @@ class LinuxStorageTest {
         assertEquals("true", lines[0]["mounted"])
         assertEquals(null, lines[1]["mounted"])
 
-        val host = Host(*sudo, "cat /etc/fstab" to ok(fstab), "findmnt --verify" to ok("/\n   [ ] target exists\n"), "cp -p" to ok())
+        val host = Host(*sudo, "cat /etc/fstab" to ok(fstab), "findmnt --verify" to ok("/\n   [ ] target exists\n"), "cp -p" to ok(), reread to ok())
         val table = storage(host, "findmnt").getValue("system/storage/fstab")
         val head = fstab.substringBefore("UUID=1111-2222")
 
@@ -192,6 +195,7 @@ class LinuxStorageTest {
                 "cp -p /etc/fstab /etc/fstab.networkhelm && cp -p /etc/fstab /etc/fstab.networkhelm-new && printf '%s' '$fstab" +
                     "UUID=3333-4444\t/srv/rd\\040data\text4\tnoatime,nofail\t0\t2\n' > /etc/fstab.networkhelm-new && mv -f /etc/fstab.networkhelm-new /etc/fstab",
                 "findmnt --verify --tab-file /etc/fstab",
+                reread,
             ),
             host.rooted,
         )
@@ -216,23 +220,39 @@ class LinuxStorageTest {
     fun theOldFstabComesBackWhenFindmntFindsAnErrorItDidNotHave() = runTest {
         val missing = "/mnt/rd backup\n   [E] unreachable on boot required source: UUID=1111-2222\n"
         val host = Host(
-            *sudo, "cat /etc/fstab" to ok(fstab), "cp -p" to ok(),
+            *sudo, "cat /etc/fstab" to ok(fstab), "cp -p" to ok(), reread to ok(),
             "findmnt --verify" to ok(missing), "findmnt --verify" to ok(missing),
             "findmnt --verify" to ok(missing), "findmnt --verify" to ok("$missing/srv/data\n   [E] unreachable on boot required target: No such file or directory\n"),
         )
         val table = storage(host, "findmnt").getValue("system/storage/fstab")
         assertNotNull(table.set)("/mnt/rd backup", mapOf("options" to "nofail"))
         assertTrue(host.rooted.none { it == "cp -p /etc/fstab.networkhelm /etc/fstab" }, "${host.rooted}")
+        assertEquals(reread, host.rooted.last())
 
         val refused = assertFailsWith<DeviceException> { assertNotNull(table.add)(mapOf("device" to "/dev/sdc1", "mount-point" to "/srv/data")) }
         assertTrue("/srv/data: unreachable on boot required target" in refused.message.orEmpty() && "UUID=1111-2222" !in refused.message.orEmpty(), refused.message)
         assertEquals("cp -p /etc/fstab.networkhelm /etc/fstab", host.rooted.last())
     }
 
+    // findmnt asks each mount for its size: without a limit of time the answer would come once the server of the share is back
+    @Test
+    fun aShareWhoseServerIsGoneStaysInTheListWithoutASize() = runTest {
+        val host = Host(
+            "findmnt" to ok(findmnt), "timeout 5 findmnt" to ExecResult("", "", 124),
+            "cat /proc/mounts" to ok(
+                "/dev/sda1 / ext4 rw,relatime 0 0\nnas:/share /mnt/nas nfs4 rw,relatime,hard 0 0\nrd@192.0.2.7:/srv /mnt/far fuse.sshfs rw 0 0\n" +
+                    "lxcfs /var/lib/lxcfs fuse.lxcfs rw 0 0\n--nh-section--\n" +
+                    "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 1000 400 600 40% /\n",
+            ),
+        )
+        val mounts = storage(host, "findmnt").getValue("system/storage").read()
+        assertEquals(listOf("/" to "1024000", "/mnt/nas" to "", "/mnt/far" to ""), mounts.map { it.id to it["size"] })
+    }
+
     @Test
     fun mountingAndUnmountingGoAsRootAndTheRootAndTheHomeStayMounted() = runTest {
         val host = Host(
-            *sudo, "mkdir -p" to ok(), "mount" to ok(), "umount" to ok(), "cat /etc/fstab" to ok(fstab), "cp -p" to ok(),
+            *sudo, "mkdir -p" to ok(), "mount" to ok(), "umount" to ok(), "cat /etc/fstab" to ok(fstab), "cp -p" to ok(), reread to ok(),
             "df -P -k \"\$HOME\"" to ok("Filesystem           1024-blocks    Used Available Capacity Mounted on\n/dev/sdc1               7812864   1048576   6764288  13% /home\n"),
         )
         val table = storage(host).getValue("system/storage")

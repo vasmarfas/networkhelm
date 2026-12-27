@@ -7,21 +7,25 @@ import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.transport.urlEncoded
 
-// the proxy the host itself goes out through: the variables of /etc/environment, which pam_env gives each login and pacman and apk take
-// from it, a file of apt of its own, the [main] of dnf.conf, /etc/sysconfig/proxy of zypper and a drop-in of the unit of Docker. The
+// the proxy the host itself goes out through: the variables of /etc/environment, which pam_env gives each login and pacman takes from it, or
+// on Alpine a script of /etc/profile.d, from which apk has them, a file of apt of its own, the [main] of dnf.conf, /etc/sysconfig/proxy of zypper and a drop-in of the unit of Docker. The
 // login of the proxy stands inside the address in each of them, dnf apart, which has keys of its own; the read masks the password
 internal class LinuxProxySystem(private val root: Root, private val tools: suspend () -> Set<String>) {
     val tables: Map<String, HostTable> = mapOf(
         "proxy/system" to HostTable(
-            SYSTEM_FIELDS, { listOf(parseSystemProxy(root.output(systemState(full = false))).row()) }, settings = true, slow = true,
+            SYSTEM_FIELDS, { listOf(parseSystemProxy(root.output(systemState(files(), full = false))).row()) }, settings = true, slow = true,
             arguments = { SYSTEM_ARGUMENTS }, set = ::set,
         ),
     )
 
+    // the sshd and login of Alpine are built without PAM, and nothing there reads /etc/environment
+    private suspend fun files() = if ("apk" in tools()) TARGET_FILES + ("environment" to PROFILE) else TARGET_FILES
+
     // each place the proxy goes to is written only when its text changes, and the unit of Docker is reloaded and Docker restarted then
     private suspend fun set(id: String?, changes: Map<String, String?>) {
         val present = tools()
-        val old = parseSystemProxy(root.output(systemState(full = true)))
+        val files = files()
+        val old = parseSystemProxy(root.output(systemState(files, full = true)))
         val was = old.proxy()
         val user = changes["user"]?.trim() ?: was.user
         val proxy = SystemProxy(
@@ -29,13 +33,13 @@ internal class LinuxProxySystem(private val root: Root, private val tools: suspe
             changes["password"]?.ifEmpty { null } ?: was.password.takeIf { user == was.user }.orEmpty(),
         )
         proxy.check()
-        for ((target, file) in TARGET_FILES) {
+        for ((target, file) in files) {
             val on = changes[target]?.let { it in ValueType.Flag.on } ?: old.has(target)
             val tool = TARGET_TOOLS[target]
             if (on && tool != null && tool !in present) throw DeviceException(ErrorCategory.Unsupported, "the host has no $tool to take the proxy")
             val before = old.sections[target].orEmpty()
             val after = when (target) {
-                "environment" -> environmentText(before, proxy, on)
+                "environment" -> environmentText(before, proxy, on, if (file == PROFILE) "export " else "")
                 "apt" -> if (on) aptText(proxy) else ""
                 "dnf" -> dnfText(before, proxy, on)
                 "zypper" -> if (on || before.isNotBlank()) zypperText(before, proxy, on) else ""
@@ -44,7 +48,7 @@ internal class LinuxProxySystem(private val root: Root, private val tools: suspe
             if (after.trimEnd() == before.trimEnd()) continue
             when {
                 after.isNotBlank() -> root.write(file, after, if (target == "apt") APT_CHECK else "true", mode = if (target == "docker") "600" else "644")
-                target == "apt" || target == "docker" -> root.proxied("rm -f $file")
+                target == "apt" || target == "docker" || file == PROFILE -> root.proxied("rm -f $file")
                 else -> root.write(file, after, "true", mode = "644")
             }
             if (target == "docker") root.proxied("systemctl daemon-reload && { ! systemctl is-active -q docker || systemctl restart docker; }")
@@ -137,12 +141,12 @@ internal fun parseSystemProxy(text: String): SystemProxyState {
 }
 
 // the variables in both cases, as programs read one or the other
-private fun environmentText(before: String, proxy: SystemProxy, on: Boolean): String {
+private fun environmentText(before: String, proxy: SystemProxy, on: Boolean, export: String): String {
     val kept = before.lines().filterNot { line -> ENV_LINE.matchEntire(line.trim())?.groupValues?.get(1)?.lowercase() in ENV_KEYS }.dropLastWhile { it.isBlank() }
     val values = if (!on) emptyList() else listOfNotNull(
         proxy.url(proxy.http)?.let { "http_proxy" to it }, proxy.url(proxy.https)?.let { "https_proxy" to it }, proxy.no.ifEmpty { null }?.let { "no_proxy" to it },
     )
-    return (kept + values.flatMap { (name, value) -> listOf("$name=\"$value\"", "${name.uppercase()}=\"$value\"") }).joinToString("\n")
+    return (kept + values.flatMap { (name, value) -> listOf("$export$name=\"$value\"", "$export${name.uppercase()}=\"$value\"") }).joinToString("\n")
 }
 
 private fun aptText(proxy: SystemProxy) =
@@ -201,6 +205,8 @@ private val PROXY_URL = Regex("[A-Za-z0-9+.-]+://[^\\s\"'`$\\\\@]+")
 private val NO_PROXY = Regex("[^\\s\"'`$\\\\]*")
 private val PERCENT = Regex("%([0-9A-Fa-f]{2})|[^%]+|%")
 
+private const val PROFILE = "/etc/profile.d/networkhelm-proxy.sh"
+
 private val TARGET_FILES = linkedMapOf(
     "environment" to "/etc/environment", "apt" to "/etc/apt/apt.conf.d/95networkhelm-proxy", "dnf" to "/etc/dnf/dnf.conf", "zypper" to "/etc/sysconfig/proxy",
     "docker" to "/etc/systemd/system/docker.service.d/http-proxy.conf",
@@ -219,5 +225,5 @@ private val SYSTEM_ARGUMENTS = listOf(
 private val APT_CHECK = $$"""o=$(apt-config dump 2>&1 >/dev/null); r=$?; printf '%s\n' "$o" | $$PROXY_MASK; exit $r"""
 
 // each file under its own mark, masked for the window or whole for a change
-private fun systemState(full: Boolean) = $$"""m() { [ -f "$1" ] || return 0; $${if (full) "cat" else PROXY_MASK} "$1"; echo; }
-""" + TARGET_FILES.entries.joinToString("\n") { (target, file) -> "echo --nh-proxy-$target--; m $file" } + "\ntrue"
+private fun systemState(files: Map<String, String>, full: Boolean) = $$"""m() { [ -f "$1" ] || return 0; $${if (full) "cat" else PROXY_MASK} "$1"; echo; }
+""" + files.entries.joinToString("\n") { (target, file) -> "echo --nh-proxy-$target--; m $file" } + "\ntrue"

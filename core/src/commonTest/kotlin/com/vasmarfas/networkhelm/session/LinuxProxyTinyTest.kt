@@ -7,6 +7,7 @@ import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.ssh.ExecResult
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -67,6 +68,32 @@ class LinuxProxyTinyTest {
         assertTrue(host.sent.none { "rd-test-new" in it }, "${host.sent}")
     }
 
+    // tinyproxy goes by the first line that fits a client
+    @Test
+    fun aDeniedClientStandsBeforeTheNetworkItIsIn() = runTest {
+        suspend fun clients(conf: String, changes: Map<String, String>): List<String> {
+            val host = host("cat '/etc/tinyproxy/tinyproxy.conf'" to ok(conf))
+            SshHostSession(host, device, linux = true).set(tinyproxy, "tinyproxy", changes)
+            return host.given.single().lines().filter { it.startsWith("Allow") || it.startsWith("Deny") }
+        }
+        val rules = listOf("Deny 192.168.1.13", "Deny 192.168.1.14", "Allow 127.0.0.1", "Allow 192.168.0.0/16")
+        assertEquals(rules, clients(file, mapOf("allow" to "127.0.0.1, 192.168.0.0/16", "deny" to "192.168.1.13, 192.168.1.14")))
+        val late = "Allow 127.0.0.1\nPort 8888\nDeny 192.168.1.13\nDeny 192.168.1.14\n"
+        assertEquals(rules, clients(late, mapOf("allow" to "127.0.0.1, 192.168.0.0/16")))
+        assertEquals(listOf("Deny 192.168.1.13"), clients(late, mapOf("allow" to "", "deny" to "192.168.1.13")))
+    }
+
+    @Test
+    fun theLastUserStaysWhereNoAllowOrDenyWouldKeepTheOthersOut() = runTest {
+        val open = host("cat '/etc/tinyproxy/tinyproxy.conf'" to ok("Port 8888\n#Allow 127.0.0.1\nBasicAuth alice rd-test-alice\n"))
+        val error = assertFailsWith<DeviceException> { SshHostSession(open, device, linux = true).remove(user, listOf("alice")) }
+        assertEquals("alice is the last user of tinyproxy, which would then serve anyone: fill in Allow first", error.message)
+        assertTrue(open.given.isEmpty(), "${open.given}")
+        val limited = host()
+        SshHostSession(limited, device, linux = true).remove(user, listOf("alice"))
+        assertTrue("BasicAuth" !in limited.given.single(), limited.given.single())
+    }
+
     @Test
     fun aTinyproxyThatDoesNotComeUpGetsItsOldFileBackAndTheErrorNoPassword() = runTest {
         val host = host("systemctl restart tinyproxy" to ExecResult("ERROR: Unable to parse config: BasicAuth alice rd-test-alice", "", 1))
@@ -74,6 +101,15 @@ class LinuxProxyTinyTest {
         assertTrue(error.message.orEmpty().startsWith("tinyproxy did not start: ERROR: Unable to parse config"), error.message)
         assertTrue("rd-test-alice" !in error.message.orEmpty(), error.message)
         assertEquals(listOf("Port 8080", "Port 8888"), host.given.map { written -> written.lines().single { it.startsWith("Port ") } })
+    }
+
+    // under OpenRC the log is one for the whole host
+    @Test
+    fun theErrorOfAServiceOfOpenRcComesFromItsOwnLines() = runTest {
+        val host = host("for t in" to ok("tinyproxy\nrc-service\napk\n"), "rc-service tinyproxy start" to ExecResult("daemon.err /etc/init.d/tinyproxy[812]: ERROR: tinyproxy failed to start", "", 1))
+        val error = assertFailsWith<DeviceException> { SshHostSession(host, device, linux = true).run(tinyproxy, "up", emptyMap()).toList() }
+        assertEquals("tinyproxy did not start: daemon.err /etc/init.d/tinyproxy[812]: ERROR: tinyproxy failed to start", error.message)
+        assertTrue(host.ran.any { "grep -F tinyproxy /var/log/messages | tail -n 12" in it }, "${host.ran}")
     }
 
     @Test
@@ -96,10 +132,10 @@ class LinuxProxyTinyTest {
         SshHostSession(host, device, linux = true).set(tinyproxy, "tinyproxy", changes)
         val written = host.given.single().lines()
         assertEquals(
-            listOf("Bind 192.0.2.10", "Deny 192.168.1.13", "Deny 10.0.0.0/8", "ConnectPort 443", "ConnectPort 563", "ConnectPort 8443", "XTinyproxy Yes", "DisableViaHeader Yes"),
+            listOf("Deny 192.168.1.13", "Deny 10.0.0.0/8", "Bind 192.0.2.10", "ConnectPort 443", "ConnectPort 563", "ConnectPort 8443", "XTinyproxy Yes", "DisableViaHeader Yes"),
             written.filter { line -> listOf("Deny", "ConnectPort", "Bind", "XTinyproxy", "DisableViaHeader").any { line.startsWith("$it ") } },
         )
-        assertEquals(written.indexOf("ViaProxyName \"edge\""), file.lines().indexOf("ViaProxyName \"tinyproxy\""))
+        assertEquals(written.indexOf("ViaProxyName \"edge\""), file.lines().indexOf("ViaProxyName \"tinyproxy\"") + 2, "it stays where it was, two lines of Deny lower")
     }
 
     @Test

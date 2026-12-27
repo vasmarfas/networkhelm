@@ -14,6 +14,8 @@
     <string name="proxy_error_dante_privileged">the method username needs user.privileged root: Dante reads /etc/shadow as that user</string>
     <string name="proxy_error_no_inbound">%1$s has no inbound %2$s</string>
     <string name="proxy_error_no_users_added">the app adds no users to an inbound of %1$s</string>
+    <string name="proxy_error_last_user">%1$s is the last user of the inbound %2$s, which would then let clients in without one: remove the inbound instead</string>
+    <string name="proxy_error_tiny_last_user">%1$s is the last user of tinyproxy, which would then serve anyone: fill in Allow first</string>
     <string name="proxy_error_no_link">the app makes no link for an inbound of %1$s</string>
     <string name="proxy_error_no_key_made">the host made no key: %1$s</string>
     <string name="proxy_error_no_package">the repositories of the host have no package of %1$s</string>
@@ -36,6 +38,7 @@
     <string name="proxy_error_outbound_exists">%1$s has an outbound %2$s already</string>
     <string name="proxy_error_no_outbound">%1$s has no outbound %2$s</string>
     <string name="proxy_error_outbound_named">the outbound %1$s is still named in the config: a rule, a chain or DNS goes through it</string>
+    <string name="proxy_error_outbound_default">the outbound %1$s is the default: make another one the default first</string>
     <string name="proxy_error_rule_empty">a rule needs a domain, a geosite, a geoip, an ip or an inbound</string>
     <string name="proxy_error_sing_box_mlkem_outbound">sing-box %1$s leaves X25519MLKEM768 out of its Client Hello of Reality, and servers of Xray refuse such a client: make this outbound in Xray</string>
     <string name="proxy_error_squid_parent_password">the password of the parent proxy may hold no space, quote or #</string>

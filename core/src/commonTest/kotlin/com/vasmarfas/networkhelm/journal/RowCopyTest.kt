@@ -48,7 +48,14 @@ class RowCopyTest {
             ),
         )
         assertEquals("/ip firewall filter add chain=input action=drop", addCommands(Platform.RouterOs, filter, schema, listOf(row)))
-        assertEquals("/ip firewall filter add chain=input action=drop disabled=true", addCommands(Platform.RouterOs, filter, schema, listOf(row.copy(values = row.values + ("disabled" to "true")))))
+        assertEquals("/ip firewall filter add chain=input action=drop disabled=yes", addCommands(Platform.RouterOs, filter, schema, listOf(row.copy(values = row.values + ("disabled" to "true")))))
+    }
+
+    @Test
+    fun aRowTheRouterMakesSwitchedOffSaysThatItIsOn() {
+        val clients = MenuPath.parse("interface/pppoe-client")
+        val named = MenuSchema(clients, NodeKind.List, emptyList(), listOf("add"), listOf(Argument("name", ValueType.Text()), Argument("disabled", ValueType.YesNo)))
+        assertEquals("/interface pppoe-client add name=wan disabled=no", addCommands(Platform.RouterOs, clients, named, listOf(Item("*1", mapOf("name" to "wan", "disabled" to "false")))))
     }
 
     @Test
@@ -93,6 +100,19 @@ class RowCopyTest {
         val expected = rows.map { filter to addValues(schema, it) }
         assertEquals(expected, addsOf(addCommands(Platform.RouterOs, filter, schema, rows)))
         assertEquals(expected, addsOf(addScript(Platform.RouterOs, filter, schema, rows)))
+    }
+
+    @Test
+    fun aRouteThatDropsItsPacketsIsCopiedWithTheWordForIt() {
+        val routes = MenuPath.parse("ip/route")
+        val arguments = listOf(Argument("dst-address", ValueType.Ip4Prefix), Argument("gateway", ValueType.Text()), Argument("blackhole", ValueType.Switch))
+        val named = MenuSchema(routes, NodeKind.List, emptyList(), listOf("add"), arguments)
+        // the API gives the word empty, the console as true
+        for (on in listOf("", "true")) {
+            val copied = addCommands(Platform.RouterOs, routes, named, listOf(Item("*1", mapOf("dst-address" to "203.0.113.0/24", "gateway" to "", "blackhole" to on))))
+            assertEquals("/ip route add dst-address=203.0.113.0/24 blackhole", copied)
+            assertEquals(listOf(routes to mapOf("dst-address" to "203.0.113.0/24", "blackhole" to "yes")), addsOf(copied))
+        }
     }
 
     @Test

@@ -127,11 +127,16 @@ internal fun DockerGroupNotice(tab: RouterTab) {
 
 // a window of the images, volumes or networks of the engine, opened from the menu of their tables: what it shows by the name the
 // menu gives it, and the row it was opened for, empty for a button that needs no row; the window of containers names its tab
-internal class DockerCall(val kind: String, target: String) {
+internal class DockerCall(val kind: String, target: String) : KeptWindow() {
     var target by mutableStateOf(target)
 
     // the user agreed to browse the volume through a container: the window drawn again does not ask again
     var agreed by mutableStateOf(false)
+
+    // a new stack starts once Compose has read it
+    var starts by mutableStateOf(true)
+
+    val progress = Progress()
 }
 
 // the group of containers of the menu, found by its overview of the engines, which every Linux host has
@@ -215,8 +220,8 @@ private fun ContainersWindow(tab: RouterTab, call: DockerCall) {
             key(shown.title) {
                 when (shown.window) {
                     "docker-registries" -> RegistriesView(tab.session)
-                    "docker-system-overview" -> SystemView(tab.session, "overview", MONITOR_TABS)
-                    "docker-system-daemon" -> SystemView(tab.session, "daemon", SETTINGS_TABS)
+                    "docker-system-overview" -> SystemView(tab.session, call, "overview", MONITOR_TABS)
+                    "docker-system-daemon" -> SystemView(tab.session, call, "daemon", SETTINGS_TABS)
                     else -> {
                         val spec = remember { WindowSpec(shown.title, listOf(tab.windowTab(shown.title, shown.path.orEmpty())), 0) }
                         PathWindow(tab.session, spec, tab.tables, tab::openItem, tab::open, onClose = {})
@@ -233,15 +238,15 @@ internal fun LinuxDockerView(tab: RouterTab, call: DockerCall) {
     Box(Modifier.fillMaxSize().background(Theme.palette.surface)) {
         when {
             call.kind == CONTAINERS_WINDOW -> ContainersWindow(tab, call)
-            call.kind == "pull" -> ImagePull(session, call.target)
-            call.kind == "load" -> ImageLoad(session)
-            call.kind.startsWith("image-") -> ImageView(session, call.target, call.kind.removePrefix("image-"))
+            call.kind == "pull" -> ImagePull(session, call)
+            call.kind == "load" -> ImageLoad(session, call)
+            call.kind.startsWith("image-") -> ImageView(session, call, call.kind.removePrefix("image-"))
             call.kind.startsWith("prune-") -> DockerPrune(session, call.kind.removePrefix("prune-"))
             call.kind == "volume-files" -> VolumeFiles(session, call)
             call.kind.startsWith("network-") -> NetworkView(session, call.target, call.kind.removePrefix("network-"))
-            call.kind == "stack-new" -> StackNew(session, call.target)
-            call.kind.startsWith("stack-") -> StackView(session, call.target, call.kind.removePrefix("stack-"))
-            call.kind.startsWith("system-") -> SystemView(session, call.kind.removePrefix("system-"))
+            call.kind == "stack-new" -> StackNew(session, call)
+            call.kind.startsWith("stack-") -> StackView(session, call, call.kind.removePrefix("stack-"))
+            call.kind.startsWith("system-") -> SystemView(session, call, call.kind.removePrefix("system-"))
             call.kind == "registries" -> RegistriesView(session)
         }
     }

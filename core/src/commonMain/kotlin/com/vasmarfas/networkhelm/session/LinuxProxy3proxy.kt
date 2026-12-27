@@ -21,12 +21,12 @@ internal class LinuxProxy3proxy(private val root: Root, private val tools: suspe
             commands = listOf("up", "down"), run = { command, _ -> service.bring(command); emptyList() }, present = { "3proxy" in tools() },
         ),
         "proxy/3proxy/access" to HostTable(
-            listOf("directive", "arguments"), { state().text.access().mapIndexed { index, line -> Item("${index + 1}", line.row()) } }, slow = true,
+            listOf("directive", "arguments"), { state().text.let { text -> text.known().zip(text.access()) { id, line -> Item(id, line.row()) } } }, slow = true,
             arguments = { ACCESS_LINE_ARGUMENTS }, add = ::addLine, set = ::setLine, remove = ::removeLines, move = ::moveLines, present = { "3proxy" in tools() },
         ),
         "proxy/3proxy/user" to HostTable(
             listOf("name", "type"), { state().text.users().map { (name, type) -> Item(name, linkedMapOf("name" to name, "type" to type)) } }, slow = true,
-            arguments = { THREE_USER_ARGUMENTS }, add = ::addUser, set = ::setUser, remove = { names -> edit { text -> text.users(text.entries().filter { it.name !in names }) } },
+            arguments = { THREE_USER_ARGUMENTS }, add = ::addUser, set = ::setUser, remove = { names -> edit { text -> text.removeUsers(names) } },
             present = { "3proxy" in tools() },
         ),
     )
@@ -43,28 +43,29 @@ internal class LinuxProxy3proxy(private val root: Root, private val tools: suspe
     private suspend fun addLine(values: Map<String, String>): String {
         val line = accessLine(values["directive"].orEmpty(), values["arguments"].orEmpty())
         var id = ""
-        edit { text -> id = "${text.insert(line)}" }
+        edit { text -> id = text.insert(line) }
         return id
     }
 
     private suspend fun setLine(id: String?, changes: Map<String, String?>) = edit { text ->
         val lines = text.access()
-        val number = lineNumbers(lines.size, listOf(id.orEmpty())).single()
+        val number = lineNumbers(text, listOf(id.orEmpty())).single()
         val old = lines[number - 1]
-        text.replace(lines.mapIndexed { index, line -> if (index == number - 1) accessLine(changes["directive"] ?: old.directive, changes["arguments"] ?: old.arguments) else line })
+        val arguments = changes["arguments"]?.let { given -> old.password?.let { given.replace(MASK, it) } ?: given } ?: old.arguments
+        text.replace(lines.mapIndexed { index, line -> if (index == number - 1) accessLine(changes["directive"] ?: old.directive, arguments) else line })
     }
 
     private suspend fun removeLines(ids: List<String>) = edit { text ->
         val lines = text.access()
-        val gone = lineNumbers(lines.size, ids)
+        val gone = lineNumbers(text, ids)
         text.replace(lines.filterIndexed { index, _ -> index + 1 !in gone })
     }
 
     private suspend fun moveLines(ids: List<String>, before: String?) = edit { text ->
         val lines = text.access()
-        val moved = lineNumbers(lines.size, ids)
+        val moved = lineNumbers(text, ids)
         val order = lines.indices.map { it + 1 }.filter { it !in moved }.toMutableList()
-        val at = before?.let { lineNumbers(lines.size, listOf(it)).single() }?.let { order.indexOf(it) }?.takeIf { it >= 0 } ?: order.size
+        val at = before?.let { lineNumbers(text, listOf(it)).single() }?.let { order.indexOf(it) }?.takeIf { it >= 0 } ?: order.size
         order.addAll(at, moved)
         text.replace(order.map { lines[it - 1] })
     }
@@ -73,8 +74,8 @@ internal class LinuxProxy3proxy(private val root: Root, private val tools: suspe
         val name = values["name"].orEmpty()
         if (!THREE_USER.matches(name)) throw DeviceException(ErrorCategory.ArgumentValue, "name: $name is not a value it takes")
         if (state().text.users().any { it.first == name }) throw DeviceException(ErrorCategory.ArgumentValue, "3proxy has the user $name already")
-        val entry = ThreeUser(name, "CR", hash(values["password"].orEmpty()))
-        edit { text -> text.users(text.entries() + entry) }
+        val secret = hash(values["password"].orEmpty())
+        edit { text -> text.putUser(name, secret) }
         return name
     }
 
@@ -82,7 +83,7 @@ internal class LinuxProxy3proxy(private val root: Root, private val tools: suspe
         if (state().text.users().none { it.first == id }) throw DeviceException(ErrorCategory.MissingItem, "3proxy has no user $id")
         val password = changes["password"]?.ifEmpty { null } ?: return
         val secret = hash(password)
-        edit { text -> text.users(text.entries().map { if (it.name == id) ThreeUser(it.name, "CR", secret) else it }) }
+        edit { text -> text.putUser(id.orEmpty(), secret) }
     }
 
     // the crypt of MD5 3proxy takes as CR, made on the host from the input
@@ -106,17 +107,13 @@ internal class LinuxProxy3proxy(private val root: Root, private val tools: suspe
     }
 }
 
-// a line of the list of access: a directive with its arguments as written
+// a line of the list of access: a directive with its arguments as written. A parent with a login has its password last, shown as a mask
 internal class ThreeLine(val directive: String, val arguments: String) {
-    fun row() = linkedMapOf("directive" to directive, "arguments" to arguments)
+    val password = arguments.split(BLANKS).takeIf { directive == "parent" && it.size == 6 }?.last()
+
+    fun row() = linkedMapOf("directive" to directive, "arguments" to if (password == null) arguments else arguments.removeSuffix(password) + MASK)
 
     fun text() = listOf(directive, arguments).filter { it.isNotEmpty() }.joinToString(" ")
-}
-
-// an entry of a users line: name, the type of its secret (CL in clear, CR a crypt, NT a hash of NT) and the secret
-internal class ThreeUser(val name: String, val type: String, val secret: String) {
-    // 3proxy reads a word that starts with $ as a file to include, and a crypt holds $
-    fun text() = "$name:$type:$secret".let { if ('$' in it || ' ' in it) "\"$it\"" else it }
 }
 
 internal class ThreeState(val state: String, val autostart: Boolean, val config: String?, val text: ThreeText) {
@@ -145,6 +142,8 @@ internal class ThreeText(text: String) {
 
     fun access() = accessSlots().map { lines[it].trim().split(BLANKS, limit = 2).let { words -> ThreeLine(words[0], words.getOrElse(1) { "" }) } }
 
+    fun known() = knownBy(access().map { line -> line.row().values.filter { it.isNotEmpty() }.joinToString(" ") })
+
     // the lines of access in their places, each given in its place, new ones after the last
     fun replace(access: List<ThreeLine>) {
         val slots = accessSlots()
@@ -155,10 +154,10 @@ internal class ThreeText(text: String) {
     }
 
     // a new line goes at the end, after the services: dragging puts it before the one it belongs to
-    fun insert(line: ThreeLine): Int {
+    fun insert(line: ThreeLine): String {
         val at = lines.indexOfLast { it.isNotBlank() } + 1
         lines = lines.toMutableList().also { it.add(at, line.text()) }
-        return accessSlots().size
+        return known().last()
     }
 
     fun values(key: String) = (0 until start()).filter { directiveOf(lines[it]) == key }.map { lines[it].trim().split(BLANKS, limit = 2).getOrElse(1) { "" } }
@@ -169,25 +168,35 @@ internal class ThreeText(text: String) {
         lines = lines.filterIndexed { index, _ -> index !in slots }.toMutableList().also { it.addAll(at, values.map { value -> "$key $value" }) }
     }
 
-    fun entries() = lines.filter { directiveOf(it) == "users" }.flatMap { words(it.trim()).drop(1) }.map { entry ->
-        val parts = entry.split(':', limit = 3)
-        ThreeUser(parts[0], parts.getOrElse(1) { "" }, parts.getOrElse(2) { "" })
+    // the entries of a users line as written: name:type:secret, where the type is CL in clear, CR a crypt and NT a hash of NT, in quotes
+    // where a space or a $ stands in it. $ out of quotes names a file with more of them, which 3proxy reads in its place
+    private fun entries(line: String) = if (directiveOf(line) == "users") THREE_WORD.findAll(line.trim()).map { it.value }.drop(1).toList() else emptyList()
+
+    private fun userOf(entry: String) = entry.takeIf { !it.startsWith("$") }?.replace("\"", "")?.split(':', limit = 3)
+
+    fun users() = lines.flatMap(::entries).mapNotNull(::userOf).map { it[0] to it.getOrElse(1) { "" } }
+
+    // the entry of a user takes the place of its old one, a new one goes after the last user, before the list of access where there was
+    // none; the entries of others stay as they are written
+    fun putUser(name: String, secret: String) {
+        val entry = "\"$name:CR:$secret\""
+        if (users().any { it.first == name }) return eachUser { old, user -> if (user == name) entry else old }
+        val last = lines.indexOfLast { directiveOf(it) == "users" }
+        lines = lines.toMutableList().also { if (last >= 0) it[last] = "${it[last].trimEnd()} $entry" else it.add(start(), "users $entry") }
     }
 
-    fun users() = entries().map { it.name to it.type }
+    fun removeUsers(names: List<String>) = eachUser { old, user -> old.takeIf { user !in names } }
 
-    // all the users in one line at the place of the first users line, before the list of access where there was none
-    fun users(entries: List<ThreeUser>) {
-        val slots = lines.indices.filter { directiveOf(lines[it]) == "users" }
-        val at = slots.firstOrNull() ?: start()
-        lines = lines.filterIndexed { index, _ -> index !in slots }.toMutableList().also {
-            if (entries.isNotEmpty()) it.add(at - slots.count { slot -> slot < at }, "users ${entries.joinToString(" ") { entry -> entry.text() }}")
+    private fun eachUser(change: (String, String?) -> String?) {
+        lines = lines.mapNotNull { line ->
+            val old = entries(line)
+            val new = old.mapNotNull { change(it, userOf(it)?.first()) }
+            if (new == old) line else new.joinToString(" ").ifEmpty { null }?.let { "users $it" }
         }
     }
 }
 
-private fun lineNumbers(count: Int, ids: List<String>) =
-    ids.map { id -> id.toIntOrNull()?.takeIf { it in 1..count } ?: throw DeviceException(ErrorCategory.MissingItem, "3proxy has no rule $id") }
+private fun lineNumbers(text: ThreeText, ids: List<String>) = placesOf(ids, text.known(), "3proxy has no rule")
 
 // a setting as 3proxy reads it: the counts as numbers, timeouts as the numbers of seconds of its kinds of waiting, one after another
 private fun threeSetting(field: String, value: String) = value.none { it == '\n' || it == '\r' || it == '#' } && when (field) {
@@ -199,13 +208,18 @@ private fun threeSetting(field: String, value: String) = value.none { it == '\n'
 
 private fun accessLine(directive: String, arguments: String): ThreeLine {
     if (!DIRECTIVE.matches(directive) || directive == "users") throw DeviceException(ErrorCategory.ArgumentValue, "directive: $directive is not a value it takes")
-    if (arguments.any { it == '\n' || it == '\r' || it == '#' }) throw DeviceException(ErrorCategory.ArgumentValue, "arguments: $arguments is not a value it takes")
+    if (arguments.any { it == '\n' || it == '\r' || it == '#' } || MASK in arguments) throw DeviceException(ErrorCategory.ArgumentValue, "arguments: $arguments is not a value it takes")
     return ThreeLine(directive, arguments.trim())
 }
+
+private const val MASK = "(hidden)"
 
 private val BLANKS = Regex("\\s+")
 private val DIRECTIVE = Regex("[a-z][a-z0-9]*")
 private val THREE_USER = Regex("[A-Za-z0-9._@-]+")
+
+// a word of the file with its quotes, inside which 3proxy takes two of them for one; ' and \ are characters like any other
+private val THREE_WORD = Regex("(?:\"[^\"]*\"|[^\\s\"]+)+")
 
 // the directives that build the access of the services or are services themselves
 private val ACCESS_DIRECTIVES = setOf(
@@ -238,5 +252,5 @@ for f in /etc/3proxy.cfg /etc/3proxy/3proxy.cfg; do [ -f "$f" ] && { c=$f; break
 $$SERVICE_STATE
 echo "--nh-3proxy-- $(s 3proxy) $c"
 echo --nh-3proxy-conf--
-grep -vE '^[[:space:]]*(#|$)' "$c" | sed -e 's/\(:[A-Z][A-Z]:\)[^[:space:]"]*/\1(hidden)/g' -e 's/^\([[:space:]]*parent\([[:space:]][[:space:]]*[^[:space:]][^[:space:]]*\)\{5\}[[:space:]][[:space:]]*\)[^[:space:]][^[:space:]]*$/\1(hidden)/'
+grep -vE '^[[:space:]]*(#|$)' "$c" | sed -e 's/\("[^":]*:[A-Z][A-Z]:\)[^"]*\(""[^"]*\)*"/\1(hidden)"/g' -e 's/\(:[A-Z][A-Z]:\)[^[:space:]"]*/\1(hidden)/g' -e 's/^\([[:space:]]*parent\([[:space:]][[:space:]]*[^[:space:]][^[:space:]]*\)\{5\}[[:space:]][[:space:]]*\)[^[:space:]][^[:space:]]*$/\1(hidden)/'
 true"""

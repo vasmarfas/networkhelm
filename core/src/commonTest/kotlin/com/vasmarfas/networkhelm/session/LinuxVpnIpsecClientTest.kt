@@ -97,7 +97,7 @@ class LinuxVpnIpsecClientTest {
         val refused = host("swanctl --list-sas --raw" to ok(), "swanctl --initiate" to ExecResult("", "[IKE] received AUTHENTICATION_FAILED notify error\ninitiate failed: establishing CHILD_SA 'office' failed\n", 1))
         val failed = assertFailsWith<DeviceException> { SshHostSession(refused, device, linux = true).run(clients, "up", mapOf("numbers" to "office")).toList() }
         assertTrue("AUTHENTICATION_FAILED" in failed.message.orEmpty(), failed.message)
-        assertTrue(refused.ran.last().startsWith("kill 4242; sh -c 'if command -v swanctl"), refused.ran.last())
+        assertTrue(refused.ran.last().startsWith("kill 4242; [ ! -e '/tmp/networkhelm-vpn.Ab12Cd/armed' ] || sh -c 'rm \"\$1/armed\" && rm -rf \"\$1\" && { if command -v swanctl"), refused.ran.last())
 
         // one that is up already is left as it is, and down ends its SAs
         val up = host()

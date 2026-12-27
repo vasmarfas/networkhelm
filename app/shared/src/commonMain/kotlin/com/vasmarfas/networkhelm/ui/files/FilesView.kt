@@ -778,7 +778,7 @@ internal fun FilesView(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         for (entry in doomed.take(6)) Text("/" + entry.path, color = palette.muted, singleLine = true, overflow = TextOverflow.Ellipsis, style = Theme.type.mono)
                         if (doomed.size > 6) Text("…", color = palette.muted)
-                        if (doomed.any { it.directory }) Text(stringResource(Res.string.files_delete_folders), color = palette.warning, style = Theme.type.small)
+                        if (doomed.any { it.directory && !it.link }) Text(stringResource(Res.string.files_delete_folders), color = palette.warning, style = Theme.type.small)
                     }
                 },
             ) {

@@ -210,7 +210,9 @@ internal fun ConsoleCommandView(session: DeviceSession, tab: WindowTab, schema: 
     val latest = rows.mapNotNull { it[".section"]?.toIntOrNull() }.maxOrNull() ?: 0
     fun age(row: Item) = latest - (row[".section"]?.toIntOrNull() ?: latest) + (quiet - 1).coerceAtLeast(0)
     fun lingering(row: Item) = flows.isNotEmpty() && age(row) > 0
-    val visible = if (flows.isEmpty()) rows else rows.filter { age(it) <= 3 }
+    val current = if (flows.isEmpty()) rows else rows.filter { age(it) <= 3 }
+    // RouterOS 6 and the first releases of 7 end a table with the sum of its flows, a row that names none of them, and the line below sums them itself
+    val visible = if (flows.isEmpty()) current else current.filter { row -> flows.any { row[it] != null } }.ifEmpty { current }
     val split = remember(tab.path) { SplitState() }
     val scrolled = rememberScrollState()
     val density = LocalDensity.current

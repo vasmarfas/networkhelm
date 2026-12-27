@@ -9,11 +9,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import com.vasmarfas.networkhelm.ui.theme.Palette
@@ -22,6 +26,7 @@ import com.vasmarfas.networkhelm.ui.theme.Theme
 import kotlinx.coroutines.awaitCancellation
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -59,5 +64,14 @@ class TextFieldTest {
         onNodeWithTag("field").performClick()
         waitForIdle()
         assertEquals(false, corrects)
+    }
+
+    @Test
+    fun aHintKeepsTheTailsOfItsLetters() = runDesktopComposeUiTest(400, 120) {
+        val hint = "Type g, y, p or j"
+        setContent { NetworkHelmTheme { TextField(TextFieldState(), Modifier.width(300.dp), placeholder = hint) } }
+        val drawn = mutableListOf<TextLayoutResult>()
+        onNodeWithText(hint, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(drawn) }
+        assertFalse(drawn.single().didOverflowHeight, "the hint takes ${drawn.single().multiParagraph.height}, it was given ${drawn.single().size.height}")
     }
 }

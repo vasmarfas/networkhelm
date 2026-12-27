@@ -4,6 +4,7 @@ import com.vasmarfas.networkhelm.app.Secrets
 import com.vasmarfas.networkhelm.app.Storage
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
+import com.vasmarfas.networkhelm.session.filled
 import com.vasmarfas.networkhelm.sync.Cloud
 import com.vasmarfas.networkhelm.sync.Folder
 import com.vasmarfas.networkhelm.sync.FolderService
@@ -94,7 +95,7 @@ private val setupJson = Json {
 }
 
 // null where synchronisation was never set up on this device or was turned off
-suspend fun syncSetup(storage: Storage): SyncSetup? = storage.read(SYNC_SETUP)?.takeIf { it.isNotBlank() }?.let { setupJson.decodeFromString(SyncSetup.serializer(), it) }
+suspend fun syncSetup(storage: Storage): SyncSetup? = storage.filled(SYNC_SETUP)?.let { setupJson.decodeFromString(SyncSetup.serializer(), it) }
 
 // the key of the data stays and the master key does not: the code for another device and a new password make it again from the password.
 // The secret key of a vault that has one stays too, as both need it

@@ -19,6 +19,9 @@ private val ERRORS = setOf("emerg", "alert", "crit", "err")
 private val AUTH = setOf("auth", "authpriv")
 private val LEVEL = Regex("[a-z0-9]+\\.(emerg|alert|crit|err|warning|warn|notice|info|debug)")
 
+// a field over 4096 bytes comes as null unless all of it is asked for. An entry has some thirty fields and the log shows four of them
+private const val SHOWN = "--all --output-fields=MESSAGE,PRIORITY,SYSLOG_FACILITY,SYSLOG_IDENTIFIER"
+
 // the logs of a host by kind: what systemd-journald keeps, read with journalctl, or where there is no journal the buffer of
 // logread, the files of syslog and dmesg. A login that may not read them all, as one outside adm and systemd-journal on
 // Debian, reads them as root; a read through sudo is itself a line in the log, so such a log is read again only every 30 s
@@ -45,6 +48,7 @@ internal class LinuxLogs(private val ssh: SshSession, private val root: Root, pr
     private val tails = HashMap<Kind, Tail>()
     private val lock = Mutex()
     private var whole: Boolean? = null
+    private var shown: String? = null
 
     val tables: Map<String, HostTable> = mapOf(
         "log" to HostTable(FIELDS, { read(system) }),
@@ -74,6 +78,9 @@ internal class LinuxLogs(private val ssh: SshSession, private val root: Root, pr
         result.exitStatus != 0 || result.output.isNotBlank()
     }.also { whole = it }
 
+    // systemd before 236 sends every field and knows no option for less
+    private suspend fun shown(): String = shown ?: ssh.exec("journalctl $SHOWN --version").let { if (it.exitStatus == 0) " $SHOWN" else "" }.also { shown = it }
+
     private suspend fun run(command: String, asRoot: Boolean): String {
         val result = if (asRoot) root.exec(command) else ssh.exec(command)
         if (result.exitStatus != 0) throw DeviceException(ErrorCategory.Api, result.error.trim().ifEmpty { "exit ${result.exitStatus}" })
@@ -82,7 +89,7 @@ internal class LinuxLogs(private val ssh: SshSession, private val root: Root, pr
 
     // the first read takes the last lines, the next ones what came after the last line kept
     private suspend fun journal(kind: Kind, tail: Tail, asRoot: Boolean): List<Item> {
-        val filter = if (kind.journal.isEmpty()) "" else " ${kind.journal}"
+        val filter = shown() + if (kind.journal.isEmpty()) "" else " ${kind.journal}"
         suspend fun request(cursor: String?): String {
             val read = if (cursor == null) "-n $LINES" else "--after-cursor=${quote(cursor)}"
             return run("date +%z; echo $SECTION; journalctl -o json $read --no-pager$filter", asRoot)

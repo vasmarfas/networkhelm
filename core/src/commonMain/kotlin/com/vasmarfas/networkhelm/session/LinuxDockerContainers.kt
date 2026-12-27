@@ -118,20 +118,32 @@ internal class DockerContainers(private val api: DockerApi) {
 
     private suspend fun change(id: String?, changes: Map<String, String?>) {
         val container = id ?: throw DeviceException(ErrorCategory.ArgumentValue, "the command needs the id of a container")
-        val touched = changes.keys - PSEUDO
-        val name = changes["name"]?.ifEmpty { null }
-        when {
-            touched.all { it == "name" } -> name?.let { api.send("POST", "/containers/${urlEncoded(container)}/rename?name=${urlEncoded(it)}") }
-            touched.all { it == "name" || it in UPDATABLE } -> {
-                val spec = Spec.of(inspect(container), keepAnonymous = false)
-                for (field in FIELDS) if (field.argument.name in changes) field.write(spec, changes[field.argument.name].orEmpty())
-                val keys = touched.mapNotNull { UPDATABLE[it] }.toSet()
-                api.send("POST", "/containers/${urlEncoded(container)}/update", JsonObject(spec.host.filterKeys { it in keys }))
-                name?.let { api.send("POST", "/containers/${urlEncoded(container)}/rename?name=${urlEncoded(it)}") }
-            }
-            changes["recreate"] !in ValueType.Flag.on -> throw DeviceException(ErrorCategory.ArgumentValue, NEEDS_RECREATE)
-            else -> recreate(container, changes)
+        if ((changes.keys - PSEUDO).all { it == "name" || it in UPDATABLE } && updated(container, changes)) {
+            changes["name"]?.ifEmpty { null }?.let { api.send("POST", "/containers/${urlEncoded(container)}/rename?name=${urlEncoded(it)}") }
+            return
         }
+        if (changes["recreate"] !in ValueType.Flag.on) throw DeviceException(ErrorCategory.ArgumentValue, NEEDS_RECREATE)
+        recreate(container, changes)
+    }
+
+    // docker update says nothing of a limit it gets as zero and leaves it: one taken off needs the container made anew
+    private suspend fun updated(container: String, changes: Map<String, String?>): Boolean {
+        val keys = changes.keys.mapNotNull { UPDATABLE[it] }.toSet()
+        if (keys.isEmpty()) return true
+        val spec = Spec.of(inspect(container), keepAnonymous = false)
+        for (field in FIELDS) if (field.argument.name in changes) field.write(spec, changes[field.argument.name].orEmpty())
+        if (keys.any { spec.host[it] == null || spec.host[it] == JsonPrimitive(0) }) return false
+        val sent = if ("Memory" in keys) keys + "MemorySwap" else keys
+        val limits = spec.host.filterKeys { it in sent }.toMutableMap()
+        val nanos = limits.long("NanoCpus")
+        // an update of Podman passes over them without a word and takes the quota they come to
+        if (nanos != null && api.isPodman()) {
+            limits.remove("NanoCpus")
+            limits["CpuPeriod"] = JsonPrimitive(100_000)
+            limits["CpuQuota"] = JsonPrimitive(nanos / 10_000)
+        }
+        api.send("POST", "/containers/${urlEncoded(container)}/update", JsonObject(limits))
+        return true
     }
 
     // the old container steps aside under another name until the new one runs, and comes back if it does not
@@ -139,10 +151,14 @@ internal class DockerContainers(private val api: DockerApi) {
         val inspected = inspect(id)
         val spec = Spec.of(inspected, keepAnonymous = true)
         for (field in FIELDS) if (field.argument.name in changes) field.write(spec, changes[field.argument.name].orEmpty())
+        if (pull || spec.image != inspected.config()?.text("Image")) defaults(inspected.text("Image"))?.let(spec::without)
         if (pull) pull(spec.image, changes["registries"])
         val old = inspected.text("Name").removePrefix("/")
         val name = changes["name"]?.ifEmpty { null } ?: old
         val running = inspected.inner("State")?.flag("Running") == true
+        // one with AutoRemove is deleted by the engine as soon as it stops
+        val leaves = running && inspected.hostConfig()?.flag("AutoRemove") == true
+        var stopped = false
         val current = "/containers/${urlEncoded(inspected.text("Id"))}"
         api.send("POST", "$current/rename?name=${urlEncoded("$old-replaced")}")
         val replacement = try {
@@ -152,24 +168,46 @@ internal class DockerContainers(private val api: DockerApi) {
             throw e
         }
         try {
-            for ((network, endpoint) in spec.extra) {
-                api.send("POST", "/networks/${urlEncoded(network)}/connect", buildJsonObject {
-                    put("Container", replacement)
-                    put("EndpointConfig", endpoint)
-                })
-            }
+            connect(replacement, spec)
             if (running) {
                 api.send("POST", "$current/stop")
+                stopped = true
                 api.send("POST", "/containers/$replacement/start")
             }
         } catch (e: DeviceException) {
             undo(e) { api.send("DELETE", "/containers/$replacement?force=1") }
+            if (leaves && stopped) {
+                undo(e) {
+                    val before = Spec.of(inspected, keepAnonymous = true)
+                    val again = made(old, before)
+                    connect(again, before)
+                    api.send("POST", "/containers/$again/start")
+                }
+                throw e
+            }
             undo(e) { api.send("POST", "$current/rename?name=${urlEncoded(old)}") }
             if (running) undo(e) { api.send("POST", "$current/start") }
             throw e
         }
-        api.send("DELETE", "$current?force=1")
+        if (!leaves) api.send("DELETE", "$current?force=1")
         return replacement
+    }
+
+    private suspend fun connect(container: String, spec: Spec) {
+        for ((network, endpoint) in spec.extra) {
+            api.send("POST", "/networks/${urlEncoded(network)}/connect", buildJsonObject {
+                put("Container", container)
+                put("EndpointConfig", endpoint)
+            })
+        }
+    }
+
+    // an image forced away from under its container is no longer there to ask
+    private suspend fun defaults(image: String): JsonObject? = try {
+        (api.get("/images/${urlEncoded(image)}/json") as? JsonObject)?.config()
+    } catch (e: DeviceException) {
+        if (e.category != ErrorCategory.MissingItem) throw e
+        null
     }
 
     // the copy starts stopped: the ports of the host it takes are still the original's
@@ -266,8 +304,26 @@ private class Spec(config: Map<String, JsonElement>, host: Map<String, JsonEleme
     val endpoint = endpoint.toMutableMap()
     var visible = config.texts("Env").filterNot { secret(it) }
     var hidden = config.texts("Env").filter { secret(it) }
+    var mounts = emptyList<String>()
 
     val image get() = config.text("Image")
+
+    // the engine lists what the image gave among the settings of the container, and another image has its own to give; the command
+    // of the image goes with its entrypoint only
+    fun without(image: JsonObject) {
+        val entrypoint = config.texts("Entrypoint") == image.texts("Entrypoint")
+        for (key in FROM_IMAGE) {
+            val own = config[key]
+            val given = image[key] ?: continue
+            when {
+                key == "Cmd" && !entrypoint -> continue
+                own == given -> config.remove(key)
+                own is JsonObject && given is JsonObject -> config[key] = JsonObject(own.filter { (name, value) -> given[name] != value })
+            }
+        }
+        visible = visible - image.texts("Env").toSet()
+        hidden = hidden - image.texts("Env").toSet()
+    }
 
     fun json(): JsonObject = JsonObject(buildMap {
         putAll(config)
@@ -284,10 +340,13 @@ private class Spec(config: Map<String, JsonElement>, host: Map<String, JsonEleme
             val id = inspected.text("Id")
             val config = inspected.config().orEmpty().filterKeys { it != "Hostname" || inspected.config()?.text("Hostname") != id.take(12) }
             val primary = endpointKey(inspected)
-            val host = inspected.hostConfig().orEmpty().let { if (primary != networkOf(inspected)) it + ("NetworkMode" to JsonPrimitive(primary)) else it }
+            // Podman tells the share of the processors as a quota as well, and no engine takes both back
+            val quota = if ((inspected.hostConfig()?.long("NanoCpus") ?: 0) > 0) CPU_QUOTA else emptySet()
+            val host = (inspected.hostConfig().orEmpty() - quota).let { if (primary != networkOf(inspected)) it + ("NetworkMode" to JsonPrimitive(primary)) else it }
             val endpoints = inspected.inner("NetworkSettings")?.inner("Networks").orEmpty().mapValues { (_, value) -> JsonObject(endpointOf(value as? JsonObject, id)) }
             val extra = if (joins(primary)) endpoints.filterKeys { it != primary }.toMutableMap() else mutableMapOf()
             val spec = Spec(config, host, primary, endpoints[primary].orEmpty(), extra)
+            spec.mounts = lines(mountsOf(inspected))
             if (keepAnonymous) {
                 val named = spec.host.texts("Binds").map { it.substringBefore(':') } + spec.host.objects("Mounts").map { it.text("Source") }
                 val anonymous = inspected.objects("Mounts").filter { it.text("Type") == "volume" && it.text("Name") !in named }.map { mount ->
@@ -486,6 +545,7 @@ internal fun mountOf(line: String): JsonObject {
         val words = line.split(':')
         if (words.size == 1) mapOf("target" to words[0]) else mapOf("source" to words[0], "target" to words[1], "readonly" to "${words.getOrNull(2)?.split(',')?.contains("ro") == true}")
     }
+    if (!MOUNT_KEYS.containsAll(parts.keys)) throw DeviceException(ErrorCategory.ArgumentValue, "not a mount: $line")
     val source = parts["source"] ?: parts["src"]
     val target = parts["target"] ?: parts["destination"] ?: parts["dst"] ?: throw DeviceException(ErrorCategory.ArgumentValue, "not a mount: $line")
     val type = parts["type"] ?: if (source?.startsWith("/") == true) "bind" else "volume"
@@ -506,14 +566,18 @@ internal fun mountOf(line: String): JsonObject {
 }
 
 internal fun mountsOf(inspected: JsonObject): String {
+    val given = inspected.hostConfig()?.objects("Mounts").orEmpty().associateBy { it.text("Target") }
     val mounts = inspected.objects("Mounts").map { mount ->
         val type = mount.text("Type")
+        val tmpfs = given[mount.text("Destination")]?.inner("TmpfsOptions")
         listOfNotNull(
             "type=$type",
             (if (type == "volume") mount.text("Name") else mount.text("Source")).ifEmpty { null }?.let { "source=$it" },
             "target=${mount.text("Destination")}",
             "readonly".takeIf { mount["RW"] is JsonPrimitive && !mount.flag("RW") },
             mount.text("Propagation").takeIf { type == "bind" && it.isNotEmpty() && it != "rprivate" }?.let { "bind-propagation=$it" },
+            tmpfs?.long("SizeBytes")?.let { "tmpfs-size=${size(it)}" },
+            tmpfs?.long("Mode")?.let { "tmpfs-mode=${it.toString(8)}" },
         ).joinToString(",")
     }
     val targets = inspected.objects("Mounts").map { it.text("Destination") }
@@ -523,6 +587,9 @@ internal fun mountsOf(inspected: JsonObject): String {
     }
     return (mounts + tmpfs).joinToString("\n")
 }
+
+// an option only -v has, like the labels of SELinux in :Z: the engine takes such a line as it is among Binds
+private fun bindOnly(line: String) = '=' !in line && line.split(':').getOrNull(2)?.split(',').orEmpty().any { it != "ro" && it != "rw" }
 
 // 512m, 1g, 64k or bytes, as docker run takes sizes, in units of 1024
 internal fun sizeBytes(text: String): Long {
@@ -624,13 +691,18 @@ private fun hostNumber(name: String, key: String) = Field(Argument(name, ValueTy
     spec.host.place(key, value.ifEmpty { null }?.let { JsonPrimitive(it.toLongOrNull() ?: throw DeviceException(ErrorCategory.ArgumentValue, "$name: $it is no number")) })
 }
 
-private fun hostSize(name: String, key: String) = Field(Argument(name, ValueType.Text(), optional = true), { it.hostConfig()?.long(key)?.takeIf { n -> n != 0L }?.let(::size).orEmpty() }) { spec, value ->
+private fun hostSize(name: String, key: String, after: (Spec) -> Unit = {}) = Field(Argument(name, ValueType.Text(), optional = true), { it.hostConfig()?.long(key)?.takeIf { n -> n != 0L }?.let(::size).orEmpty() }) { spec, value ->
     spec.host.place(key, value.ifEmpty { null }?.let { JsonPrimitive(sizeBytes(it)) })
+    after(spec)
 }
 
 private fun healthTime(name: String, key: String) = Field(Argument(name, ValueType.Text(), optional = true), { it.config()?.inner("Healthcheck")?.long(key)?.takeIf { n -> n > 0 }?.let(::interval).orEmpty() }) { spec, value ->
     spec.config.within("Healthcheck") { place(key, value.ifEmpty { null }?.let { JsonPrimitive(nanoseconds(it)) }) }
 }
+
+private val FROM_IMAGE = listOf("Env", "Cmd", "Entrypoint", "WorkingDir", "User", "Labels", "StopSignal", "Healthcheck", "Shell")
+
+private val MOUNT_KEYS = setOf("type", "source", "src", "target", "destination", "dst", "readonly", "ro", "bind-propagation", "tmpfs-size", "tmpfs-mode")
 
 private val RESTARTS = listOf("no", "always", "unless-stopped", "on-failure")
 
@@ -659,10 +731,17 @@ private val FIELDS: List<Field> = listOf(
         spec.config.place("ExposedPorts", JsonObject(exposed).takeIf { exposed.isNotEmpty() })
     },
     hostFlag("publish-all", "PublishAllPorts"),
+    // a line left as it was keeps what the engine was given for it, with the options no line shows
     Field(many("mounts"), ::mountsOf) { spec, value ->
-        spec.host.remove("Binds")
-        spec.host.remove("Tmpfs")
-        spec.host.place("Mounts", lines(value).map(::mountOf).takeIf { it.isNotEmpty() }?.let(::JsonArray))
+        val left = lines(value).filter { it in spec.mounts }.associateBy { it.substringAfter("target=").substringBefore(',') }
+        val binds = spec.host.texts("Binds").filter { it.split(':').getOrNull(1) in left }
+        val mounts = spec.host.objects("Mounts").filter { it.text("Target") in left }
+        val tmpfs = spec.host.inner("Tmpfs").orEmpty().filterKeys { it in left }
+        val kept = binds.map { it.split(':')[1] } + mounts.map { it.text("Target") } + tmpfs.keys
+        val (bound, mounted) = (lines(value) - kept.map(left::getValue).toSet()).partition(::bindOnly)
+        spec.host.place("Binds", JsonArray((binds + bound).map(::JsonPrimitive)).takeIf { it.isNotEmpty() })
+        spec.host.place("Mounts", JsonArray(mounts + mounted.map(::mountOf)).takeIf { it.isNotEmpty() })
+        spec.host.place("Tmpfs", JsonObject(tmpfs).takeIf { it.isNotEmpty() })
     },
     Field(Argument("network", ValueType.Enumeration(), optional = true), ::endpointKey) { spec, value ->
         if (value != spec.network) {
@@ -689,10 +768,16 @@ private val FIELDS: List<Field> = listOf(
     hostList("extra-hosts", "ExtraHosts"),
     Field(Argument("cpus", ValueType.Text(), optional = true), { it.hostConfig()?.long("NanoCpus")?.takeIf { n -> n > 0 }?.let(::cpus).orEmpty() }) { spec, value ->
         spec.host.place("NanoCpus", value.ifEmpty { null }?.let { JsonPrimitive(nanoCpus(it)) })
+        spec.host.keys.removeAll(CPU_QUOTA)
     },
     hostNumber("cpu-shares", "CpuShares"),
     hostText("cpuset-cpus", "CpusetCpus"),
-    hostSize("memory", "Memory"),
+    // the engine takes no memory above the memory with swap; docker run makes the latter twice the memory when it is not told more
+    hostSize("memory", "Memory") { spec ->
+        val memory = spec.host.long("Memory")?.takeIf { it > 0 }
+        val swap = spec.host.long("MemorySwap")
+        if (swap != null && swap in 0 until (memory ?: Long.MAX_VALUE)) spec.host.place("MemorySwap", memory?.let { JsonPrimitive(it * 2) })
+    },
     hostSize("memory-swap", "MemorySwap"),
     hostSize("memory-reservation", "MemoryReservation"),
     hostNumber("pids-limit", "PidsLimit"),
@@ -794,6 +879,8 @@ private val CONTAINER_COLUMNS = listOf(
     "name", "image", "state", "health", "status", "ports", "cpu", "memory", "memory-limit", "rx-byte", "tx-byte", "read-byte", "write-byte", "pids",
     "created", "project", "service", "networks", "ip-address", "command",
 )
+
+private val CPU_QUOTA = setOf("CpuPeriod", "CpuQuota")
 
 // what docker update takes, by the key of HostConfig the field writes
 private val UPDATABLE = mapOf(

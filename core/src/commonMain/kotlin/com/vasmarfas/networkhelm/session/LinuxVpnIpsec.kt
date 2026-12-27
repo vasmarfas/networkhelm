@@ -6,6 +6,7 @@ import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.nettools.Ipv4
+import com.vasmarfas.networkhelm.nettools.inBlock
 import com.vasmarfas.networkhelm.openwrt.quote
 import com.vasmarfas.networkhelm.ssh.SshSession
 import kotlinx.serialization.SerializationException
@@ -135,16 +136,19 @@ internal class LinuxVpnIpsec(private val ssh: SshSession, private val root: Root
         if (manager != null) nat.set(manager, "ipsec-$name", pools, emptyList(), true, policy = true) else unit?.let { root.natUnit(it, hookFile(it, name), ipsecNat(name, pools, "iptables-save" in tools())) }
     }
 
+    // charon keeps the sessions of a connection it no longer has, so they end once it is gone
     private suspend fun remove(ids: List<String>) {
         val host = state()
         val gone = ids.map { own(host, it) }
+        val from = ssh.exec("echo \"\$SSH_CONNECTION\"").output.substringBefore(' ').removePrefix("::ffff:")
+        gone.firstOrNull { inBlock(it.pool, from) || inBlock(it.pool6, from) }?.let { throw DeviceException(ErrorCategory.ArgumentValue, "this session goes over ${it.name}, and it would end with it") }
         for (connection in gone) {
             if ("ipsec-${connection.name}" in host.nat) natFor(host, connection.name, listOf(connection.pool, connection.pool6).filter { it.isNotEmpty() }, false)
             nat.open("ipsec-${connection.name}", emptyList())
         }
         root.masked(
             "cd /etc/swanctl && rm -f " + gone.joinToString(" ") { "conf.d/$PREFIX${it.name}.conf networkhelm/$PREFIX${it.name}-ca.key x509ca/$PREFIX${it.name}-ca.crt private/$PREFIX${it.name}.key x509/$PREFIX${it.name}.crt" } +
-                " && swanctl --load-all >/dev/null",
+                " && swanctl --load-all >/dev/null && " + gone.joinToString(" && ") { ikeTerminate(it.name) },
         )
     }
 
@@ -156,10 +160,10 @@ internal class LinuxVpnIpsec(private val ssh: SshSession, private val root: Root
         return connection
     }
 
-    // swanctl talks to charon, which its service starts
+    // swanctl talks to charon, which its service starts; OpenRC does not wait until it answers
     private suspend fun running(host: IpsecState) {
         if (host.active) return
-        root.masked(host.unit?.let { "systemctl start ${quote(it)}" } ?: "rc-service strongswan start")
+        root.masked(host.unit?.let { "systemctl start ${quote(it)}" } ?: "rc-service strongswan start && $CHARON_ANSWERS")
     }
 
     // charon takes its plugins as it starts, so the ones a package brought later need a restart; without them the server answers its
@@ -168,7 +172,7 @@ internal class LinuxVpnIpsec(private val ssh: SshSession, private val root: Root
         suspend fun missing() = EAP_PLUGINS - root.masked("swanctl --stats 2>/dev/null; true").lines().firstOrNull { it.trim().startsWith("loaded plugins:") }
             ?.substringAfter(':')?.trim()?.split(' ')?.toSet().orEmpty()
         if (missing().isEmpty()) return
-        root.masked(host.unit?.let { "systemctl restart ${quote(it)}" } ?: "rc-service strongswan restart")
+        root.masked(host.unit?.let { "systemctl restart ${quote(it)}" } ?: "rc-service strongswan restart && $CHARON_ANSWERS")
         missing().ifEmpty { null }?.let { throw DeviceException(ErrorCategory.Unsupported, "charon has no plugin ${it.joinToString(", ")}, which libcharon-extauth-plugins brings on Debian and Ubuntu") }
     }
 
@@ -192,7 +196,7 @@ internal class LinuxVpnIpsec(private val ssh: SshSession, private val root: Root
     suspend fun startAtBoot() = autostart(state(), true)
 
     // the IPsec of L2TP: IKEv1 with a preshared key in transport mode for UDP 1701, with the proposals of the clients built into Windows,
-    // macOS and iOS, modp1024 and 3DES among them
+    // macOS and iOS, modp1024 and 3DES among them, and those of RouterOS, which asks for PFS
     suspend fun setL2tp(psk: String) {
         if (psk.any { it == '\n' || it == '\r' }) throw DeviceException(ErrorCategory.ArgumentValue, "the password may hold no line break")
         running(state())
@@ -200,7 +204,7 @@ internal class LinuxVpnIpsec(private val ssh: SshSession, private val root: Root
             "# the IPsec of the L2TP server of NetworkHelm", "connections {", "    networkhelm-l2tp {", "        version = 1", "        proposals = $L2TP_PROPOSALS",
             "        dpd_delay = 30s", "        local {", "            auth = psk", "        }", "        remote {", "            auth = psk", "        }",
             "        children {", "            l2tp {", "                mode = transport", "                local_ts = dynamic[udp/1701]",
-            "                esp_proposals = $L2TP_ESP", "                dpd_action = clear", "            }", "        }",
+            "                esp_proposals = $L2TP_ESP,$L2TP_ESP_PFS", "                dpd_action = clear", "            }", "        }",
             "    }", "}", "secrets {", "    ike-networkhelm-l2tp {", "        secret = ${swanQuoted(psk)}", "    }", "}",
         )
         load(L2TP_IPSEC, text.joinToString("\n"))
@@ -323,18 +327,24 @@ internal class LinuxVpnIpsec(private val ssh: SshSession, private val root: Root
         writeSecrets(users + EapSecret(name, password.ifEmpty { newSecret() }, disabled))
     }
 
-    // an empty password leaves the one there is; a user turned off loses its sessions
+    // an empty password leaves the one there is
     suspend fun setEap(name: String, password: String?, disabled: Boolean?) {
         val users = secrets()
         val user = users.firstOrNull { it.name == name } ?: throw DeviceException(ErrorCategory.MissingItem, "the host has no VPN user $name")
         writeSecrets(users.map { if (it === user) EapSecret(name, password?.ifEmpty { null } ?: user.secret, disabled ?: user.disabled) else it })
-        if (disabled == true) {
-            val ids = root.masked("swanctl --list-sas --raw 2>/dev/null; true").lines().filter { " remote-eap-id=$name " in it }.mapNotNull { UNIQUE.find(it)?.groupValues?.get(1) }
-            for (id in ids) root.masked("swanctl --terminate --ike-id $id --force >/dev/null")
-        }
+        if (disabled == true) endSessions(listOf(name))
     }
 
-    suspend fun removeEap(names: List<String>) = writeSecrets(secrets().filter { it.name !in names })
+    suspend fun removeEap(names: List<String>) {
+        writeSecrets(secrets().filter { it.name !in names })
+        endSessions(names)
+    }
+
+    // charon asks for the secret only as a client comes in, so the sessions of a user turned off or removed end here
+    private suspend fun endSessions(users: List<String>) {
+        val sas = root.masked("swanctl --list-sas --raw 2>/dev/null; true").lines().filter { line -> users.any { " remote-eap-id=$it " in line } }
+        for (id in sas.mapNotNull { UNIQUE.find(it)?.groupValues?.get(1) }) root.masked("swanctl --terminate --ike-id $id --force >/dev/null")
+    }
 
     // the server, the login and the password of a user for each server of IKEv2 made here
     suspend fun credentials(name: String): List<Item> {
@@ -572,17 +582,23 @@ internal fun ipsecNat(name: String, pools: List<String>, iptables: Boolean): Pai
 
 private fun hookFile(unit: String, name: String) = "/etc/systemd/system/$unit.d/$NAT_MARK-ipsec-$name.conf"
 
-// the rules of NAT for the networks of the clients of a server whose devices come and go, past those devices, which the addition to its
-// unit puts in where no firewall keeps them; a port of UDP sealed takes only what came through IPsec
+// the rules of NAT for the networks of the clients of a server whose devices come and go, which the addition to its unit puts in where
+// no firewall keeps them. They go by those networks too, as the uplink of the host may be a device of the same name, ppp0 of PPPoE; a port
+// of UDP sealed takes only what came through IPsec
 internal fun deviceNat(name: String, networks: List<String>, device: String, iptables: Boolean, sealed: String? = null): Pair<String, String> {
     if (iptables) {
-        val (up, down) = natHooks(networks, iptables = true).toList().map { it.substringBefore(" # ").replace("%i", "$device+") }
-        val seal = sealed?.let { "INPUT -p udp --dport $it -m policy --dir in --pol none -j DROP" }
-        return up + seal?.let { "; iptables -w -I $it" }.orEmpty() to down + seal?.let { "; iptables -w -D $it" }.orEmpty()
+        val rules = networks.flatMap { network ->
+            val tool = if (':' in network) "ip6tables" else "iptables"
+            listOf(
+                "$tool -w -t nat -A POSTROUTING -s $network ! -d $network -j MASQUERADE", "$tool -w -I FORWARD -i $device+ -s $network -j ACCEPT",
+                "$tool -w -I FORWARD -o $device+ -d $network -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+            )
+        } + listOfNotNull(sealed?.let { "iptables -w -I INPUT -p udp --dport $it -m policy --dir in --pol none -j DROP" })
+        return rules.joinToString("; ") to rules.joinToString("; ") { it.replace(" -A ", " -D ").replace(" -I ", " -D ") }
     }
     val table = "inet $NAT_MARK-$name"
     val rules = listOf("nft add table $table", "nft add chain $table nat '{ type nat hook postrouting priority 100; }'") +
-        networks.map { "nft add rule $table nat ${if (':' in it) "ip6" else "ip"} saddr $it oifname != '$device*' masquerade" } +
+        networks.map { network -> (if (':' in network) "ip6" else "ip").let { "nft add rule $table nat $it saddr $network $it daddr != $network masquerade" } } +
         listOfNotNull(sealed?.let { "nft add chain $table input '{ type filter hook input priority 0; }'; nft add rule $table input udp dport $it meta ipsec missing drop" })
     return rules.joinToString("; ") to "nft delete table $table"
 }
@@ -879,11 +895,13 @@ internal const val L2TP_PREFIX = "networkhelm-l2tp"
 
 private const val L2TP_PROPOSALS = "aes256-sha256-modp2048,aes256-sha1-modp2048,aes256-sha1-modp1024,aes128-sha1-modp1024,3des-sha1-modp1024,default"
 private const val L2TP_ESP = "aes256-sha256,aes256-sha1,aes128-sha1,3des-sha1,default"
+private const val L2TP_ESP_PFS = "aes256-sha256-modp2048,aes256-sha1-modp2048,aes256-sha1-modp1024,aes128-sha1-modp1024"
 
 private fun l2tpClientConf(name: String) = "/etc/swanctl/conf.d/$L2TP_PREFIX-$name.conf"
 
 private const val PREFIX = "networkhelm-"
 private const val USERS = "/etc/swanctl/conf.d/networkhelm-users.conf"
+private const val CHARON_ANSWERS = "for i in \$(seq 20); do swanctl --stats >/dev/null 2>&1 && break; sleep 1; done"
 private const val OFF = "#[disabled] "
 private const val PART = "--nh-part--"
 
@@ -900,7 +918,8 @@ private val LIST = Regex("[,;\\s]+")
 private val UNIQUE = Regex("uniqueid=(\\d+)")
 private val EAP_PLUGINS = setOf("eap-identity", "eap-mschapv2")
 private val UNIT = Regex("strongswan(-swanctl)?\\.service")
-private val IKE_PORTS = listOf("500/udp", "4500/udp")
+// a client goes by UDP 4500 only from behind NAT, and any other sends its ESP as it is
+internal val IKE_PORTS = listOf("500/udp", "4500/udp", "esp")
 private const val SA_EVENT = "list-sa event {"
 
 // a name of a user that every server of the VPN takes, as the window of users checks it

@@ -114,6 +114,7 @@ import com.vasmarfas.networkhelm.ui.kit.HorizontalScrollBar
 import com.vasmarfas.networkhelm.ui.kit.ListScrollBar
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.MenuPanel
+import com.vasmarfas.networkhelm.ui.kit.StayAtTop
 import com.vasmarfas.networkhelm.ui.kit.arrow
 import com.vasmarfas.networkhelm.ui.kit.dense
 import com.vasmarfas.networkhelm.ui.kit.hand
@@ -328,6 +329,7 @@ fun <T, K : Any> DataTable(
     }
     val mark = SpanStyle(background = palette.warning.copy(alpha = 0.35f))
     val list = rememberLazyListState()
+    StayAtTop(list, rowKeys.firstOrNull())
     var dragY by remember { mutableStateOf<Float?>(null) }
     val dropAt by remember { derivedStateOf { dragY?.let { gap(list, it) } } }
     var menuAt by remember { mutableStateOf<Offset?>(null) }
@@ -389,9 +391,13 @@ fun <T, K : Any> DataTable(
     fun step(to: Int) = rowKeys.getOrNull(to.coerceIn(0, (order.size - 1).coerceAtLeast(0)))?.let { choose(setOf(it), it) }
     fun page() = (list.layoutInfo.visibleItemsInfo.size - 1).coerceAtLeast(1)
     fun anchorIndex() = anchor()?.let { rowKeys.indexOf(it) } ?: -1
+    // the row a press finds stays where it is, though the edge cuts it: the second press of a double click would meet the next one
+    var pressed by remember { mutableStateOf<Any?>(null) }
     LaunchedEffect(anchor()) {
         val at = anchorIndex()
-        if (at < 0) return@LaunchedEffect
+        val stays = pressed == anchor()
+        pressed = null
+        if (at < 0 || stays) return@LaunchedEffect
         val visible = list.layoutInfo.visibleItemsInfo
         val top = visible.firstOrNull()?.index ?: return@LaunchedEffect
         val bottom = visible.lastOrNull()?.index ?: return@LaunchedEffect
@@ -482,6 +488,7 @@ fun <T, K : Any> DataTable(
                                     val y = press.position.y.roundToInt()
                                     val index = list.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size }?.index
                                     val id = index?.let(currentKeys::getOrNull) ?: continue
+                                    pressed = id
                                     press.consume()
                                     focus.requestFocus()
                                     if (id !in selection()) choose(setOf(id), id)
@@ -498,7 +505,15 @@ fun <T, K : Any> DataTable(
                                 val touch = down.type != PointerType.Mouse
                                 if (!touch && !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
                                 val y = down.position.y.roundToInt()
-                                val item = list.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size } ?: return@awaitEachGesture
+                                val item = list.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size }
+                                if (item == null) {
+                                    // an empty list has no row to press, and its keys work all the same
+                                    if (!touch) {
+                                        down.consume()
+                                        focus.requestFocus()
+                                    }
+                                    return@awaitEachGesture
+                                }
                                 val index = item.index
                                 val id = currentKeys.getOrNull(index) ?: return@awaitEachGesture
                                 // a header of a category above the row, or after the last one, folds that category
@@ -517,6 +532,7 @@ fun <T, K : Any> DataTable(
                                     if (waitForUpOrCancellation(PointerEventPass.Initial)?.also { it.consume() } != null) currentFold?.invoke(header)
                                     return@awaitEachGesture
                                 }
+                                pressed = id
                                 val cells = y >= item.offset + end - rowPx
                                 if (touch) {
                                     var scrolled = false

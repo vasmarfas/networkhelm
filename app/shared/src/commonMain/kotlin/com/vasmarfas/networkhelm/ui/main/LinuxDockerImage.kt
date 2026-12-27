@@ -20,7 +20,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,10 +37,8 @@ import com.vasmarfas.networkhelm.ui.kit.Selectable
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.theme.Theme
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.launch
 import networkhelm.app.shared.generated.resources.Res
 import networkhelm.app.shared.generated.resources.docker_history_by
 import networkhelm.app.shared.generated.resources.docker_history_created
@@ -71,6 +68,7 @@ import networkhelm.app.shared.generated.resources.docker_tag_name
 import networkhelm.app.shared.generated.resources.docker_working
 import networkhelm.app.shared.generated.resources.window_loading
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 private val IMAGE = MenuPath.parse("container/image")
@@ -88,7 +86,8 @@ private val IMAGE_TABS = listOf(
 // one image in a window of its own, opened from its row: the layers it was built of, what the engine tells of it, a new name with
 // a push to a registry, and a file of the host it is written to
 @Composable
-internal fun ImageView(session: DeviceSession, image: String, opened: String) {
+internal fun ImageView(session: DeviceSession, call: DockerCall, opened: String) {
+    val image = call.target
     var shown by remember(image) { mutableIntStateOf(IMAGE_TABS.indexOfFirst { it.first == opened }.coerceAtLeast(0)) }
     Column(Modifier.fillMaxSize().testTag("docker-image")) {
         TabStrip(IMAGE_TABS.map { stringResource(it.second) }, shown, { shown = it })
@@ -96,8 +95,8 @@ internal fun ImageView(session: DeviceSession, image: String, opened: String) {
             when (IMAGE_TABS[shown].first) {
                 "history" -> ImageHistory(session, image)
                 "inspect" -> DockerInspect(session, IMAGE, image)
-                "push" -> ImagePush(session, image)
-                else -> ImageSave(session, image)
+                "push" -> ImagePush(session, call)
+                else -> ImageSave(session, call)
             }
         }
     }
@@ -148,7 +147,7 @@ private fun ImageHistory(session: DeviceSession, image: String) {
 }
 
 // the lines of a pull or a push: a row a layer that moves, and under them what the engine says of the whole image
-private class Progress {
+internal class Progress {
     val layers = mutableStateListOf<Item>()
     val notes = mutableStateListOf<String>()
 
@@ -223,35 +222,20 @@ private fun RegistryLogin(login: TextFieldState, password: TextFieldState) {
 
 // docker pull with every layer as it moves
 @Composable
-internal fun ImagePull(session: DeviceSession, image: String) {
+internal fun ImagePull(session: DeviceSession, call: DockerCall) {
     val palette = Theme.palette
-    val name = remember { TextFieldState(image) }
-    val platform = remember { TextFieldState() }
-    val login = remember { TextFieldState() }
-    val password = remember { TextFieldState() }
-    val progress = remember { Progress() }
-    var running by remember { mutableStateOf(false) }
-    var done by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+    val name = call.field("image", call.target)
+    val platform = call.field("platform")
+    val login = call.field("login")
+    val password = call.field("password")
+    val work = call.work("pull")
     val registries = LocalDockerRegistries.current
-    fun pull() = scope.launch {
-        progress.clear()
-        problem = null
-        done = false
-        running = true
-        try {
-            val image = name.text.toString().trim()
-            val arguments = mapOf("image" to image, "platform" to platform.text.toString().trim()) + registryLogin(registries, image, login, password)
-            session.run(IMAGE, "pull", arguments).collect { progress.add(it) }
-            done = true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            problem = e.message ?: e.toString()
-        } finally {
-            running = false
-        }
+    fun pull() = work.start(stops = true) {
+        call.progress.clear()
+        val image = name.text.toString().trim()
+        val arguments = mapOf("image" to image, "platform" to platform.text.toString().trim()) + registryLogin(registries, image, login, password)
+        session.run(IMAGE, "pull", arguments).collect { call.progress.add(it) }
+        getString(Res.string.docker_pull_done)
     }
     Column(Modifier.fillMaxSize().testTag("docker-pull")) {
         FlowRow(
@@ -262,44 +246,24 @@ internal fun ImagePull(session: DeviceSession, image: String) {
         ) {
             TextField(name, Modifier.width(320.dp).testTag("docker-pull-image"), placeholder = stringResource(Res.string.docker_pull_image), mono = true)
             TextField(platform, Modifier.width(170.dp), placeholder = stringResource(Res.string.docker_pull_platform), mono = true)
-            Button(stringResource(Res.string.docker_pull), { pull() }, Modifier.testTag("docker-pull-start"), enabled = !running && name.text.isNotBlank(), primary = true)
+            Button(stringResource(Res.string.docker_pull), { pull() }, Modifier.testTag("docker-pull-start"), enabled = !work.running && name.text.isNotBlank(), primary = true)
         }
         RegistryLogin(login, password)
-        problem?.let { Text(deviceMessage(it), Modifier.padding(horizontal = 12.dp), color = palette.danger, style = Theme.type.small) }
-        if (done) Text(stringResource(Res.string.docker_pull_done), Modifier.padding(horizontal = 12.dp), color = palette.success, style = Theme.type.small)
-        ProgressList(progress, Modifier.weight(1f).fillMaxWidth())
+        Outcome(work)
+        ProgressList(call.progress, Modifier.weight(1f).fillMaxWidth())
     }
 }
 
 // a new name for the image, as a registry and a repository of it take it, and a push of that name with every layer as it moves
 @Composable
-private fun ImagePush(session: DeviceSession, image: String) {
+private fun ImagePush(session: DeviceSession, call: DockerCall) {
     val palette = Theme.palette
-    val target = remember { TextFieldState(image) }
-    val login = remember { TextFieldState() }
-    val password = remember { TextFieldState() }
-    val progress = remember { Progress() }
-    var running by remember { mutableStateOf(false) }
-    var tagged by remember { mutableStateOf<String?>(null) }
-    var pushed by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+    val image = call.target
+    val target = call.field("name", image)
+    val login = call.field("login")
+    val password = call.field("password")
+    val work = call.work("push")
     val registries = LocalDockerRegistries.current
-    fun act(step: suspend () -> Unit) = scope.launch {
-        problem = null
-        tagged = null
-        pushed = false
-        running = true
-        try {
-            step()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            problem = e.message ?: e.toString()
-        } finally {
-            running = false
-        }
-    }
     val name = target.text.toString().trim()
     Column(Modifier.fillMaxSize()) {
         FlowRow(
@@ -310,65 +274,50 @@ private fun ImagePush(session: DeviceSession, image: String) {
         ) {
             TextField(target, Modifier.width(360.dp).testTag("docker-push-name"), placeholder = stringResource(Res.string.docker_tag_name), mono = true)
             Button(stringResource(Res.string.docker_tag), {
-                act {
+                work.start {
                     session.run(IMAGE, "tag", mapOf("id" to image, "reference" to name)).collect()
-                    tagged = name
+                    getString(Res.string.docker_tag_done, name)
                 }
-            }, enabled = !running && name.isNotEmpty() && name != image)
+            }, enabled = !work.running && name.isNotEmpty() && name != image)
             Button(stringResource(Res.string.docker_push), {
-                act {
-                    progress.clear()
+                work.start(stops = true) {
+                    call.progress.clear()
                     val arguments = mapOf("image" to name) + registryLogin(registries, name, login, password)
-                    session.run(IMAGE, "push", arguments).collect { progress.add(it) }
-                    pushed = true
+                    session.run(IMAGE, "push", arguments).collect { call.progress.add(it) }
+                    getString(Res.string.docker_push_done)
                 }
-            }, Modifier.testTag("docker-push-start"), enabled = !running && name.isNotEmpty(), primary = true)
+            }, Modifier.testTag("docker-push-start"), enabled = !work.running && name.isNotEmpty(), primary = true)
         }
         RegistryLogin(login, password)
-        problem?.let { Text(deviceMessage(it), Modifier.padding(horizontal = 12.dp), color = palette.danger, style = Theme.type.small) }
-        tagged?.let { Text(stringResource(Res.string.docker_tag_done, it), Modifier.padding(horizontal = 12.dp), color = palette.success, style = Theme.type.small) }
-        if (pushed) Text(stringResource(Res.string.docker_push_done), Modifier.padding(horizontal = 12.dp), color = palette.success, style = Theme.type.small)
-        ProgressList(progress, Modifier.weight(1f).fillMaxWidth())
+        Outcome(work)
+        ProgressList(call.progress, Modifier.weight(1f).fillMaxWidth())
     }
 }
 
 // docker save to a file of the host, which the window of files of the host takes to this computer
 @Composable
-private fun ImageSave(session: DeviceSession, image: String) {
-    val file = remember(image) { TextFieldState(image.replace('/', '_').replace(':', '_') + ".tar") }
-    HostFile(file, Res.string.docker_save, Res.string.docker_save_hint, saved = true) { path ->
-        session.run(IMAGE, "save", mapOf("id" to image, "file" to path)).toList().map { it["file"].orEmpty() }
+private fun ImageSave(session: DeviceSession, call: DockerCall) {
+    val image = call.target
+    HostFile(call.work("save"), call.field("save", image.replace('/', '_').replace(':', '_') + ".tar"), Res.string.docker_save, Res.string.docker_save_hint) { path ->
+        session.run(IMAGE, "save", mapOf("id" to image, "file" to path)).toList().map { getString(Res.string.docker_saved, it["file"].orEmpty()) }
     }
 }
 
 // docker load from a file of the host, which the window of files of the host puts there from this computer
 @Composable
-internal fun ImageLoad(session: DeviceSession) {
-    val file = remember { TextFieldState() }
-    HostFile(file, Res.string.docker_load, Res.string.docker_load_hint, saved = false) { path ->
+internal fun ImageLoad(session: DeviceSession, call: DockerCall) {
+    HostFile(call.work("load"), call.field("load"), Res.string.docker_load, Res.string.docker_load_hint) { path ->
         session.run(IMAGE, "load", mapOf("file" to path)).toList().map { it["line"].orEmpty() }
     }
 }
 
 // the CLI of the engine on a file of the host, which takes minutes for a large image
 @Composable
-private fun HostFile(file: TextFieldState, action: StringResource, hint: StringResource, saved: Boolean, command: suspend (String) -> List<String>) {
+private fun HostFile(work: WindowWork, file: TextFieldState, action: StringResource, hint: StringResource, command: suspend (String) -> List<String>) {
     val palette = Theme.palette
-    var running by remember { mutableStateOf(false) }
-    var lines by remember { mutableStateOf<List<String>>(emptyList()) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    fun start() = scope.launch {
-        running = true
-        lines = emptyList()
-        problem = try {
-            lines = command(file.text.toString().trim())
-            null
-        } catch (e: DeviceException) {
-            e.message
-        } finally {
-            running = false
-        }
+    fun start() = work.start {
+        work.said += command(file.text.toString().trim())
+        null
     }
     Column(Modifier.fillMaxSize()) {
         FlowRow(
@@ -379,15 +328,15 @@ private fun HostFile(file: TextFieldState, action: StringResource, hint: StringR
         ) {
             Text(stringResource(Res.string.docker_save_file), color = palette.muted)
             TextField(file, Modifier.width(360.dp).testTag("docker-host-file"), mono = true)
-            Button(stringResource(action), { start() }, Modifier.testTag("docker-host-file-run"), enabled = !running && file.text.isNotBlank(), primary = true)
+            Button(stringResource(action), { start() }, Modifier.testTag("docker-host-file-run"), enabled = !work.running && file.text.isNotBlank(), primary = true)
         }
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(hint), color = palette.muted, style = Theme.type.small)
-            if (running) Text(stringResource(Res.string.docker_working), color = palette.muted, style = Theme.type.small)
-            problem?.let { Text(deviceMessage(it), color = palette.danger, style = Theme.type.small) }
+            if (work.running) Text(stringResource(Res.string.docker_working), color = palette.muted, style = Theme.type.small)
+            work.problem?.let { Text(deviceMessage(it), color = palette.danger, style = Theme.type.small) }
             Selectable {
                 Column {
-                    for (line in lines) Text(if (saved) stringResource(Res.string.docker_saved, line) else line, style = Theme.type.mono)
+                    for (line in work.said) Text(line, style = Theme.type.mono)
                 }
             }
         }

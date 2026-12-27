@@ -17,6 +17,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import com.vasmarfas.networkhelm.app.Access
 import com.vasmarfas.networkhelm.app.MemorySecrets
 import com.vasmarfas.networkhelm.app.MemoryStorage
 import com.vasmarfas.networkhelm.app.SavedRouter
@@ -81,6 +82,24 @@ class SavedGroupsTest {
         assertNull(top(hasText("Address 192.0.2.53")))
         assertTrue(top(hasText("Address 192.0.2.51")) != null)
         assertTrue(top(header("2")) != null)
+    }
+
+    // a sorted table draws the rows it had once more before the new order is there
+    @Test
+    fun theLastRouterOfItsPlatformGoesFromASortedTable() = runDesktopComposeUiTest(1100, 760) {
+        Locale.setDefault(Locale.ENGLISH)
+        val storage = MemoryStorage()
+        val switch = SavedRouter("192.0.2.72", "rd-test", protocol = Access.SwOs)
+        val saved = saved(storage, SavedRouter("192.0.2.71", "rd-test"), switch)
+        val tables = TableLayouts(storage)
+        tables["connect/saved"] = TableLayout(sort = listOf(SavedSort("address", true)))
+        setContent {
+            NetworkHelmTheme(dark = true) { ConnectScreen(services(storage), saved, rememberCoroutineScope(), tables) { _, _, _ -> } }
+        }
+        waitUntil(timeoutMillis = 5_000) { top(hasText("192.0.2.72")) != null }
+        runBlocking { saved.remove(switch) }
+        waitUntil(timeoutMillis = 5_000) { top(hasText("192.0.2.72")) == null }
+        assertTrue(top(hasText("192.0.2.71")) != null)
     }
 
     @Test

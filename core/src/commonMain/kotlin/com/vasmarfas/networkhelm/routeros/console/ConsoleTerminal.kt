@@ -52,6 +52,8 @@ internal class ConsoleTerminal private constructor(private val channel: ShellCha
     var version: RouterOsVersion? = null
         private set
 
+    val connected get() = channel.connected
+
     // RouterOS 6 now and then stops for good in the middle of an echo, at times after it has run the line: a quick line gives up
     // the silent console and is asked again, any other line gives up once its echo has stood still as long
     suspend fun run(line: String, quick: Boolean = false): Answer {

@@ -117,6 +117,13 @@ class LinuxDockerImagesTest {
     }
 
     @Test
+    fun aPushWithoutATagIsOfLatestAloneNotOfEveryTagOfTheRepository() = runTest {
+        val host = host("POST /v1.56/images/" to engineStream(listOf("""{"status":"latest: digest: sha256:7f"}"""), "\r\n"))
+        assertNotNull(images(host).streams["push"])(mapOf("image" to "registry.example.com:5000/nh/app")).toList()
+        assertEquals("POST /v1.56/images/registry.example.com%3A5000%2Fnh%2Fapp/push?tag=latest HTTP/1.1", requests(host).single { it.startsWith("POST ") }.substringBefore("\r\n"))
+    }
+
+    @Test
     fun aTagIsANewNameAndAnImageGoneAlreadyIsNoFailureOfItsRemoval() = runTest {
         val conflict = """{"message":"conflict: unable to remove repository reference \"alpine:latest\" (must force) - container 87deced11966 is using its referenced image f59abe656b69"}"""
         val host = host(

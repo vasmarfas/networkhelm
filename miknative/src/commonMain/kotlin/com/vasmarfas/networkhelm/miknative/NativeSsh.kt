@@ -4,6 +4,7 @@ import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.LINK_LOST
 import com.vasmarfas.networkhelm.packs.PackNative
+import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
 import com.vasmarfas.networkhelm.session.Backoff
 import com.vasmarfas.networkhelm.session.NativeObjects
 import com.vasmarfas.networkhelm.session.NativeSide
@@ -53,7 +54,7 @@ class NativeSsh private constructor(
             // the console logs in once more, and a RADIUS server that allows the account one session refuses that login.
             // A refusal without words is the router giving no console, a refusal in words is the text of the router; the category stays
             if (!radius || e.category != ErrorCategory.PermissionDenied && e.category != ErrorCategory.General) throw e
-            val words = if (e.category == ErrorCategory.PermissionDenied) "" else ": ${e.message}"
+            val words = if (e.category == ErrorCategory.PermissionDenied && e.message != NO_TELNET_RIGHT) "" else ": ${e.message}"
             throw DeviceException(e.category, "the console did not open$words. Over TCP 8291 the console logs in once more, and a RADIUS server that allows the account one session refuses that login. Allow the account two sessions or connect over the API or SSH", e)
         }
     }
@@ -142,9 +143,10 @@ suspend fun connectNative(
     port: Int = DEFAULT_PORT,
     via: RomonTarget? = null,
     radius: Boolean = false,
+    encoding: ApiEncoding = ApiEncoding.Utf8,
 ): NativeSsh = NativeSsh.open(
     {
-        val connection = NativeConnection.open(host, user, password, scope, port, radius)
+        val connection = NativeConnection.open(host, user, password, scope, port, radius, encoding)
         try {
             via?.let { connection.relay(it) }
         } catch (e: Exception) {

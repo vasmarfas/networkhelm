@@ -31,8 +31,8 @@ class LinuxVpnSstpTest {
         more.toList() + listOf(
             "for t in" to ok("sstpc\nsystemctl\n"), "id -u" to ok("0\n"), "for f in /etc/systemd/system/networkhelm-sstp-" to ok(state),
             "for f in /etc/ssl/certs/ca-certificates.crt" to ok("/etc/ssl/certs/ca-certificates.crt\n"), "command -v sstpc" to ok("/usr/sbin/sstpc\n"),
-            "command -v ip" to ok("/usr/sbin/ip\n"), "umask 077; mkdir -p" to ok(), "rm -f" to ok(), "systemctl" to ok(), "umask 077; f=/etc/ppp" to ok(),
-            "f=/etc/ppp" to ok(), "B=\$(mktemp" to ok("4242 /tmp/networkhelm-vpn.Ab12Cd\n"), "kill" to ok(),
+            "command -v pppd" to ok("/usr/sbin/pppd\n"), "command -v ip" to ok("/usr/sbin/ip\n"), "umask 077; mkdir -p" to ok(), "rm -f" to ok(), "systemctl" to ok(),
+            "umask 077; f=/etc/ppp" to ok(), "f=/etc/ppp" to ok(), "B=\$(mktemp" to ok("4242 /tmp/networkhelm-vpn.Ab12Cd\n"), "kill" to ok(),
         ),
     )
 
@@ -47,12 +47,14 @@ class LinuxVpnSstpTest {
         )
 
         session.add(connections, mapOf("name" to "home", "server" to "vpn.example.net", "user" to "bob", "password" to "rd-test-pw", "autostart" to "yes"))
-        val (unit, secret) = host.given
-        assertTrue(
-            "ExecStart=/usr/sbin/sstpc --log-stderr --save-server-route --user bob --ca-cert /etc/ssl/certs/ca-certificates.crt vpn.example.net remotename " +
-                "networkhelm-sstp-home ipparam networkhelm-sstp-home ifname sstp-home require-mschap-v2 noauth noipdefault nodefaultroute\n" in unit,
-            "without a CA file of its own the server is checked against the CAs of the system: $unit",
+        val (peer, unit, secret) = host.given
+        assertEquals(
+            "# the SSTP connection home of NetworkHelm\npty \"/usr/sbin/sstpc --log-stderr --save-server-route --nolaunchpppd --ipparam networkhelm-sstp-home " +
+                "--ca-cert /etc/ssl/certs/ca-certificates.crt vpn.example.net\"\nplugin sstp-pppd-plugin.so\nsstp-sock /var/run/sstpc/sstpc-networkhelm-sstp-home\n" +
+                "user bob\nremotename networkhelm-sstp-home\nipparam networkhelm-sstp-home\nifname sstp-home\nrequire-mschap-v2\nnoauth\nnoipdefault\nnodefaultroute\n",
+            peer, "without a CA file of its own the server is checked against the CAs of the system",
         )
+        assertTrue("ExecStart=/usr/sbin/pppd call networkhelm-sstp-home nodetach\nRestart=always\n" in unit, unit)
         assertTrue("ExecStartPre" !in unit, unit)
         assertEquals("\"bob\" networkhelm-sstp-home \"rd-test-pw\" *\n", secret)
         assertEquals("systemctl enable networkhelm-sstp-home.service", host.ran.last())
@@ -76,15 +78,17 @@ class LinuxVpnSstpTest {
             "peer-dns" to "yes", "mtu" to "1400",
         )
         session.add(connections, values)
-        val unit = host.given.first()
-        val line = "/usr/sbin/sstpc --log-stderr --save-server-route --user bob --cert-warn vpn.example.net remotename networkhelm-sstp-home ipparam networkhelm-sstp-home " +
-            "ifname sstp-home require-mschap-v2 noauth noipdefault defaultroute replacedefaultroute usepeerdns mtu 1400 mru 1400"
+        val (peer, unit) = host.given
+        assertTrue(peer.endsWith("\nnoipdefault\ndefaultroute\nreplacedefaultroute\nusepeerdns\nmtu 1400\nmru 1400\n"), peer)
         assertTrue(
-            "ExecStartPre=-/usr/sbin/ip -4 route replace 192.168.11.2/32 via 192.168.10.1 dev eth0\nExecStart=$line\n" +
+            "ExecStartPre=-/usr/sbin/ip -4 route replace 192.168.11.2/32 via 192.168.10.1 dev eth0\nExecStart=/usr/sbin/pppd call networkhelm-sstp-home nodetach\n" +
                 "ExecStopPost=-/usr/sbin/ip -4 route del 192.168.11.2/32 via 192.168.10.1 dev eth0\n" in unit,
             unit,
         )
-        val (home) = parseSstp("--nh-sstp-- home inactive disabled\n$line\n")
+        val read = "/usr/sbin/sstpc --log-stderr --save-server-route --nolaunchpppd --ipparam networkhelm-sstp-home --cert-warn vpn.example.net plugin sstp-pppd-plugin.so " +
+            "sstp-sock /var/run/sstpc/sstpc-networkhelm-sstp-home user bob remotename networkhelm-sstp-home ipparam networkhelm-sstp-home ifname sstp-home require-mschap-v2 " +
+            "noauth noipdefault defaultroute replacedefaultroute usepeerdns mtu 1400 mru 1400 \n"
+        val (home) = parseSstp("--nh-sstp-- home inactive disabled\n$read")
         assertEquals(listOf("vpn.example.net", "bob", "", "true", "true", "true", "1400"), listOf("server", "user", "ca-file", "skip-cert-check", "default-route", "peer-dns", "mtu").map { home.row()[it] })
 
         val bare = host("for f in /etc/ssl/certs/ca-certificates.crt" to ok())
@@ -97,11 +101,15 @@ class LinuxVpnSstpTest {
     }
 
     @Test
-    fun aStartGoesUnderTheGuardAndWaitsForTheDeviceOfPppd() = runTest {
+    fun aStartGoesUnderTheGuardAndWaitsForTheAddressOfTheTunnel() = runTest {
         val host = host()
         SshHostSession(host, device, linux = true).run(connections, "up", mapOf("numbers" to "office")).toList()
         val start = host.ran.single { it.startsWith("systemctl start ") }
-        assertTrue(start.startsWith("systemctl start networkhelm-sstp-office.service && for i in \$(seq 20); do ip link show sstp-office") && "sstpc made no device sstp-office in 20 s" in start, start)
+        assertTrue("ip -o addr show dev sstp-office scope global" in start && "pppd got no address for sstp-office in 20 s" in start, start)
         assertTrue("systemctl stop networkhelm-sstp-office.service" in host.ran.single { it.startsWith("B=") }, "${host.ran}")
+
+        val trying = host("for f in /etc/systemd/system/networkhelm-sstp-" to ok(state.replace("office inactive", "office activating")))
+        SshHostSession(trying, device, linux = true).run(connections, "down", mapOf("numbers" to "office")).toList()
+        assertEquals(unitStopped("networkhelm-sstp-office.service"), trying.ran.last())
     }
 }

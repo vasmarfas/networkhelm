@@ -102,6 +102,9 @@ class InterfacesTest {
             onAllNodes(hasText(value)).fetchSemanticsNodes().let { assertTrue(it.isNotEmpty(), "$title $value") }
         }
         picture("interfaces-traffic")
+        // the counters of this tab are those of the interface, and the menu of Ethernet ports resets only its own
+        onNodeWithTag("action-reset-counters").performClick()
+        waitUntil(timeoutMillis = 5_000) { "interface/reset-counters" to mapOf("numbers" to "*1") in router.ran }
         onAllNodes(hasText("Status")).onLast().performClick()
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("2026-10-24 09:27:56")).fetchSemanticsNodes().isNotEmpty() }
         onNodeWithText("Cancel").performClick()

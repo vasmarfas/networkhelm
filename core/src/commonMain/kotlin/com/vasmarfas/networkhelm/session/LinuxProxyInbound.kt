@@ -100,6 +100,12 @@ internal fun JsonKind.edited(inbound: JsonObject, field: String, value: String):
     }
 }
 
+// XTLS Vision goes over bare TCP under TLS or Reality, and over any transport where the encryption of VLESS is on
+internal fun JsonKind.carriesVision(inbound: JsonObject): Boolean {
+    val tls = tls(inbound)
+    return tls.network in BARE && tls.security != "none" || (inbound["settings"] as? JsonObject).textOf("decryption") !in UNENCRYPTED
+}
+
 // a value of a field of the form refused before it goes to the config, where the program would meet it at its check or not at all
 internal fun checkedSetting(field: String, value: String) {
     val fits = when (field) {
@@ -135,6 +141,8 @@ internal fun JsonObject.placed(path: List<String>, value: JsonElement?): JsonObj
     return JsonObject(this + (key to ((this[key] as? JsonObject) ?: JsonObject(emptyMap())).placed(path.drop(1), value)))
 }
 
+private val BARE = setOf("tcp", "raw")
+private val UNENCRYPTED = setOf("", "none")
 private val LISTEN = Regex("[0-9a-fA-F.:]*|/[A-Za-z0-9._/-]+")
 private val HOST = Regex("[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?")
 private val NAME = Regex("[A-Za-z0-9._/-]+")

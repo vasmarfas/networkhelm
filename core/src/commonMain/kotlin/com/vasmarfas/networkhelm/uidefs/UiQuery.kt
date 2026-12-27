@@ -299,7 +299,7 @@ private fun PackPath.owns(handler: List<Long>) = native?.let { it.handler == han
 
 private fun Pack.queryKey(): String? = paths.entries.firstOrNull { it.value.native?.query != null }?.key
 
-private fun Pack.changed(paths: Map<String, PackPath>, forms: Map<String, PackForm> = this.forms, prio: Int? = this.prio) =
+internal fun Pack.changed(paths: Map<String, PackPath>, forms: Map<String, PackForm> = this.forms, prio: Int? = this.prio) =
     Pack(schema, platform, menu, window, paths, forms, labels, since, until, native, prio, hidden)
 
 // the windows of queries that the router answers for take the place of the console windows with the same name, under the path of the console tab, and the buttons of the

@@ -2,7 +2,9 @@ package com.vasmarfas.networkhelm.ssh
 
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
+import com.vasmarfas.networkhelm.model.LinkState
 import com.vasmarfas.networkhelm.transport.ByteStream
+import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
@@ -32,10 +34,14 @@ class HostKeyRejectedException(val key: HostKey) : Exception("host key ${key.typ
 @Serializable
 class ExecResult(val output: String, val error: String, val exitStatus: Int)
 
+// a link to a folder opens as the folder and is removed as a link
 @Serializable
-class RemoteFile(val name: String, val size: Long, val directory: Boolean, val modifiedEpochSeconds: Long)
+class RemoteFile(val name: String, val size: Long, val directory: Boolean, val modifiedEpochSeconds: Long, val link: Boolean = false)
 
 interface ShellChannel : ByteStream {
+    // a console nobody reads does not notice by itself that its connection went down
+    val connected: Boolean get() = true
+
     fun resize(columns: Int, rows: Int)
 }
 
@@ -95,6 +101,9 @@ interface SshSession : TerminalSession {
     val macTransport: Boolean get() = false
 
     val connected: Boolean get() = true
+
+    // null where a lost connection is not opened again by itself
+    val status: Flow<LinkState>? get() = null
 
     val supportsWritePlan: Boolean get() = true
 

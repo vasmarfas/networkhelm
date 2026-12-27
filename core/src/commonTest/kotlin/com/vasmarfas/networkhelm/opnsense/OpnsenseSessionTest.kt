@@ -17,6 +17,7 @@ import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.transport.ByteStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -29,6 +30,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 class OpnsenseSessionTest {
 
@@ -244,6 +246,90 @@ class OpnsenseSessionTest {
             ),
             api.calls.map { it.second },
         )
+    }
+
+    @Test
+    fun rulesAndSourceNatGoBackTogetherToOneSavepoint() = runTest {
+        val (api, session) = session(
+            mapOf(
+                "POST firewall/filter/savepoint" to """{"status":"ok","retention":"60","revision":"1729700000.5"}""",
+                "POST firewall/source_nat/savepoint" to """{"status":"ok","retention":"60","revision":"1729700010.5"}""",
+                "POST firewall/filter/add_rule" to """{"result":"saved","uuid":"r1"}""",
+                "POST firewall/source_nat/add_rule" to """{"result":"saved","uuid":"s1"}""",
+                "POST firewall/filter/apply/1729700000.5" to """{"status":"OK"}""",
+                "POST firewall/source_nat/apply" to """{"status":"OK"}""",
+                "POST firewall/source_nat/apply/1729700010.5" to """{"status":"OK"}""",
+                "POST firewall/filter/revert/1729700000.5" to """{"status":"ok"}""",
+                "POST firewall/source_nat/revert/1729700010.5" to """{"status":"ok"}""",
+                "POST firewall/filter/cancel_rollback/1729700000.5" to """{"status":"ok"}""",
+                "POST firewall/source_nat/cancel_rollback/1729700010.5" to """{"status":"ok"}""",
+            ),
+        )
+        session.add(MenuPath.parse("firewall/filter"), mapOf("description" to "rd-test"))
+        session.add(MenuPath.parse("firewall/source-nat"), mapOf("description" to "rd-test"))
+        assertTrue(session.safeMode.enter())
+        assertTrue(session.safeMode.active.first())
+        session.safeMode.rollback()
+        assertFalse(session.safeMode.active.first())
+        assertEquals(
+            listOf(
+                "firewall/filter/savepoint", "firewall/filter/add_rule", "firewall/source_nat/add_rule", "firewall/filter/apply/1729700000.5",
+                "firewall/source_nat/apply", "firewall/filter/revert/1729700000.5", "firewall/filter/cancel_rollback/1729700000.5",
+            ),
+            api.calls.map { it.second },
+        )
+    }
+
+    @Test
+    fun anApplyThatWentThroughCanBeKeptThoughTheNextOneFailed() = runTest {
+        val (api, session) = session(
+            mapOf(
+                "POST firewall/filter/savepoint" to """{"status":"ok","retention":"60","revision":"1729700000.5"}""",
+                "POST firewall/filter/add_rule" to """{"result":"saved","uuid":"r1"}""",
+                "POST firewall/filter/apply/1729700000.5" to """{"status":"OK"}""",
+                "POST firewall/filter/cancel_rollback/1729700000.5" to """{"status":"ok"}""",
+                "POST firewall/alias/add_item" to """{"result":"saved","uuid":"a1"}""",
+            ),
+        )
+        session.add(MenuPath.parse("firewall/filter"), mapOf("description" to "rd-test"))
+        session.add(MenuPath.parse("firewall/alias"), mapOf("name" to "rd_test"))
+        assertFailsWith<DeviceException> { session.safeMode.enter() }
+        assertTrue(session.safeMode.active.first())
+        assertEquals(1, session.safeMode.actions.first())
+        session.safeMode.commit()
+        assertEquals("firewall/filter/cancel_rollback/1729700000.5", api.calls.last().second)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun anApplyNobodyKeptIsForgottenWithItsMinute() = runTest {
+        val api = Api(
+            mapOf(
+                "POST firewall/filter/savepoint" to """{"status":"ok","retention":"60","revision":"1729700000.5"}""",
+                "POST firewall/filter/add_rule" to """{"result":"saved","uuid":"r1"}""",
+                "POST firewall/filter/apply/1729700000.5" to """{"status":"OK"}""",
+                "POST firewall/filter/revert/1729700000.5" to """{"status":"ok"}""",
+                "POST firewall/filter/cancel_rollback/1729700000.5" to """{"status":"ok"}""",
+                "POST firewall/alias/add_item" to """{"result":"saved","uuid":"a1"}""",
+                "POST firewall/alias/reconfigure" to """{"status":"ok"}""",
+            ),
+        )
+        val session = OpnsenseSession(api, device, time = testScheduler.timeSource)
+        session.add(MenuPath.parse("firewall/filter"), mapOf("description" to "rd-test"))
+        assertTrue(session.safeMode.enter())
+        delay(59.seconds)
+        assertTrue(session.safeMode.active.first())
+        // an edit of the firewall within the minute goes back with the apply
+        session.add(MenuPath.parse("firewall/filter"), mapOf("description" to "rd-test"))
+        delay(1.seconds)
+        assertFalse(session.safeMode.active.first())
+        session.add(MenuPath.parse("firewall/alias"), mapOf("name" to "rd_test"))
+        assertEquals(1, session.safeMode.actions.first())
+        val before = api.calls.size
+        assertTrue(session.safeMode.enter())
+        assertFalse(session.safeMode.active.first())
+        session.safeMode.rollback()
+        assertEquals(listOf("firewall/alias/reconfigure"), api.calls.drop(before).map { it.second })
     }
 
     @Test

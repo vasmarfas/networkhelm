@@ -125,7 +125,9 @@ internal class Forwarding(private val api: KeeneticCall, private val words: () -
     // a changed rule is another rule with another index: whether it is on goes to the old index first, which the new one keeps
     override suspend fun set(id: String?, changes: Map<String, String?>) {
         val old = read().firstOrNull { it.id == id } ?: throw DeviceException(ErrorCategory.MissingItem, "port forwarding has no rule $id")
-        val merged = old.values + changes.mapValues { it.value.orEmpty() }
+        // another service opens a port of its own, unless one was typed with it
+        val service = changes["protocol"].orEmpty().takeIf { '/' in it && "port" !in changes }
+        val merged = old.values + changes.mapValues { it.value.orEmpty() } + service?.let { mapOf("port" to it.substringAfter('/')) }.orEmpty()
         val switch = changes["disabled"]?.let { disabled ->
             val off = mapOf("index" to JsonPrimitive(old.id)) + if (disabled in ValueType.Flag.on) emptyMap() else mapOf("no" to JsonPrimitive(true))
             rule(JsonObject(mapOf("disable" to JsonObject(off))))

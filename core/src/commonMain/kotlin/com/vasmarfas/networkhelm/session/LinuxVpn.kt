@@ -16,7 +16,8 @@ internal class LinuxVpn(
     private val guard: LinuxGuard,
     private val packages: LinuxPackages,
 ) {
-    private val wireGuard = LinuxVpnWireGuard(ssh, root, tools, guard)
+    private val limits = LinuxVpnLimits(root)
+    private val wireGuard = LinuxVpnWireGuard(ssh, root, tools, guard, limits)
     private val openVpn = LinuxVpnOpenVpn(ssh, root, tools, guard)
     private val ipsec = LinuxVpnIpsec(ssh, root, tools, guard)
     private val ocserv = LinuxVpnOcserv(ssh, root, tools, guard)
@@ -25,11 +26,11 @@ internal class LinuxVpn(
     private val pptp = LinuxVpnPptp(ssh, root, tools, guard)
     private val openConnect = LinuxVpnOpenConnect(ssh, root, tools, guard)
     private val sstp = LinuxVpnSstp(ssh, root, tools, guard)
-    private val amnezia = LinuxVpnWireGuard(ssh, root, tools, guard, AMNEZIA)
+    private val amnezia = LinuxVpnWireGuard(ssh, root, tools, guard, limits, AMNEZIA)
     private val tailscale = LinuxVpnTailscale(ssh, root, tools, guard)
     private val zerotier = LinuxVpnZerotier(ssh, root, tools, guard)
     private val panel = LinuxVpnPanel(root, tools, wireGuard, amnezia)
-    private val users = LinuxVpnUsers(wireGuard, openVpn, ipsec, ocserv, l2tp, pptp, LinuxVpnLimits(root), tools)
+    private val users = LinuxVpnUsers(wireGuard, openVpn, ipsec, ocserv, l2tp, pptp, limits, tools)
     private val collector = LinuxVpnCollector(root, tools)
 
     val tables: Map<String, HostTable> = wireGuard.tables + openVpn.tables + ipsec.tables + ocserv.tables + libreswan.tables + l2tp.tables + pptp.tables +
@@ -54,7 +55,7 @@ internal class LinuxVpn(
         val names = chosen.flatMap { it.names(apt) }
         val output = names.takeIf { it.isNotEmpty() }?.let {
             try {
-                packages.install(names)
+                packages.install(names + if (apt) chosen.flatMap { it.without } else emptyList())
             } catch (e: DeviceException) {
                 val missing = MISSING.findAll(e.message.orEmpty()).mapNotNull { match -> match.groupValues.drop(1).firstOrNull { it.isNotEmpty() } }.filter { it in names }.toList()
                 if (missing.isEmpty()) throw e
@@ -68,8 +69,10 @@ internal class LinuxVpn(
 
     // socat reaches the management socket of OpenVPN where nc has no -U; Debian and Ubuntu split strongSwan: EAP-MSCHAPv2 lies in its
     // extauth plugins there, and openssl, gcrypt and curve25519 for the newer proposals in the standard ones. Elsewhere says where a
-    // kind comes from on hosts whose repositories lack it
-    private class Kind(val title: String, val tool: String, val packages: String, val apt: String = packages, val elsewhere: String? = null) {
+    // kind comes from on hosts whose repositories lack it, and without, as apt takes it, what it is not to bring along as recommended
+    private class Kind(
+        val title: String, val tool: String, val packages: String, val apt: String = packages, val elsewhere: String? = null, val without: List<String> = emptyList(),
+    ) {
         fun names(debian: Boolean) = (if (debian) apt else packages).split(' ')
     }
 
@@ -86,7 +89,8 @@ internal class LinuxVpn(
             "pptp" to Kind("PPTP", "pptpd", "pptpd"),
             "pptp-client" to Kind("PPTP Client", "pptp", "pptp", "pptp-linux"),
             "openconnect" to Kind("OpenConnect Client", "openconnect", "openconnect"),
-            "sstp" to Kind("SSTP Client", "sstpc", "sstp-client"),
+            // NetworkManager, which a server would get with the whole desktop, may take over its network
+            "sstp" to Kind("SSTP Client", "sstpc", "sstp-client", without = listOf("network-manager-sstp-", "network-manager-sstp-gnome-")),
             "tailscale" to Kind(
                 "Tailscale", "tailscale", "tailscale",
                 elsewhere = "the repositories of the host have no Tailscale: its own repository comes with curl -fsSL https://tailscale.com/install.sh | sh",
@@ -161,11 +165,15 @@ internal suspend fun Root.write(path: String, text: String, check: String, mode:
     masked("rm -f $old")
 }
 
-// a unit started and waited for until the device of its tunnel is there, 20 s at most; a unit that stops on the way says why from its
-// journal
-internal fun unitWithDevice(unit: String, device: String, tool: String) = "systemctl start $unit && for i in \$(seq 20); do ip link show $device >/dev/null 2>&1 && exit 0; " +
-    "systemctl is-active --quiet $unit || { journalctl -u $unit -n 5 --no-pager -o cat >&2; exit 1; }; sleep 1; done; " +
-    "echo '$tool made no device $device in 20 s' >&2; exit 1"
+// a unit started and waited for until its tunnel has an address, 20 s at most, as pppd makes the device before the server has let it in. A
+// unit that stops on the way or gets no address says why from its journal, where pppd writes each line twice
+internal fun unitWithDevice(unit: String, device: String, tool: String) = "systemctl start $unit && for i in \$(seq 20); do " +
+    "[ -z \"\$(ip -o addr show dev $device scope global 2>/dev/null)\" ] || exit 0; systemctl is-active --quiet $unit || break; sleep 1; done; " +
+    "journalctl -u $unit -n 20 --no-pager -o cat | awk '!seen[\$0]++' | tail -n 8 >&2; " +
+    "systemctl is-active --quiet $unit && echo '$tool got no address for $device in 20 s' >&2; exit 1"
+
+// a unit stopped on purpose, which is no failure, though pppd and xl2tpd end with a status of their own then
+internal fun unitStopped(unit: String) = "systemctl stop $unit && { systemctl reset-failed $unit 2>/dev/null; true; }"
 
 // the address of the host this session reached it by
 internal suspend fun localAddress(ssh: SshSession): String =

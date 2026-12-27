@@ -231,7 +231,7 @@ The services are listed in WinBox and in the console: `/ip service print`. Any o
 
 | Way | Port | Notes |
 | --- | --- | --- |
-| TCP 8291 (the WinBox port) | 8291 | the whole interface works through it, API, REST and SSH are not needed. The program picks it first if the port answers. The login over it does not work on RouterOS 6.42, pick the API there |
+| TCP 8291 (the WinBox port) | 8291 | the whole interface works through it, API, REST and SSH are not needed. The program picks it first if the port answers. The group of the user needs the `winbox` and `telnet` rights (`telnet` is for the console, the Telnet service may stay off). The login over it does not work on RouterOS 6.42, pick the API there. Torch, Profile and Traceroute of RouterOS 6 need the API too |
 | API-SSL | 8729 | encrypted. It needs a certificate: without one RouterOS answers with anonymous TLS, which the program does not use |
 | API | 8728 | not encrypted |
 | REST over HTTPS and HTTP | 443 and 80 | RouterOS 7.1 and later only, the `www-ssl` and `www` services |
@@ -252,7 +252,7 @@ The steps of the window, each can be ticked or unticked:
 
 - Issue a self-signed certificate and turn on API-SSL (8729).
 - Allow the API through an SSH tunnel (`forwarding-enabled=local`).
-- Add the user group `networkhelm` with the rights the program needs. You can make a separate user in it instead of `admin`.
+- Add the user group `networkhelm` with the rights the program needs. You can make a separate user in it instead of `admin`. A group that is already there is left as it is. If the group comes from version 2.0.0 or earlier, add `winbox` and `telnet` to its rights, the login over TCP 8291 needs them.
 - Turn off the plain API (8728) and Telnet. While the connection itself goes over API 8728, this step is not available, otherwise the connection would close.
 
 #### Fast login over TCP 8291
@@ -558,7 +558,7 @@ Limits:
 
 - Mounted file systems with how full they are: mount, remount and unmount.
 - Disks and partitions (`lsblk`) with model, serial number and file system.
-- Entries of `/etc/fstab`.
+- Entries of `/etc/fstab`: a new file is checked with `findmnt --verify`, and systemd reads it again at once.
 - SMART (`smartctl`): health, temperature, power-on hours, reallocated and pending sectors, wear and a short test of the chosen disk. A container has no SMART: it has no disks.
 
 #### Log
@@ -582,13 +582,13 @@ On Debian and Ubuntu a login outside the `adm` and `systemd-journal` groups sees
 The window shows what manages the rules of the host and has a tab for each tool it finds.
 
 - ufw: rules with numbers as `ufw delete` counts them, and whether ufw is on. A new rule sets action, direction, protocol, ports, addresses, interface and comment. The settings have on or off, default policies and logging. ufw is not turned on without a rule for the port of the session: it would keep the running session and refuse the next login.
-- firewalld: services, ports, protocols, sources, interfaces and rich rules of each zone. They are added and removed at once in the running and the permanent configuration. There are also zones with target and masquerade, "Make Default", "Reload" and "Keep Runtime as Permanent".
-- nftables: rules with handles and counters, added to a chain of a table and removed by handle. Chains with hook, priority and policy.
+- firewalld: services, ports, protocols, sources, interfaces, port forwards and rich rules of each zone. They are added and removed at once in the running and the permanent configuration. There are also zones with target and masquerade, "Make Default", "Reload" and "Keep Runtime as Permanent". "Reload", a new target and the NAT or the port of a VPN server make firewalld read its files again, and what was only in the running configuration goes then.
+- nftables: rules with handles and counters, added to a chain of a table and removed by handle. Chains with hook, priority and policy. The tables that iptables made (Docker and fail2ban work through it too) are shown and not edited here: iptables could not read them after that, and their rules are changed on the iptables tab.
 - nftables sets: the sets of a table with type, flags, timeout and elements. A set is created and removed, and its form adds and deletes elements: nft changes no type, flags or timeout of a set in place.
 - iptables and ip6tables: the rules of each table and chain in the order the kernel checks them. They are added at the end or at a given position. Chains with policies and counters.
 - ipset: the sets of the kernel that iptables rules match with `-m set --match-set`, with type, family, timeout, options and elements. A set is created, renamed and removed, and its form adds and deletes elements. ipset changes no type, family, timeout or options of a set in place.
 
-Rules of ufw, nftables and iptables are edited in place and reordered by dragging rows, firewalld rules are edited in place.
+Rules of ufw, nftables and iptables are edited in place and reordered by dragging rows, firewalld rules are edited in place. ufw keeps the rules of IPv4 and IPv6 apart, so a rule of ufw moves among those of its family.
 
 "Save for Boot" writes the rules where the service of the distribution takes them from:
 
@@ -602,23 +602,31 @@ Rules of ufw, nftables and iptables are edited in place and reordered by draggin
 
 Where ufw or firewalld keeps the rules, they write them again on start, and the program does not save over them.
 
+The file of nftables gets every table except those iptables made. Loading it replaces these tables alone and leaves the rules of iptables, Docker and fail2ban. nft checks the new file before it takes the place of the old one, and the file from before the first save stays beside it with `.networkhelm-old` at the end of the name.
+
 ipset sets go to `/etc/iptables/ipsets` on Debian and Ubuntu (loaded by ipset-persistent), to `/etc/ipset.conf` on Arch and to a file for each set in `/etc/ipset.d` on Alpine. On Fedora and RHEL the ipset service (ipset-service) saves them itself, and without it they go to `/etc/sysconfig/ipset`.
+
+The program does not install or enable the service that loads the file. When it is missing or off, the window says so after saving: a restart would leave the host without these rules.
+
+On Alpine the nftables service empties the whole ruleset as it stops, and the iptables service then saves what is left. A host that needs both has `SAVE_ON_STOP="no"` in `/etc/conf.d/iptables` and `/etc/conf.d/ip6tables`.
 
 #### Change guard
 
 A firewall change can cut the session. The guard protects against that. The same guard stands behind the risky VPN and Docker changes described below.
 
-1. Before the change the host saves the current rules (iptables-save, nft list ruleset, ipset save, a copy of /etc/ufw or /etc/firewalld) and starts a job that puts them back in 60 seconds.
+1. Before the change the host saves what the change touches (iptables-save, the tables of nftables, ipset save, the entry of firewalld, a copy of /etc/ufw with the default policies or of /etc/firewalld) and starts a job that puts it back in 60 seconds. A change of many ufw or firewalld rules has more time, and the restart of Docker has three minutes.
 2. After the change the program runs a command over the same connection. If the host answers within 10 seconds, the job is removed.
 3. Before the first firewall change the program logs in to the host once more with the same address and credentials. If that login works, it repeats it after each change: this catches a rule that keeps the running session but refuses new logins.
 
-A change that cut the session rolls itself back within a minute. If the second login is refused, the old rules come back at once, and the window says why the change did not stay. If the change fails, the saved rules also come back at once, without waiting the minute.
+A change that cut the session rolls itself back within a minute, or at once when the program can log in again. If the second login is refused, the old rules come back at once, and the window says why the change did not stay. If the change fails, the saved rules also come back at once, without waiting the minute.
+
+A change that takes longer than its time is put back by the host as well, and the window says so. If the host could not put the old state back, the window says that too and names the folder in `/tmp` where the copy stays.
 
 A host that does not give the user a second session is checked only through its own session. Each such login leaves a line in the login log of the host.
 
 #### Packages, services and processes
 
-Packages work through the manager the host has: apt, dnf, yum, zypper, pacman, apk. On the "Installed" tab the "New" button installs a package by name, and "Remove" removes it. On the "Updates" tab you can upgrade the chosen packages, all packages and the package lists. Each command answers with what the manager printed.
+Packages work through the manager the host has: apt, dnf, yum, zypper, pacman, apk. On the "Installed" tab the "New" button installs a package by name, and "Remove" removes it. If other packages need it, nothing is removed and the window names them: choose them as well if they are to go. If a new package goes only in place of others, as ufw does in place of iptables-persistent on Debian, nothing is installed and the window names them too. On the "Updates" tab you can upgrade the chosen packages, all packages and the package lists. Each command answers with what the manager printed. A setting file you changed on the host stays as it is, and apt puts the new one beside it as `.dpkg-dist`.
 
 systemd and OpenRC services: start, stop, restart, reload, enable and disable at boot. Start at boot is shown in a column.
 
@@ -712,17 +720,17 @@ IPsec shows the connections from the `/etc/swanctl` files and creates IKEv2 serv
 - Connections not made here are shown and stay as they are.
 - "Start at Boot" is the start at boot of the strongSwan service, one for all connections.
 - Users shows for each user an Apple profile (`.mobileconfig` with the CA), an Android profile for the strongSwan app (`.sswan`) and a PowerShell script for Windows.
-- NAT for the pool goes by the IPsec policy, UDP 500 and 4500 are opened.
+- NAT for the pool goes by the IPsec policy, UDP 500, UDP 4500 and ESP are opened.
 - The Clients tab connects the host to someone else's server with EAP or a preshared key, with the CA of the server and the networks that go through the tunnel.
 
-Libreswan shows the conns from `/etc/ipsec.conf` and `/etc/ipsec.d`, but creates and edits only its own: one per file in `/etc/ipsec.d`, the preshared key in a separate secrets file. pluto exits with code 0 even for a conn it cannot accept. So a new file stays only if `ipsec addconn` reported no error.
+Libreswan shows the conns from `/etc/ipsec.conf` and `/etc/ipsec.d`, but creates and edits only its own: one per file in `/etc/ipsec.d`, the preshared key in a separate secrets file. The first one starts the ipsec service, at boot too. pluto exits with code 0 even for a conn it cannot accept. So a new file stays only if `ipsec addconn` reported no error.
 
 #### L2TP and PPTP
 
 L2TP is a server for the clients built into Windows, macOS and iOS: xl2tpd with its own pppd file and a strongSwan connection in transport mode with a preshared key. If the key is not set, the host makes one.
 
 - Users are lines of `/etc/ppp/chap-secrets` under the name of this server. Lines of other servers stay as they were.
-- UDP 1701 is open only to what came through IPsec. In ufw this is a rule with the IPsec policy, in firewalld a direct rule that drops UDP 1701 that came in plain text, without IPsec.
+- UDP 1701 is open only to what came through IPsec. In ufw this is a rule with the IPsec policy, in firewalld a direct rule that drops UDP 1701 that came in plain text, without IPsec, or a table of nft where the host has no iptables, which direct rules need.
 - Stop also ends the IPsec SAs of this server.
 
 PPTP gives the logins and traffic of its users to anyone who recorded them: MS-CHAPv2 and MPPE are broken. So the wizard creates a server only with "Insecure, Create It" ticked, and a change of the server needs "Insecure, Change It". The wizard sets addresses, DNS, NAT and the first user and answers with a script for Windows. The form of the server also sets the connection limit, MTU, MRU and LCP echo.
@@ -735,7 +743,7 @@ OpenConnect is ocserv: settings, a certificate for the name the clients come to 
 
 OpenConnect Client and SSTP Client create a systemd unit for each connection. openconnect reads the password from a file with mode 600. sstpc leaves the password to pppd, which finds it in chap-secrets.
 
-An SSTP connection checks the certificate of the server against its CA file or the CA bundle of the system, unless Skip Certificate Check is ticked. It can send all traffic of the host into the tunnel (the path to the current session stays outside it), take the DNS of the server and set the MTU. Connect waits up to 20 seconds for the tunnel device. If the unit stopped on the way, Connect shows the end of its log.
+An SSTP connection checks the certificate of the server against its CA file or the CA bundle of the system, unless Skip Certificate Check is ticked. It can send all traffic of the host into the tunnel (the path to the current session stays outside it), take the DNS of the server and set the MTU. Connect waits up to 20 seconds for the address of the tunnel. If there is none, Connect shows the end of the log of the unit.
 
 #### AmneziaWG
 
@@ -823,22 +831,23 @@ The window edits squid.conf:
 - ports, cache, DNS, timeouts and log. Sizes and times are written with units, for example 256 MB or 30 seconds: Squid reads a bare number as bytes or seconds.
 - an upstream proxy that all requests go through (cache_peer with never_direct).
 - caching on or off (cache deny all).
-- http_access rules in order. A new rule goes before `http_access deny all`. Dragging keeps rules on their side of an `include`.
+- http_access rules in order. A new rule goes before `http_access deny all`, and with Basic Auth on before the rule that lets the users in, as Squid reads no rule after it for them. Dragging keeps rules on their side of an `include`.
 - acl lines.
 - basic_ncsa_auth users. Their passwords are hashed on the host: `openssl passwd -apr1`, without openssl `cryptpw` from busybox.
 
-A changed squid.conf goes through `squid -k parse` and comes back on an error. A running Squid takes it with `squid -k reconfigure`, and a new cache_dir restarts it.
+A changed squid.conf goes through `squid -k parse` and comes back on an error. A running Squid takes it with `squid -k reconfigure`, and a new cache_dir restarts it. A port another program listens on is refused, and when Squid does not listen again with a new setting, the old file comes back.
 
-Basic Auth of Users adds a rule that lets the users in before `deny all`. The Debian, Fedora and Alpine packages allow `localhost` above it, so from the host itself Squid still lets you in without a login.
+Basic Auth of Users adds a rule that lets the users in before `deny all`. The Debian, Fedora and Alpine packages allow `localhost` above it, so from the host itself Squid still lets you in without a login. It also writes `authenticate_ttl 0 seconds`, so a removed user and an old password stop working at once: without it Squid 4 and later keeps letting in a user it knows. Connections already open go on until they close.
 
 Squid also sums up its access log for 30 days, with rotated and compressed files, by clients and by sites: requests and bytes for a day, a week and a month.
 
 #### tinyproxy
 
 - Port, listen addresses and addresses of outgoing connections.
-- Allowed and denied clients, ports for CONNECT, limits.
+- Allowed and denied clients, ports for CONNECT, limits. A denied client stays out even when an allowed network takes it in.
 - The Via and X-Tinyproxy headers, an upstream proxy.
 - BasicAuth users. Their names and passwords may contain only Latin letters, digits, dots, hyphens and underscores, otherwise tinyproxy does not parse them.
+- The last BasicAuth user goes only when Allow or Deny limits the clients: without users tinyproxy asks nobody for a password.
 
 tinyproxy has no file check, so a running tinyproxy restarts after a change. If it is not up within 3 seconds, the previous file comes back.
 
@@ -856,7 +865,7 @@ Dante is called danted in Debian and Ubuntu and sockd in Fedora, Arch and Alpine
 
 - the settings outside the rules: internal, external and the rotation of its addresses, SOCKS and client methods, the users it runs as, negotiation, connect and idle timeouts, the log.
 - client and socks rules in the order Dante checks them. A new rule goes before the rule of its kind for any addresses.
-- the users of the username method. These are system accounts without a shell, their passwords go to chpasswd.
+- the users of the username method. These are system accounts without a shell, their passwords go to chpasswd. An SSH server that takes passwords still lets them open tunnels (`ssh -N -L`) into the network of the host: `DenyUsers` or `AllowGroups` in sshd_config shuts them out.
 
 A changed file goes through `danted -V` or `sockd -V` and comes back on an error. The file from the packages does not set internal and does not pass the check until the address is set.
 
@@ -868,7 +877,7 @@ The username method checks the password against /etc/shadow, which only root rea
 
 - the settings before the rules: DNS and the size of its cache, the log and the number of its rotations, connections, timeouts, addresses.
 - auth, allow, deny and flush lines together with the services they belong to, in the order of the file and with dragging. 3proxy reads them in order.
-- the users of the users lines. A new password is written as crypt MD5 (CR).
+- the users of the users lines. A new password is written as crypt MD5 (CR). A file of users a line names, as `users $/etc/3proxy/passwd`, stays as it is, and its users are not shown.
 
 3proxy has no file check, so a running 3proxy restarts after a change. If it does not come up, the previous file comes back.
 
@@ -896,14 +905,19 @@ The shadowsocks inbound from the example of the sing-box package has a password 
 
 - A secret left empty after "+" is made again by the host.
 - An inbound switched to Reality gets the key, short ID and site of the wizard. An inbound switched to TLS without a certificate gets a certificate signed by the program itself.
-- A new tag or port moves the ufw or firewalld rule.
+- An inbound switched from TCP to another transport takes the flow `xtls-rprx-vision` away from its users, as Vision works over TCP with TLS or Reality alone. Give the users their new links.
+- A new tag or port moves the ufw or firewalld rule the app made for the inbound. A port the app did not open stays closed, and a ufw rule you narrowed to some addresses stays as it is.
 - A user can be renamed and given another flow and secret.
+- The first user of a Shadowsocks inbound that had one password shuts out the clients of that password, as the programs then take users alone. Give them new links.
+- The last user of a SOCKS or HTTP inbound stays, and in sing-box also the last user of Shadowsocks: without users such an inbound would let clients in without one. Remove the inbound itself.
 
-**Outbounds.** The tab shows the outbounds with their server, the outbound they go through, and which one is the default. New makes direct, block (for Xray) or an outbound to a server from a link. Such an outbound can go through another one, that is a chain. Make Default puts an outbound first and for sing-box removes route.final. An outbound that a rule, a chain or the default points to is not deleted.
+**Outbounds.** The tab shows the outbounds with their server, the outbound they go through, and which one is the default. New makes direct, block (for Xray) or an outbound to a server from a link. Such an outbound can go through another one, that is a chain. A new outbound goes after the others and does not become the default. Make Default puts an outbound first and for sing-box removes route.final. An outbound that a rule, a chain or the default points to is not deleted.
 
-**Routing.** The tab keeps the rules in order, with dragging. Domains (with subdomains, or full:, keyword:, regexp:), geosite, geoip, addresses and inbounds go to an outbound or to block: the blackhole outbound for Xray and the reject action for sing-box. geosite and geoip for Xray are its files. sing-box has had no geosite of its own since 1.12, there these are the SagerNet rule sets sing-box downloads on start. Block Ads adds a rule that blocks category-ads-all. Conditions the form does not have, for example ports, stay in the rule and are shown in Other Conditions.
+**Routing.** The tab keeps the rules in order, with dragging. Domains (with subdomains, or full:, keyword:, regexp:), geosite, geoip, addresses and inbounds go to an outbound or to block: the blackhole outbound for Xray and the reject action for sing-box. geosite and geoip for Xray are its files. sing-box has had no geosite of its own since 1.12, there these are the SagerNet rule sets. sing-box downloads them from GitHub and keeps them in its cache (`experimental.cache_file`), so it also starts while GitHub is out of reach. If it cannot download a new set, the app puts the old config back and shows the error. Block Ads adds a rule that blocks category-ads-all. Conditions the form does not have, for example ports, stay in the rule and are shown in Other Conditions.
 
 **Clients.** The Clients tab of Xray and sing-box makes a client on this host from the link of a server: vless://, vmess://, trojan://, ss://, hy2:// (Xray without Hysteria 2). The client gets a separate file `/etc/networkhelm/<program>/<name>.json` and a separate service `<program>-client-<name>`, so a server of the same program on the host keeps its config. The client takes SOCKS on 127.0.0.1, sing-box also HTTP on the same port. The file goes through the check of the program, the service starts and is set to start at boot.
+
+Xray 26.12.22 no longer reads the `vnext` and `servers` of outbounds, which the app wrote before. Start writes the file of such a client anew, and any change in the tables of Xray does it with the outbounds of `config.json`.
 
 A sing-box client before 1.14.4 does not connect to REALITY servers on Xray 26: it does not send X25519MLKEM768. So for a REALITY link of an Xray server the Clients tab of sing-box refuses on these versions and offers an Xray client.
 
@@ -915,7 +929,7 @@ Xray 26 from the release was tested on Debian 12 and Ubuntu 24.04: the requests 
 
 System Proxy writes one proxy address with a login into several places:
 
-- `/etc/environment`, both pacman and apk read it.
+- `/etc/environment`, which each new login gets and pacman takes the proxy from. On Alpine it is `/etc/profile.d/networkhelm-proxy.sh`, for a new login in a terminal and apk in it.
 - its own apt file.
 - `dnf.conf`.
 - `/etc/sysconfig/proxy` for zypper.
@@ -969,10 +983,11 @@ A container row starts with state letters, like the flags of RouterOS:
 
 Then come the name, the stack (Compose project), image, status, creation time, address, published ports, CPU and memory. The column menu adds the other columns. Commands: Start, Stop, Restart, Pause, Resume, Kill, Hang Up, Recreate with Pulled Image, Duplicate, Save as Image and Remove with Volumes.
 
-The form of a container is split into tabs by the keys of `docker run`: General, Env, Ports, Mounts, Network, Resources, Restart, Healthcheck, Security, Logging and Runtime. Values are written as on the command line: `8080:80/tcp`, `src:dst:ro`, `512m`, `1m30s`.
+The form of a container is split into tabs by the keys of `docker run`: General, Env, Ports, Mounts, Network, Resources, Restart, Healthcheck, Security, Logging and Runtime. Values are written as on the command line: `8080:80/tcp`, `src:dst:ro`, `512m`, `1m30s`. A line of Mounts left as it was keeps the options it does not show, such as the SELinux label of `:Z`.
 
-- CPU, memory, pids and the restart policy change on the fly (`docker update`). A new name is a rename.
+- CPU, memory, pids and the restart policy change on the fly (`docker update`). A limit taken off needs the container made anew. A new name is a rename.
 - Any other change recreates the container, and only with the Recreate field ticked. The old container is renamed, the new one is created and started, and only then the old one is removed. If a step fails, the new one is removed, and the old one gets its name back and starts again.
+- With another image, by Recreate with Pulled Image too, the variables, the command and the labels the old image gave the container give way to those of the new one. What was set by hand stays.
 
 Variables whose name has pass, secret, token, key, credential, private or auth in it go into the Secret Variables field. Their values are not read back, an empty value keeps the old one, and on the "Inspect" tab they are masked. With "Hide passwords and keys" on, each line of the field is shown as dots with an eye, like a password, and the change log also has dots instead of values.
 
@@ -1039,12 +1054,13 @@ Pods of Podman: status, containers, how many of them run, networks. Start, Stop,
 The [guard](#change-guard) covers the changes that can cut the session:
 
 - a macvlan or ipvlan network whose parent is the interface the session came through, or a VLAN on it.
+- a bridge network whose subnet holds the address the session came from: the host would look for its own LAN behind the bridge.
 - connecting a container to such a network from the network window.
 - saving daemon.json.
 
 The host puts the old state back in 60 seconds if the program cannot reach it after the change, and a second login checks that new sessions are still let in. A container that the form creates on such a network, that Duplicate copies or Recreate recreates goes without the guard. A rootless engine does not reach the interfaces of the host and does not need the guard.
 
-daemon.json is first checked with `dockerd --validate --config-file`. Then it is written, Docker restarts (`systemctl restart docker`, on Alpine `rc-service docker restart`), and the program waits up to 30 seconds for `docker info`. If a step fails or the session is lost, the previous file comes back, and Docker restarts again.
+daemon.json is first checked with `dockerd --validate --config-file`. Then it is written, Docker restarts (`systemctl restart docker`, on Alpine `rc-service docker restart`), and the program waits up to 30 seconds for `docker info`. The containers stop with Docker, and only those with a restart policy start again. If a step fails or the session is lost, the previous file comes back, and Docker restarts again.
 
 Podman has no daemon.json, and rootless Docker keeps its own in `~/.config/docker` of the login and restarts with `systemctl --user restart docker`. The tab edits only the file of the system Docker and says so in both cases.
 
@@ -1344,6 +1360,8 @@ An open tab costs traffic, load on its router and memory. A browser does not mea
 
 The transfers of the "Files" window and a terminal session belong to the connection, not to the window. A window that is minimized or covered by others does not stop them. A closed "Files" window lets the transfers go on, and opened again it shows their queue. Only disconnecting from the router stops them.
 
+The windows of Docker, the proxies and the VPN servers of a Linux host keep what was typed into them while they are minimized, and what they run goes on: a pull, a push, a new stack, a new VPN server. Closing the window stops a pull and a push, a change of the host goes on to its end.
+
 On a computer a tab can leave the main window for a window of its own on the same connection: drag it off the strip of tabs, or pick "Open in a separate window" in the menu of the right mouse button on it. While the button is held, the tab follows the mouse in a small window of its own and goes back into the strip if you bring it back there. Dragged along the strip, a tab takes a new place among the other tabs. "Return to the main window" in the same menu of that window, closing that window or dragging its tab back onto the main window puts the tab at the end of the strip. On each move the windows of the router are drawn anew at their places: a running Ping stops, and a form loses what was typed and not applied. The settings, the search and the other dialogs open in the main window.
 
 ### Language of messages
@@ -1451,7 +1469,11 @@ Passwords and keys you asked to remember lie in the protected storage of the sys
 
 If there is no system storage, the program encrypts the passwords itself, and such protection is weaker. Everything is described in detail in [privacy-policy.md](privacy-policy.md).
 
+On Linux it is the keyring of the desktop, GNOME Keyring or KWallet. While it is locked, the program neither fills in the saved passwords nor keeps new ones, and synchronisation waits. The passwords stay in the storage: unlock the keyring and start the program again.
+
 On a computer you can run several copies of the program, like WinBox, a window per router. Before each write a copy reads the file again and puts its change over what is in it now. A router saved in one copy does not disappear because of a save in another. The same goes for settings, themes, snippets, tables, tunnels and passwords. Routers and passwords that another copy saved appear when the connection window opens. Settings changed by another copy show in this one after a restart.
+
+Beside the saved routers, snippets, themes, Docker templates and settings lies a file `*.records.json` with the same entries. If the file of a list disappears or a power cut leaves it empty, the list comes back from there. A file that is there but cannot be read stays as it is, and the connection window says so in place of the list. To get the list back, move `routers.json` out of the data folder and start the program again.
 
 Versions up to and including 1.4 do not read the list of routers if a router in it has "RADIUS account" ticked, and the snippets if a snippet lies in a folder or has "Keys" ticked. Before going back to 1.4 with the same data folder, untick these and take the snippets out of folders.
 
@@ -1576,7 +1598,7 @@ A page served by a gateway or a router has no synchronisation: it works with the
 
 Synchronisation came in 1.4.0. Named workspaces and tunnels saved before it go to other devices after the tab of their router is opened in 1.4.0 or later. An open tab shows their change from another device after it is opened again.
 
-A version that does not know a kind of data from a newer one passes it on untouched. A vault that needs a newer version stops and asks to update the program.
+A version that does not know a kind of data from a newer one passes it on untouched, and so it does with a setting or a protocol it does not know. The versions 1.4 to 2.0.0 take these for removed: one of 1.4 to 1.6 in the vault removes a saved SwOS switch from every device, so update all devices before you save one. A vault that needs a newer version stops and asks to update the program.
 
 The gateway gives each device that logs in its own token, but revokes them only all at once, with a new gateway password. Git keeps each write as a commit, so the repository grows by the size of the state every time.
 

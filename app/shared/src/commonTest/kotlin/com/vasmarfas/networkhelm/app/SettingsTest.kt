@@ -13,6 +13,7 @@ import kotlinx.serialization.SerializationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -146,6 +147,22 @@ class SettingsTest {
         val reread = AppSettings(storage).also { it.load() }
         assertEquals(Settings(rowSpacing = 4, confirmRemoval = false, listsBelow = true), reread.current)
         assertEquals(listOf("First", "Second"), reread.themes.map { it.name })
+    }
+
+    @Test
+    fun settingsWhoseFileIsEmptyOrDamagedComeFromTheirRecords() = runTest {
+        val storage = MemoryStorage()
+        AppSettings(storage).apply {
+            load()
+            change { it.copy(checkUpdates = false, rowSpacing = 4) }
+        }
+        for (left in listOf("", "\u0000\u0000", "{\"scale\": ")) {
+            storage.write("settings.json", left)
+            val settings = AppSettings(storage).also { assertFalse(it.load()) }
+            assertEquals(Settings(checkUpdates = false, rowSpacing = 4), settings.current)
+            settings.change { it.copy(confirmRemoval = true) }
+            assertEquals(Settings(checkUpdates = false, rowSpacing = 4), AppSettings(storage).also { it.load() }.current)
+        }
     }
 
     @Test

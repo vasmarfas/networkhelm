@@ -24,9 +24,12 @@ class DhcpSetupTest {
         val plan = assertNotNull(dhcpPlan("192.168.88.1/24"))
         val writes = dhcpWrites("bridge1", plan, "30m", "dhcp_pool0", "dhcp1")
         assertEquals(listOf("ip/pool", "ip/dhcp-server/network", "ip/dhcp-server").map(MenuPath::parse), writes.map { it.first })
-        assertEquals(mapOf("name" to "dhcp1", "interface" to "bridge1", "address-pool" to "dhcp_pool0", "lease-time" to "30m"), writes.last().second)
+        assertEquals(
+            mapOf("name" to "dhcp1", "interface" to "bridge1", "address-pool" to "dhcp_pool0", "lease-time" to "30m", "disabled" to "no"),
+            writes.last().second,
+        )
         val bare = dhcpWrites("bridge1", DhcpPlan("192.168.88.0/24", "", "192.168.88.2-192.168.88.254", ""), "", "dhcp_pool0", "dhcp1")
         assertEquals(mapOf("address" to "192.168.88.0/24"), bare[1].second)
-        assertEquals(setOf("name", "interface", "address-pool"), bare[2].second.keys)
+        assertEquals(setOf("name", "interface", "address-pool", "disabled"), bare[2].second.keys)
     }
 }

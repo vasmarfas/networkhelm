@@ -19,9 +19,13 @@ import com.vasmarfas.networkhelm.model.MenuSchema
 import com.vasmarfas.networkhelm.model.NodeKind
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.ValueType
+import com.vasmarfas.networkhelm.packs.MenuEntry
 import com.vasmarfas.networkhelm.packs.bundledPacks
+import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.onStart
 import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -66,6 +70,31 @@ class LinuxVpnWindowsTest {
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("output")).fetchSemanticsNodes().isNotEmpty() }
         assertEquals("$server/create" to mapOf("name" to "wg1", "client-endpoint" to "192.168.10.250", "address" to "10.9.0.1/24", "nat" to "true"), router.ran.single())
         assertEquals(1, onAllNodesWithTag("vpn-form-done").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aServerMadeWhileItsWindowIsMinimizedStillGivesTheConfigurationOfItsClient() = runDesktopComposeUiTest(1100, 800) {
+        Locale.setDefault(Locale.ENGLISH)
+        val made = CompletableDeferred<Unit>()
+        val fake = router()
+        val router = object : DeviceSession by fake {
+            override fun run(path: MenuPath, command: String, arguments: Map<String, String>) = fake.run(path, command, arguments).onStart { made.await() }
+        }
+        val storage = MemoryStorage()
+        val tab = RouterTab(router, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}) } }
+        tab.open(MenuEntry("Set Up Server", server, window = "vpn-form"))
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("field-name").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("vpn-form-run").performClick()
+        waitUntil(timeoutMillis = 5_000) { fake.ran.isNotEmpty() }
+        val window = tab.workspace.windows.single()
+        tab.workspace.minimize(window)
+        waitForIdle()
+        made.complete(Unit)
+        tab.workspace.bringToFront(window)
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("output")).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, onAllNodesWithTag("vpn-form-done").fetchSemanticsNodes().size)
+        assertEquals(1, fake.ran.size)
     }
 
     @Test

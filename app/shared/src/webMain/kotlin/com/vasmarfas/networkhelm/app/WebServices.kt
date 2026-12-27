@@ -28,18 +28,22 @@ import com.vasmarfas.networkhelm.transport.HttpResponse
 import com.vasmarfas.networkhelm.transport.MemoryTrustStore
 import com.vasmarfas.networkhelm.transport.browserHttp
 import com.vasmarfas.networkhelm.ui.connect.GatewayAnswer
+import com.vasmarfas.networkhelm.ui.connect.GatewayAway
 import com.vasmarfas.networkhelm.ui.connect.GatewayLogin
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
 import eu.anifantakis.lib.ksafe.KSafe
 import kotlinx.browser.localStorage
 import kotlinx.browser.window
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.await
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import org.w3c.dom.WebSocket
@@ -75,16 +79,24 @@ fun WebApp() {
     var gateway by remember { mutableStateOf<GatewayClient?>(null) }
     var page by remember { mutableStateOf<LoginPage?>(null) }
     var router by remember { mutableStateOf<Services?>(null) }
-    suspend fun start() {
+    var away by remember { mutableStateOf(false) }
+    suspend fun started(): Boolean {
         when (val served = served()) {
             Served.Router -> router = routerServices()
             Served.Standalone -> router = standaloneServices()
-            Served.Session -> {
-                gateway = open(scope)
-                if (gateway == null) page = FullLogin
-            }
+            Served.Session -> gateway = open(scope) ?: return false
             is Served.Login -> page = served.page
+            null -> return false
         }
+        return true
+    }
+    // the session outlives a gateway out of reach for a while, and only the gateway can tell whether a login takes a code
+    suspend fun start() {
+        while (!started()) {
+            away = true
+            delay(RETRY_MILLIS)
+        }
+        away = false
     }
     LaunchedEffect(Unit) { start() }
     val direct = router
@@ -98,11 +110,13 @@ fun WebApp() {
                 // run in the page scope: the effect is cancelled with the app once gateway is cleared
                 scope.launch {
                     gateway = null
+                    away = true
                     start()
                 }
             }
             BrowserSession(remember(opened) { gatewayServices(opened) })
         }
+        away -> NetworkHelmTheme { GatewayAway() }
         login != null -> NetworkHelmTheme {
             GatewayLogin(login) { user, password, code ->
                 val answer = logIn(user, password, code)
@@ -114,7 +128,8 @@ fun WebApp() {
     }
 }
 
-private val FullLogin = LoginPage(code = true, setUp = false)
+private const val RETRY_MILLIS = 2_000L
+private const val ANSWER_MILLIS = 10_000L
 
 private sealed interface Served {
     data object Session : Served
@@ -126,17 +141,20 @@ private sealed interface Served {
     data object Standalone : Served
 }
 
-private suspend fun served(): Served = if (standalone()) Served.Standalone else try {
-    val response = window.fetch("/login", requestInit(null, null, null)).await<Response>()
-    when (response.status.toInt()) {
-        204 -> Served.Session
-        404 -> Served.Router
-        else -> Served.Login(json.decodeFromString(LoginPage.serializer(), response.text().await<JsString>().toString()))
+// null where nothing answers, or a proxy answers for a gateway that is not there
+private suspend fun served(): Served? = if (standalone()) Served.Standalone else try {
+    withTimeoutOrNull(ANSWER_MILLIS) {
+        val response = window.fetch("/login", requestInit(null, null, null)).answer()
+        when (response.status.toInt()) {
+            204 -> Served.Session
+            404 -> Served.Router
+            else -> Served.Login(json.decodeFromString(LoginPage.serializer(), response.text().answer().toString()))
+        }
     }
-} catch (e: JsException) {
-    Served.Login(FullLogin)
+} catch (e: DeviceException) {
+    null
 } catch (e: SerializationException) {
-    Served.Login(FullLogin)
+    null
 }
 
 private suspend fun routerServices(): Services {
@@ -185,21 +203,13 @@ private class BrowserStorage : Storage {
 private class FetchUbusWeb : UbusWeb {
     override suspend fun post(json: String): HttpResponse {
         val headers = Headers().apply { append("Content-Type", "application/json") }
-        val response = try {
-            window.fetch("/ubus", requestInit("POST", headers, json)).await<Response>()
-        } catch (e: JsException) {
-            throw DeviceException(ErrorCategory.ConnectionLost, "the router does not answer: ${e.message}")
-        }
-        return HttpResponse(response.status.toInt(), response.text().await<JsString>().toString().encodeToByteArray())
+        val response = window.fetch("/ubus", requestInit("POST", headers, json)).answer()
+        return HttpResponse(response.status.toInt(), response.text().answer().toString().encodeToByteArray())
     }
 
     override fun lines(target: String, headers: Map<String, String>): Flow<String> = flow {
         val asked = Headers().apply { headers.forEach { (name, value) -> append(name, value) } }
-        val response = try {
-            window.fetch(target, requestInit(null, asked, null)).await<Response>()
-        } catch (e: JsException) {
-            throw DeviceException(ErrorCategory.ConnectionLost, "the router does not answer: ${e.message}")
-        }
+        val response = window.fetch(target, requestInit(null, asked, null)).answer()
         val status = response.status.toInt()
         if (status != 200) throw DeviceException(if (status == 401 || status == 403) ErrorCategory.PermissionDenied else ErrorCategory.Api, "HTTP $status on $target")
         val reader = reader(response)
@@ -207,7 +217,7 @@ private class FetchUbusWeb : UbusWeb {
         val pending = StringBuilder()
         try {
             while (true) {
-                val chunk = read(reader).await<JsAny>()
+                val chunk = read(reader).answer()
                 if (done(chunk)) break
                 pending.append(decode(decoder, chunk))
                 while (true) {
@@ -221,6 +231,15 @@ private class FetchUbusWeb : UbusWeb {
             cancel(reader)
         }
     }
+}
+
+// a promise the browser refuses comes out of await as a JsException in JavaScript and as a plain Exception in WebAssembly
+private suspend fun <T : JsAny?> Promise<T>.answer(): T = try {
+    await()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    throw DeviceException(ErrorCategory.ConnectionLost, "the router does not answer: ${e.message}")
 }
 
 private fun standalone(): Boolean = js("(document.querySelector('meta[name=networkhelm-mode]') || {}).content === 'standalone'")
@@ -243,13 +262,13 @@ private fun requestInit(method: String?, headers: Headers?, body: String?): Requ
 
 private suspend fun logIn(user: String, password: String, code: String): GatewayAnswer = try {
     val body = json.encodeToString(LoginForm.serializer(), LoginForm(user, password, code))
-    val response = window.fetch("/login", requestInit("POST", null, body)).await<Response>()
+    val response = window.fetch("/login", requestInit("POST", null, body)).answer()
     when (response.status.toInt()) {
         204 -> GatewayAnswer.In
-        200 -> GatewayAnswer.SetUp(json.decodeFromString(SetUpCode.serializer(), response.text().await<JsString>().toString()).otpauth)
+        200 -> GatewayAnswer.SetUp(json.decodeFromString(SetUpCode.serializer(), response.text().answer().toString()).otpauth)
         else -> GatewayAnswer.Refused
     }
-} catch (e: JsException) {
+} catch (e: DeviceException) {
     GatewayAnswer.Unreachable
 }
 

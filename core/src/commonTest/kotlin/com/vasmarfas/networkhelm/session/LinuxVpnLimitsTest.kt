@@ -22,7 +22,7 @@ class LinuxVpnLimitsTest {
     }
 
     @Test
-    fun theLinesOfAUserGoToTheFileAndTcIsMadeAgainOnEachDeviceTheyTouch() = runTest {
+    fun theLinesOfAnAddressGoToTheFileAndTcIsMadeAgainOnEachDeviceTheyTouch() = runTest {
         val host = VpnHost(
             listOf(
                 "id -u" to ok("0\n"), "cat /etc/networkhelm/vpn-limits" to ok("bob wg0 10.66.0.3/32 1000 1000\nalice wg1 10.67.0.2/32 2000 2000\n"),
@@ -30,11 +30,12 @@ class LinuxVpnLimitsTest {
             ),
         )
         val limits = LinuxVpnLimits(Root(host, null))
-        limits.set("alice", listOf(VpnLimit("alice", "wg0", "10.66.0.2/32", 20_000, 5_000), VpnLimit("alice", "wg0", "fd00::2/128", 20_000, 5_000)))
-        val (script, rule, lines) = host.given
+        val lines = listOf(VpnLimit("alice at home", "wg0", "10.66.0.2/32", 20_000, 5_000), VpnLimit("alice at home", "wg0", "fd00::2/128", 20_000, 5_000))
+        limits.set(lines.map { it.place } + ("wg1" to "10.67.0.2/32"), lines)
+        val (script, rule, file) = host.given
         assertTrue(script.startsWith("#!/bin/sh\n") && "tc filter add dev \"\$d\" parent ffff: matchall action mirred egress redirect dev \"\$i\"" in script, script)
         assertEquals("ACTION==\"add\", SUBSYSTEM==\"net\", KERNEL!=\"ifb-*\", RUN+=\"/usr/local/sbin/networkhelm-vpn-limits %k\"\n", rule)
-        assertEquals("bob wg0 10.66.0.3/32 1000 1000\nalice wg0 10.66.0.2/32 20000 5000\nalice wg0 fd00::2/128 20000 5000\n", lines)
+        assertEquals("bob wg0 10.66.0.3/32 1000 1000\nalice_at_home wg0 10.66.0.2/32 20000 5000\nalice_at_home wg0 fd00::2/128 20000 5000\n", file)
         assertEquals("/usr/local/sbin/networkhelm-vpn-limits 'wg1' && /usr/local/sbin/networkhelm-vpn-limits 'wg0'", host.ran.last())
     }
 }

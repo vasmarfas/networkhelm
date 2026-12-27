@@ -128,8 +128,8 @@ class FileSpec(path: String, id: String?, val size: Long?, val type: String = ""
     var id by mutableStateOf(id)
     val name: String get() = path.substringAfterLast('/')
 
-    // the text the editor holds and the bytes it was read from: a window that is minimized, under another one on a phone
-    // or behind the tab of another router is not drawn, and what was typed into it is not read over from the router
+    // the text the editor holds and the bytes the device has, read or saved since: a window that is minimized, under another one
+    // on a phone or behind the tab of another router is not drawn, and what was typed into it is not read over from the router
     internal var draft: Pair<ByteArray, EditorState>? = null
 }
 
@@ -263,6 +263,7 @@ fun FileWindow(session: DeviceSession, spec: FileSpec, window: WindowState, onCl
                 }
                 backend.write(target, snapshot.bytes)
                 edit.markSaved(snapshot)
+                spec.draft = snapshot.bytes to edit
                 if (path != null) {
                     spec.id = null
                     spec.path = path
@@ -320,7 +321,7 @@ fun FileWindow(session: DeviceSession, spec: FileSpec, window: WindowState, onCl
                     else -> null
                 }
                 if (original != null) {
-                    ToolbarButton(stringResource(Res.string.files_download), Lucide.Download, { guarded { exchange.save(spec.name, original) } }, Modifier.testTag("file-download"), iconOnly = compact)
+                    ToolbarButton(stringResource(Res.string.files_download), Lucide.Download, { guarded { exchange.save(spec.name, spec.draft?.first ?: original) } }, Modifier.testTag("file-download"), iconOnly = compact)
                 }
                 if (editor != null) {
                     ToolbarButton(stringResource(Res.string.file_copy_all), Lucide.Copy, { copier.copy(editor.snapshot()) }, iconOnly = true)

@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.composeunstyled.Text
-import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.MenuSchema
@@ -60,7 +59,12 @@ import networkhelm.app.shared.generated.resources.window_loading
 import org.jetbrains.compose.resources.stringResource
 
 // a window of the VPN the router tab opens over a path: a new server of a kind or the import of the configuration of a client
-internal class VpnCall(val path: String)
+internal class VpnCall(val path: String) : KeptWindow() {
+    val form = FormState()
+    var schema by mutableStateOf<MenuSchema?>(null)
+    var page by mutableStateOf<String?>(null)
+    var outputs by mutableStateOf(emptyList<Item>())
+}
 
 // the configuration of a client the import takes, which the window shows in an editor instead of a field
 private const val TEXT = "text"
@@ -72,28 +76,23 @@ internal fun LinuxVpnView(tab: RouterTab, call: VpnCall) {
     val palette = Theme.palette
     val session = tab.session
     val path = remember(call) { MenuPath.parse(call.path) }
-    val form = remember(call) { FormState() }
-    val editor = remember(call) { EditorState(TextDocument("", LineEnding.Lf, cp1251 = false, bom = false, mixed = false), Language.Config) }
+    val form = call.form
+    val editor = remember(call) { call.editors.getOrPut(TEXT) { EditorState(TextDocument("", LineEnding.Lf, cp1251 = false, bom = false, mixed = false), Language.Config) } }
     val controls = remember { EditorControls() }
-    var schema by remember { mutableStateOf<MenuSchema?>(null) }
-    var page by remember { mutableStateOf<String?>(null) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    var running by remember { mutableStateOf(false) }
-    var made by remember { mutableStateOf<String?>(null) }
-    var outputs by remember { mutableStateOf(emptyList<Item>()) }
+    val work = call.work("run")
+    val problem = work.problem
+    val made = work.done
     val scope = rememberCoroutineScope()
     val exchange = LocalFileExchange.current
-    LaunchedEffect(path) {
-        problem = try {
+    LaunchedEffect(call) {
+        if (call.schema == null) work.start {
             val described = session.describe(path)
             form.update(session.get(path, null)?.values.orEmpty())
-            schema = described
+            call.schema = described
             null
-        } catch (e: DeviceException) {
-            e.message
         }
     }
-    val current = schema
+    val current = call.schema
     Box(Modifier.fillMaxSize().background(palette.surface).testTag("vpn-form")) {
         if (current == null) {
             Text(problem?.let { deviceMessage(it) } ?: stringResource(Res.string.window_loading), Modifier.padding(12.dp), color = if (problem != null) palette.danger else palette.muted)
@@ -101,11 +100,11 @@ internal fun LinuxVpnView(tab: RouterTab, call: VpnCall) {
         }
         val fields = current.arguments.filter { it.name != TEXT }
         val pages = fields.map { it.tab.orEmpty() }.distinct()
-        val shown = page?.takeIf { it in pages } ?: pages.firstOrNull().orEmpty()
+        val shown = call.page?.takeIf { it in pages } ?: pages.firstOrNull().orEmpty()
         val command = current.commands.first { it != "print" }
         val wrong = fields.any { argument -> form.value(argument.name)?.let(argument::misfits) == true }
         Column(Modifier.fillMaxSize().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (pages.size > 1) Segments(shown, pages, { pageName(it) }, { page = it }, Modifier.padding(horizontal = 12.dp).testTag("vpn-form-pages"))
+            if (pages.size > 1) Segments(shown, pages, { pageName(it) }, { call.page = it }, Modifier.padding(horizontal = 12.dp).testTag("vpn-form-pages"))
             for (argument in fields.filter { it.tab.orEmpty() == shown }) FieldRow(argument, emptyMap(), form, open = true)
             (form.value("client-endpoint") ?: form.value("client-remote"))?.takeIf { shown == "general" && privateAddress(it) }?.let {
                 Text(stringResource(Res.string.vpn_form_private, it), Modifier.padding(horizontal = 12.dp).testTag("vpn-form-private"), color = palette.warning, style = Theme.type.small)
@@ -118,9 +117,9 @@ internal fun LinuxVpnView(tab: RouterTab, call: VpnCall) {
                     Text(stringResource(Res.string.vpn_form_text), Modifier.weight(1f), color = palette.muted, style = Theme.type.small)
                     Button(stringResource(Res.string.vpn_form_open_file), {
                         scope.launch { exchange.pick().firstOrNull()?.let { editor.text.setTextAndPlaceCursorAtEnd(it.read().decodeToString()) } }
-                    }, Modifier.testTag("vpn-form-open-file"), enabled = !running && made == null)
+                    }, Modifier.testTag("vpn-form-open-file"), enabled = !work.running && made == null)
                 }
-                TextEditor(editor, controls, readOnly = running || made != null, modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).testTag("vpn-form-text"))
+                TextEditor(editor, controls, readOnly = work.running || made != null, modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).testTag("vpn-form-text"))
             } else {
                 Spacer(Modifier.weight(1f))
             }
@@ -130,24 +129,16 @@ internal fun LinuxVpnView(tab: RouterTab, call: VpnCall) {
                 Button(stringResource(if (command == "import") Res.string.vpn_form_import else Res.string.vpn_form_create), {
                     val values = fields.mapNotNull { argument -> form.value(argument.name)?.let { argument.name to it } }.toMap() +
                         listOfNotNull(current.argument(TEXT)?.let { TEXT to editor.snapshot() })
-                    scope.launch {
-                        running = true
-                        problem = try {
-                            val reply = session.run(path, command, values).toList()
-                            made = reply.firstOrNull()?.get("name").orEmpty()
-                            outputs = reply.filter { it["conf"] != null }
-                            null
-                        } catch (e: DeviceException) {
-                            e.message
-                        } finally {
-                            running = false
-                        }
+                    work.start {
+                        val reply = session.run(path, command, values).toList()
+                        call.outputs = reply.filter { it["conf"] != null }
+                        reply.firstOrNull()?.get("name").orEmpty()
                     }
-                }, Modifier.testTag("vpn-form-run"), enabled = !running && made == null && !wrong, primary = true)
+                }, Modifier.testTag("vpn-form-run"), enabled = !work.running && made == null && !wrong, primary = true)
             }
         }
         // a reply of several files, as the profiles of IKEv2, opens them one after another under their names
-        outputs.firstOrNull()?.let { next -> Output(next["file"] ?: stringResource(Res.string.vpn_panel_client_config), next["conf"].orEmpty()) { outputs = outputs.drop(1) } }
+        call.outputs.firstOrNull()?.let { next -> Output(next["file"] ?: stringResource(Res.string.vpn_panel_client_config), next["conf"].orEmpty()) { call.outputs = call.outputs.drop(1) } }
     }
 }
 

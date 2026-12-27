@@ -114,7 +114,7 @@ internal fun stamp(seconds: Long): String {
 }
 
 // the kinds of the descriptions of the router that hold a list of values, multi naming its element in a part. A text of several lines is one value
-private val LIST_KINDS = setOf("multi", "multistring", "multinumber", "multibignumber", "multiipaddr", "multiip6addr", "multinetwork", "multiraw", "multinumberrange", "multitristate")
+private val LIST_KINDS = setOf("multi", "multistring", "multinumber", "multibignumber", "multiipaddr", "multiip6addr", "multinetwork", "multiraw", "multimacaddr", "multinumberrange", "multitristate")
 
 // the console shows as one value what the window of the WinBox port holds as a list, as the allowed addresses of a WireGuard peer or the options of a
 // network of DHCP: such a field takes a line for each value, or a mark for each word of a closed enumeration, as WinBox shows it

@@ -210,6 +210,9 @@ class LinuxVpnWireGuardTest {
         assertEquals("Key is not the correct length or format: `(hidden)'", hidden("Key is not the correct length or format: `AAAA'"), "wg quotes a short key too")
         val wrong = assertFailsWith<DeviceException> { session.set(wg, "wg0", mapOf("private-key" to "rd-not-a-key-but-a-secret")) }
         assertTrue("rd-not-a-key-but-a-secret" !in wrong.message.orEmpty(), wrong.message)
+        for (address in listOf("10.66.0.1", "10.66.0.1/33", "10.66.0.256/24", "fd00::1/129")) {
+            assertEquals("address: $address is not a value it takes", assertFailsWith<DeviceException> { session.set(wg, "wg0", mapOf("address" to address)) }.message)
+        }
         val shown = (session.rows("vpn/wireguard") + session.rows("vpn/wireguard/peer")).flatMap { it.values.values }
         assertTrue(shown.none { serverPrivate in it }, "$shown")
         assertTrue(host.ran.none { serverPrivate in it }, "${host.ran}")
@@ -249,7 +252,7 @@ class LinuxVpnWireGuardTest {
             "if systemctl cat wg-quick@'wg0' >/dev/null 2>&1 && ! systemctl is-active -q wg-quick@'wg0'; then systemctl start wg-quick@'wg0'; else wg-quick up 'wg0'; fi",
             host.ran[host.ran.indexOf(guard) + 1],
         )
-        assertTrue(host.ran.last().startsWith("kill 4242; sh -c '") && "wg-quick down" in host.ran.last(), host.ran.last())
+        assertTrue(host.ran.last().startsWith("kill 4242; [ ! -e '/tmp/networkhelm-vpn.Ab12Cd/armed' ] || sh -c '") && "wg-quick down" in host.ran.last(), host.ran.last())
     }
 
     @Test
@@ -329,7 +332,7 @@ class LinuxVpnWireGuardTest {
             listOf(
                 "for t in" to ok("wg\nwg-quick\nsystemctl\nufw\n"), "id -u" to ok("0\n"), "echo \"--nh-now--" to ok(other), "ls /sys/class/net" to ok("eth0\nlo\n--nh-udp--\n$udp"),
                 "wg genkey" to ok("$serverPrivate\n"), "umask 077; mkdir -p '/etc/wireguard'" to ok(), "rm -f" to ok(), "systemctl enable" to ok(),
-                "ufw status" to ok("Status: active\n\nTo                         Action      From\n"), "for n in" to ok(), "B=\$(mktemp" to ok("4242 /tmp/networkhelm-vpn.Ab12Cd\n"),
+                "LC_ALL=C ufw status" to ok("Status: active\n\nTo                         Action      From\n"), "for n in" to ok(), "B=\$(mktemp" to ok("4242 /tmp/networkhelm-vpn.Ab12Cd\n"),
                 "if systemctl cat" to ok(), "kill" to ok(), "cat '/etc/wireguard/wg9.conf'" to ok("[Interface]\nListenPort = 51822\nPrivateKey = $clientPrivate\n"),
             ),
         )
@@ -344,7 +347,7 @@ class LinuxVpnWireGuardTest {
             "if systemctl cat wg-quick@'wg1' >/dev/null 2>&1 && ! systemctl is-active -q wg-quick@'wg1'; then systemctl start wg-quick@'wg1'; else wg-quick up 'wg1'; fi",
             host.ran[host.ran.indexOf(guard) + 1],
         )
-        assertEquals(listOf("kill 4242; rm -rf '/tmp/networkhelm-vpn.Ab12Cd'", "systemctl enable wg-quick@'wg1'"), host.ran.takeLast(2), "it starts at boot once the guard let it come up")
+        assertEquals(listOf("kill 4242; rm '/tmp/networkhelm-vpn.Ab12Cd/armed' && rm -rf '/tmp/networkhelm-vpn.Ab12Cd'", "systemctl enable wg-quick@'wg1'"), host.ran.takeLast(2), "it starts at boot once the guard let it come up")
 
         session.set(wg, "wg9", mapOf("listen-port" to "51830"))
         assertTrue(host.ran.last().endsWith(" && ufw allow 51830/udp comment networkhelm-port-wg9"), host.ran.last())

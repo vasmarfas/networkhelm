@@ -11,6 +11,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.unit.dp
 import com.vasmarfas.networkhelm.app.LockingStorage
 import com.vasmarfas.networkhelm.app.Storage
+import com.vasmarfas.networkhelm.session.filled
 import com.vasmarfas.networkhelm.session.peek
 import com.vasmarfas.networkhelm.ui.log.LogLayout
 import kotlinx.coroutines.CancellationException
@@ -109,7 +110,7 @@ class TableLayouts(private val storage: Storage) {
 
     private suspend fun save(mine: Map<String, TableLayout>, previous: Map<String, TableLayout>): Boolean {
         val write: suspend () -> Boolean = write@{
-            val file = stored(storage.read(FILE))?.toMutableMap() ?: return@write false
+            val file = stored(storage.filled(FILE))?.toMutableMap() ?: return@write false
             for ((path, layout) in mine) {
                 val before = previous[path]?.let { json.encodeToJsonElement(TableLayout.serializer(), it).jsonObject }.orEmpty()
                 val next = json.encodeToJsonElement(TableLayout.serializer(), layout).jsonObject

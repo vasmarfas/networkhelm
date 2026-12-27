@@ -11,6 +11,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -27,6 +28,7 @@ class LinuxDockerNetworksTest {
             "ls /sys/class/net" to ok("eth0\nlo\nwlan0\n"),
             "id -u" to ok("0\n"),
             "B=" to ok("4242 /tmp/networkhelm-docker.k3Jd9a\n"),
+            "kill 4242" to ok(),
             "true" to ok(),
         ),
     ) { DockerEngine(listOf("GET /version " to engineAnswer(VERSION)) + answers) }
@@ -64,7 +66,32 @@ class LinuxDockerNetworksTest {
         val id = assertNotNull(networks(host).add)(mapOf("name" to "nh-c3-net", "driver" to "bridge", "subnet" to "172.31.77.0/24", "gateway" to "172.31.77.1", "labels" to "nh=c3"))
         assertEquals("8d62c77b50761c77d609be325f8c4bec6e2d4826e3f62fdb7568212444c2cdc4", id)
         assertEquals(json(NETWORK_REQUEST), body(host, "POST /v1.56/networks/create"))
-        assertTrue(host.ran.none { it.startsWith("B=") || it.startsWith("echo") })
+        assertTrue(host.ran.none { it.startsWith("B=") })
+    }
+
+    @Test
+    fun aBridgeOverTheNetworkTheSessionComesFromIsMadeUnderTheGuard() = runTest {
+        suspend fun guarded(session: String, info: String, vararg values: Pair<String, String>): Boolean {
+            val host = DockerHost(
+                listOf(
+                    "docker system dial-stdio </dev/null" to ok(), "echo \"\$SSH_CONNECTION\"" to ok(session), "id -u" to ok("0\n"),
+                    "B=" to ok("4242 /tmp/networkhelm-docker.k3Jd9a\n"), "kill 4242" to ok(), "true" to ok(),
+                ),
+            ) {
+                DockerEngine(listOf(
+                    "GET /version " to engineAnswer(VERSION), "GET /v1.56/info " to engineAnswer(info), "GET /v1.56/networks " to engineAnswer(NETWORKS_29),
+                    "POST /v1.56/networks/create " to engineAnswer(NETWORK_CREATED_29, "201 Created"),
+                ))
+            }
+            assertEquals("8d62c77b50761c77d609be325f8c4bec6e2d4826e3f62fdb7568212444c2cdc4", assertNotNull(networks(host).add)(mapOf("name" to "nh-lan") + values))
+            return host.ran.any { it.startsWith("B=") && "docker network rm '\\''nh-lan'\\''" in it }
+        }
+        assertTrue(guarded(SESSION, INFO, "subnet" to "192.168.88.0/24"))
+        assertTrue(guarded(SESSION, INFO, "driver" to "bridge", "subnet" to "192.168.0.0/16"))
+        assertFalse(guarded(SESSION, INFO, "subnet" to "192.168.89.0/24"))
+        assertFalse(guarded(SESSION, INFO, "ipv6-subnet" to "fd00:88::/64"))
+        assertFalse(guarded(SESSION, INFO.replace("\"name=cgroupns\"", "\"name=rootless\""), "subnet" to "192.168.88.0/24"))
+        assertTrue(guarded("fd00:88::10 51234 fd00:88::2 22\n", INFO, "subnet" to "172.31.77.0/24", "ipv6-subnet" to "fd00:88::/64"))
     }
 
     @Test

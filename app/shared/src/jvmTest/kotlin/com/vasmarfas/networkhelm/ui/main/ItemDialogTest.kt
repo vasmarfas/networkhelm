@@ -42,6 +42,7 @@ import com.vasmarfas.networkhelm.model.ListEvent
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.MenuSchema
 import com.vasmarfas.networkhelm.model.NodeKind
+import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.packs.MenuEntry
 import com.vasmarfas.networkhelm.packs.PackForm
@@ -167,6 +168,26 @@ class ItemDialogTest {
         assertEquals(if (creating) listOf(mapOf("name" to "first")) else emptyList(), router.added.toList())
         assertEquals(if (creating) listOf("second") else listOf("first", "second"), router.changed.map { it.second["name"] })
         assertTrue(router.changed.all { it.first == row.id })
+    }
+
+    @Test
+    fun aNewRowTellsRouterOsWhetherItIsOnAsTheFormShowsIt() {
+        val switched = MenuSchema(vlan, NodeKind.List, emptyList(), vlanSchema.commands, vlanSchema.arguments + Argument("disabled", ValueType.YesNo))
+        for ((platform, off, expected) in listOf(
+            Triple(Platform.RouterOs, false, mapOf("name" to "office", "disabled" to "no")),
+            Triple(Platform.RouterOs, true, mapOf("name" to "office", "disabled" to "yes")),
+            Triple(Platform.OpenWrt, false, mapOf("name" to "office")),
+        )) runDesktopComposeUiTest(900, 600) {
+            Locale.setDefault(Locale.ENGLISH)
+            val router = FakeRouter(platform = platform)
+            setContent { NetworkHelmTheme { ItemForm(router, ItemSpec("VLAN", vlan, null, null, vlanForm, emptyMap()), {}, {}, {}, {}, described = switched) } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("field-name")).fetchSemanticsNodes().isNotEmpty() }
+            field("name").performTextInput("office")
+            if (off) onNode(isToggleable()).performClick()
+            onNodeWithText("OK").performClick()
+            waitUntil(timeoutMillis = 5_000) { router.added.isNotEmpty() }
+            assertEquals(expected, router.added.single())
+        }
     }
 
     private fun SkikoComposeUiTest.firewall(router: DeviceSession): RouterTab {
@@ -434,7 +455,7 @@ class ItemDialogTest {
         picture("dialog-new")
         onNodeWithText("OK").performClick()
         waitUntil(timeoutMillis = 5_000) { router.added.isNotEmpty() }
-        assertEquals(mapOf("chain" to "input"), router.added.single())
+        assertEquals(mapOf("chain" to "input", "disabled" to "no"), router.added.single())
 
         onNodeWithText("accept").performMouseInput { doubleClick() }
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Copy")).fetchSemanticsNodes().isNotEmpty() }

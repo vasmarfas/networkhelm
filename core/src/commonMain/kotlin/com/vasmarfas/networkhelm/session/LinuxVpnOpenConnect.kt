@@ -51,14 +51,15 @@ internal class LinuxVpnOpenConnect(private val ssh: SshSession, private val root
         }
     }
 
-    // a connection that does not come up is stopped at once; one this session comes in by is not stopped
+    // a connection that does not come up is stopped at once; one this session comes in by is not stopped. One whose server does not
+    // answer starts again and again, and is not active then
     private suspend fun bring(command: String, arguments: Map<String, String>): List<Item> {
         val host = connections()
         for (connection in arguments["numbers"].orEmpty().split(',').filter { it.isNotEmpty() }.map { find(host, it) }) {
             val unit = unit(connection.name)
             when (command) {
                 "up" -> if (connection.state != "active") guard.guarded(LinuxGuard.Backup("vpn", "true", "systemctl stop $unit")) { root.masked(unitWithDevice(unit, device(connection.name), "openconnect")) }
-                "down" -> if (connection.state == "active") {
+                "down" -> {
                     keepSession(ssh, device(connection.name))
                     root.masked("systemctl stop $unit")
                 }

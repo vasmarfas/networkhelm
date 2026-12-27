@@ -41,11 +41,22 @@ class LinuxDockerStacksTest {
 
     @Test
     fun aStackIsAProjectOfTheLabelsOrAFolderOfTheAppWithNoContainerNow() = runTest {
-        val kept = "$DIR/compose.yaml\n/home/nh/stacks/nh-down/compose.yaml\n/home/nh/stacks/nh-down/docker-compose.yml\n"
+        val kept = "$DIR/compose.yaml\n/home/nh/stacks/nh-down/compose.yaml\n/home/nh/stacks/nh-down/docker-compose.yml\n/home/nh/stacks/nh-half/compose.override.yaml\n"
         val rows = stacks(host("GET /v1.56/containers/json?all=1 " to engineAnswer(composed), commands = listOf("ls -1d " to ok(kept)))).read()
         assertEquals(listOf("nh-stack", "nh-down"), rows.map { it.id })
         assertEquals(listOf("exited(1), running(1)", "cache, web", "2", DIR), listOf("status", "services", "containers", "dir").map { rows[0][it] })
         assertEquals(listOf("down", "0", "/home/nh/stacks/nh-down", "/home/nh/stacks/nh-down/compose.yaml"), listOf("status", "containers", "dir", "files").map { rows[1][it] })
+    }
+
+    @Test
+    fun aStackThatIsDownComesUpWithTheOverrideComposeAddsByItself() = runTest {
+        val dir = "/home/nh/stacks/nh-down"
+        val host = host(
+            "GET /v1.56/containers/json?all=1 " to engineAnswer("[]"),
+            commands = listOf("ls -1d " to ok("$dir/docker-compose.override.yml\n$dir/docker-compose.yml\n"), "docker compose version" to ok(), "cd " to ok()),
+        )
+        assertNotNull(stacks(host).run)("up", mapOf("numbers" to "nh-down"))
+        assertEquals("cd '$dir' && docker compose -p 'nh-down' -f '$dir/docker-compose.yml' -f '$dir/docker-compose.override.yml' up -d", host.ran.last())
     }
 
     @Test

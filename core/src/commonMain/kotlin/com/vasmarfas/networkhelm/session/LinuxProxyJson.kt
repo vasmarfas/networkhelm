@@ -87,7 +87,8 @@ internal class LinuxProxyJson(private val ssh: SshSession, private val root: Roo
         refuseExample(kind, configJson(text, "config.json").listed("inbounds"))
         val host = full(kind)
         val file = host.file()
-        ProxyService(root, tools, kind.id).rewrite(file, host.text, text, running(host.state), "600", checkLine(kind, file))
+        val service = ProxyService(root, tools, kind.id)
+        service.rewrite(file, host.text, text, running(host.state), "600", checkLine(kind, file, text)) { service.restart(kind.ready(configJson(text, "config.json"))) }
     }
 
     // the example inbound the package of sing-box ships has a password anyone can read, so the service neither starts, nor starts at boot,
@@ -212,7 +213,7 @@ internal class LinuxProxyJson(private val ssh: SshSession, private val root: Roo
         val inbound = if (listen.isEmpty()) made else kind.edited(made, "listen", listen)
         val text = host.with(inbounds + inbound, host.outboundList().ifEmpty { listOf(kind.direct) })
         val service = ProxyService(root, tools, kind.id)
-        service.rewrite(host.path, host.text.ifBlank { "{}" }, text, running(host.state), "600", checkLine(kind, host.path), start = true)
+        service.rewrite(host.path, host.text.ifBlank { "{}" }, text, running(host.state), "600", checkLine(kind, host.path, text), start = true)
         service.autostart(true)
         nat.open("${kind.id}-$tag", protocols.map { "$port/$it" })
         return "${inbounds.size + 1}"
@@ -319,13 +320,18 @@ internal class LinuxProxyJson(private val ssh: SshSession, private val root: Roo
             "tls" -> inbound = toTls(kind, inbound)
         }
         if ("method" in wanted) inbound = rekeyed(kind, inbound, "password" in wanted)
+        // the wizard gives the users of Reality the flow of Vision, with which nobody connects over another transport
+        val users = kind.users(inbound)
+        if (("network" in wanted || "security" in wanted) && !kind.carriesVision(inbound) && users.any { "flow" in it }) {
+            inbound = kind.withUsers(inbound, users.map { JsonObject(it - "flow") })
+        }
         if (inbound == before) return
         val config = JsonObject(host.json + ("inbounds" to JsonArray(inbounds.mapIndexed { at, it -> if (at == index - 1) inbound else it })))
         save(kind, host.encoded(kind.retagged(config, kind.tag(before), kind.tag(inbound))))
+        val old = kind.tag(before)
         val tag = kind.tag(inbound)
-        if (tag != kind.tag(before) || kind.port(inbound) != kind.port(before)) {
-            kind.tag(before).takeIf { it != tag && TAG.matches(it) }?.let { nat.open("${kind.id}-$it", emptyList()) }
-            if (TAG.matches(tag)) nat.open("${kind.id}-$tag", protocolsOf(kind, inbound).map { "${kind.port(inbound)}/$it" })
+        if (TAG.matches(old) && (tag != old || kind.port(inbound) != kind.port(before))) {
+            nat.move("${kind.id}-$old", "${kind.id}-$tag", protocolsOf(kind, inbound).map { "${kind.port(inbound)}/$it" })
         }
     }
 
@@ -362,15 +368,19 @@ internal class LinuxProxyJson(private val ssh: SshSession, private val root: Roo
         return if (kind.sing) JsonObject(inbound + ("tls" to tls)) else inbound.placed(listOf("streamSettings", "tlsSettings"), tls)
     }
 
-    // a key of Shadowsocks 2022 is as long as its cipher wants it: one of the server or of a user that does not fit the new cipher is made anew
+    // a key of Shadowsocks 2022 is as long as its cipher wants it: one of the server or of a user that does not fit the new cipher is made anew.
+    // Xray wants any other cipher with each user as well, and refuses users that name one where it is of 2022
     private suspend fun rekeyed(kind: JsonKind, inbound: JsonObject, given: Boolean): JsonObject {
         val method = kind.method(inbound)
-        if (!method.startsWith("2022-")) return inbound
+        if (!method.startsWith("2022-")) {
+            val users = kind.users(inbound)
+            return if (kind.sing || users.isEmpty()) inbound else kind.withUsers(inbound, users.map { JsonObject(it + ("method" to JsonPrimitive(method))) })
+        }
         val size = if ("128" in method) 16 else 32
         val server = (if (kind.sing) inbound else inbound["settings"] as? JsonObject).str("password")
         val keyed = if (given || keySize(server) == size) inbound else kind.edited(inbound, "password", made("password", method))
         val users = kind.users(keyed)
-        val fitted = users.map { user -> if (keySize(user.str("password")) == size) user else JsonObject(user + ("password" to JsonPrimitive(made("password", method)))) }
+        val fitted = users.map { user -> JsonObject((if (keySize(user.str("password")) == size) user else user + ("password" to JsonPrimitive(made("password", method)))) - "method") }
         return if (fitted == users) keyed else kind.withUsers(keyed, fitted)
     }
 
@@ -417,10 +427,13 @@ internal class LinuxProxyJson(private val ssh: SshSession, private val root: Roo
         val key = kind.secretKey(type) ?: throw DeviceException(ErrorCategory.Unsupported, "the app adds no users to an inbound of $type")
         val name = values["name"].orEmpty()
         checkName(kind, kind.users(inbound), name)
-        val secret = secretOf(values["secret"], key, kind.method(inbound))
+        val method = kind.users(inbound).firstOrNull().str("method").ifEmpty { kind.method(inbound) }
+        val secret = secretOf(values["secret"], key, method)
         val user = buildJsonObject {
             put(kind.nameKey, name)
             put(key, secret)
+            // Xray wants a cipher older than 2022 with each user
+            if (!kind.sing && method.isNotEmpty() && !method.startsWith("2022-")) put("method", method)
             values["flow"]?.ifEmpty { null }?.let { put("flow", it) }
         }
         val users = kind.users(inbound) + user
@@ -461,12 +474,20 @@ internal class LinuxProxyJson(private val ssh: SshSession, private val root: Roo
         return secret
     }
 
+    // an inbound of SOCKS or HTTP asks for no login once its last user goes, and one of Shadowsocks of sing-box lets in whoever knows its own
+    // key, which stands in the link of the user that went. Such an inbound goes itself or keeps its last user
     private suspend fun removeUsers(kind: JsonKind, ids: List<String>) {
         val host = full(kind)
         val gone = ids.map { userAt(host, kind, it) }
         val inbounds = host.inboundList().mapIndexed { index, inbound ->
             val users = kind.users(inbound)
-            if (gone.none { it.first == index }) inbound else kind.withUsers(inbound, users.filterIndexed { at, _ -> (index to at) !in gone })
+            if (gone.none { it.first == index }) return@mapIndexed inbound
+            val rest = users.filterIndexed { at, _ -> (index to at) !in gone }
+            if (rest.isEmpty() && (kind.type(inbound) in OPEN || kind.sing && kind.type(inbound) == "shadowsocks")) {
+                val tag = kind.tag(inbound).ifEmpty { "#${index + 1}" }
+                throw DeviceException(ErrorCategory.ArgumentValue, "${kind.name(users.last())} is the last user of the inbound $tag, which would then let clients in without one: remove the inbound instead")
+            }
+            kind.withUsers(inbound, rest)
         }
         save(kind, host.with(inbounds))
     }
@@ -543,8 +564,10 @@ internal class LinuxProxyJson(private val ssh: SshSession, private val root: Roo
                 }.toString().encodeToByteArray(),
             )
             "shadowsocks" -> {
-                val method = kind.method(inbound).ifEmpty { user.str("method") }
-                val password = listOf((if (kind.sing) inbound else inbound["settings"] as? JsonObject).str("password"), secret).filter { it.isNotEmpty() }.distinct().joinToString(":")
+                val method = user.str("method").ifEmpty { kind.method(inbound) }
+                // the key of the server goes before the one of the user with the ciphers of 2022 alone
+                val server = (if (kind.sing) inbound else inbound["settings"] as? JsonObject).str("password").takeIf { secret.isEmpty() || method.startsWith("2022-") }.orEmpty()
+                val password = listOf(server, secret).filter { it.isNotEmpty() }.joinToString(":")
                 "ss://" + Base64.UrlSafe.encode("$method:$password".encodeToByteArray()).trimEnd('=') + "@$address:$port#$name"
             }
             else -> throw DeviceException(ErrorCategory.Unsupported, "the app makes no link for an inbound of $type")
@@ -586,16 +609,22 @@ internal class JsonKind(val id: String, val confs: List<String>, val check: Stri
     // the cipher of Shadowsocks, in the inbound of sing-box and in its settings in Xray
     fun method(inbound: JsonObject) = (if (sing) inbound else inbound["settings"] as? JsonObject).str("method")
 
-    fun name(user: JsonObject) = user.str(nameKey)
+    // a user of SOCKS or HTTP has its login for a name
+    fun name(user: JsonObject) = user.str(nameKey).ifEmpty { user.str(if (sing) "username" else "user") }
 
     fun users(inbound: JsonObject): List<JsonObject> =
-        ((if (sing) inbound["users"] else (inbound["settings"] as? JsonObject)?.get("clients")) as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        ((if (sing) inbound["users"] else (inbound["settings"] as? JsonObject)?.let { it[usersKey(it)] }) as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
 
     fun withUsers(inbound: JsonObject, users: List<JsonObject>): JsonObject = if (sing) {
         JsonObject(inbound + ("users" to JsonArray(users)))
     } else {
-        JsonObject(inbound + ("settings" to JsonObject(((inbound["settings"] as? JsonObject) ?: JsonObject(emptyMap())) + ("clients" to JsonArray(users)))))
+        val settings = (inbound["settings"] as? JsonObject) ?: JsonObject(emptyMap())
+        JsonObject(inbound + ("settings" to JsonObject(settings + (usersKey(settings) to JsonArray(users)))))
     }
+
+    // Xray since 26.5.9 and its documentation call the clients of an inbound users. Clients written beside them would take their place, as Xray
+    // reads users only where there are no clients
+    private fun usersKey(settings: JsonObject) = if ("clients" !in settings && "users" in settings) "users" else "clients"
 
     // the inbound of shadowsocks in the example config the package of sing-box ships
     fun example(inbound: JsonObject) = sing && type(inbound) == "shadowsocks" && inbound.str("password") in SING_BOX_EXAMPLE_PASSWORDS
@@ -860,7 +889,7 @@ internal class JsonProxyState(private val kind: JsonKind, val state: String, val
     fun with(inbounds: List<JsonObject>, outbounds: List<JsonObject>? = null): String =
         encoded(JsonObject(json + ("inbounds" to JsonArray(inbounds)) + listOfNotNull(outbounds?.let { "outbounds" to JsonArray(it) })))
 
-    fun encoded(config: JsonObject): String = PRETTY.encodeToString(JsonObject.serializer(), config)
+    fun encoded(config: JsonObject): String = PRETTY.encodeToString(JsonObject.serializer(), kind.fitted(config, version))
 
     fun row(): Item? = config?.let { file ->
         Item(kind.id, linkedMapOf("state" to state, "autostart" to "$autostart", "version" to version, "config" to file, "inbounds" to "${inboundList().size}"))
@@ -901,16 +930,24 @@ internal fun configJson(text: String, file: String): JsonObject = try {
 internal fun JsonObject.listed(key: String) = (this[key] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
 
 // the check of the program reads the new file in its place; its colours go, and what it says comes back masked. The PATH of sudo may leave
-// out /usr/local/bin, where a release puts the program
-internal fun checkLine(kind: JsonKind, file: String) =
-    $$"""PATH="$PATH:/usr/local/bin"; o=$($${kind.check} '$$file' 2>&1); r=$?; e=$(printf '\033'); printf '%s\n' "$o" | sed "s/$e\[[0-9;]*m//g" | $$PROXY_MASK; exit $r"""
+// out /usr/local/bin, where a release puts the program. The check of Xray opens the log files of the config, and one it makes belongs to
+// root alone: the service, which has a user of its own, could not write it, so a file that was not there before the check goes after it
+internal fun checkLine(kind: JsonKind, file: String, text: String = "{}"): String {
+    val log = configJson(text, file)["log"] as? JsonObject
+    val logs = if (kind.sing) emptyList() else listOf("access", "error").map { log.str(it) }.filter { it.isNotEmpty() && it != "none" }.map(::quote)
+    val before = logs.withIndex().joinToString("") { (i, name) -> "[ -e $name ]; l$i=$?; " }
+    val after = logs.withIndex().joinToString("") { (i, name) -> $$"[ $l$$i = 0 ] || rm -f $$name; " }
+    return $$"""$${before}PATH="$PATH:/usr/local/bin"; o=$($${kind.check} '$$file' 2>&1); r=$?; $${after}e=$(printf '\033'); """ +
+        $$"""printf '%s\n' "$o" | sed "s/$e\[[0-9;]*m//g" | $$PROXY_MASK; exit $r"""
+}
 
 // the ports something on the host listens on, as 443/tcp and 443/udp
 internal suspend fun listeningPorts(ssh: SshSession): Set<String> =
     parseListening(ssh.exec("ss -H -tuln 2>/dev/null").output, "").map { "${it["port"]}/${it["protocol"].orEmpty().removeSuffix("6")}" }.toSet()
 
-// a config with its passwords, UUIDs and private keys masked, as the tables read it
-internal const val JSON_MASK = """sed -E 's/("(password|uuid|id|private_key|privateKey|psk)"[[:space:]]*:[[:space:]]*")[^"]*"/\1(hidden)"/g'"""
+// a config with its passwords, UUIDs and private keys masked, as the tables read it; a password may hold a quote or a backslash, which
+// JSON writes after a backslash
+internal const val JSON_MASK = """sed -E 's/("(password|uuid|id|private_key|privateKey|psk)"[[:space:]]*:[[:space:]]*")([^"\\]|\\.)*"/\1(hidden)"/g'"""
 
 private fun JsonObject?.str(key: String) = this?.get(key).str()
 
@@ -936,8 +973,9 @@ private fun keySize(key: String) = try {
     0
 }
 
+// the service of the packages of sing-box runs in /var/lib/sing-box, where a path of the config that is not absolute starts
 internal val JSON_KINDS = listOf(
-    JsonKind("sing-box", listOf("/etc/sing-box/config.json"), "sing-box check -c", sing = true),
+    JsonKind("sing-box", listOf("/etc/sing-box/config.json"), "cd /var/lib/sing-box 2>/dev/null; sing-box check -c", sing = true),
     JsonKind("xray", listOf("/usr/local/etc/xray/config.json", "/etc/xray/config.json"), "xray run -test -c", sing = false),
 )
 
@@ -1006,6 +1044,7 @@ private val SS_CIPHERS = listOf(
     "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305", "aes-128-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", "xchacha20-ietf-poly1305",
 )
 private val SECRETS = setOf("private-key", "password", "obfs-password")
+private val OPEN = setOf("socks", "http", "mixed")
 private val FIRST = setOf("network", "security", "method", "obfs")
 
 private val JSON_FIELDS = listOf("state", "autostart", "version", "config", "inbounds")

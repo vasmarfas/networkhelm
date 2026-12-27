@@ -60,6 +60,20 @@ class ConsoleClassicTest {
     }
 
     @Test
+    fun anActionIsAskedForItsRowsAndThenRunAsItIs() {
+        val call = call("/ip/dhcp-server/lease/make-static", "=.id=*1")
+        assertEquals(tableLine("/ip dhcp-server lease make-static numbers=*1 as-value"), call.line)
+        assertEquals(":put [/ip dhcp-server lease make-static numbers=*1]", call.fallback?.line)
+        assertTrue(call.changes && call.fallback?.changes == true)
+        assertEquals(":put [/undo]", call("/undo").fallback?.line)
+        val monitor = call("/interface/ethernet/monitor", "=numbers=ether1", "=once=")
+        assertEquals(tableLine("/interface ethernet monitor numbers=ether1 once as-value"), monitor.line)
+        assertEquals(null, monitor.fallback)
+        assertEquals(false, monitor.changes)
+        assertFailsWith<ApiTrapException> { call("/ip/dns/get", "=value-name=servers") }
+    }
+
+    @Test
     fun pingUsesTheClassicFlagsAndQuotesTheArguments() {
         val ping = call("/ping", "=address=192.0.2.1", "=interface=lan 1", "=arp-ping=true", "=do-not-fragment=yes", "=count=1")
         assertEquals("/ping address=192.0.2.1 interface=\"lan 1\" arp-ping=yes do-not-fragment count=1", ping.line)

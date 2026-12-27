@@ -165,11 +165,13 @@ internal class LinuxNetworkConfig(private val ssh: SshSession, private val root:
                 if (vlan && system.place.isEmpty()) throw until("systemd-networkd has no .network file for $parent")
                 val own = "$NETWORKD/00-networkhelm-$name"
                 update("$own.netdev") { tunnel?.netdev(name) ?: ("[NetDev]\nName=$name\nKind=$kind\n" + (if (vlan) "\n[VLAN]\nId=$vlanId\n" else "")) }
-                update("$own.network") { "[Match]\nName=$name\n" }
+                // networkd gives a link without a carrier no address, and a bridge without ports has none
+                update("$own.network") { "[Match]\nName=$name\n\n[Network]\nConfigureWithoutCarrier=yes\n" }
                 if (vlan) networkd(system, parent) { networkdWith(it, "Network", listOf("VLAN" to name)) }
             }
             Kind.Ifupdown -> {
-                val create = tunnel?.command(name, parent) ?: if (vlan) "ip link add link $parent name $name type vlan id $vlanId" else "ip link add name $name type $kind"
+                // a VLAN named after its parent, as eth0.10, ifupdown makes itself before it comes to pre-up
+                val create = tunnel?.command(name, parent) ?: if (vlan) "ip link show $name >/dev/null 2>&1 || ip link add link $parent name $name type vlan id $vlanId" else "ip link add name $name type $kind"
                 interfaces(ifupdownOf(name, orNew = true) ?: system) { interfacesWith(it, name, listOf("pre-up $create", "post-down ip link del $name")) }
             }
         }

@@ -124,6 +124,26 @@ class LinuxVpnPanelTest {
         )
     }
 
+    // lines of OpenVPN 2.6.14 on Debian 13
+    @Test
+    fun aSessionEndsAsItsClientComesInAnewAndShowsTheAddressOfItsOwn() {
+        val before = """{"__REALTIME_TIMESTAMP":"1798101000000000","_PID":"7","_SYSTEMD_UNIT":"openvpn-server@server.service","MESSAGE":"192.0.2.32:50618 [phone] Peer Connection Initiated"}"""
+        val journal = listOf(
+            1798101856 to "192.0.2.32:56590 [phone] Peer Connection Initiated with [AF_INET]192.0.2.32:56590",
+            1798101856 to "phone/192.0.2.32:56590 MULTI_sva: pool returned IPv4=10.8.0.2, IPv6=fd42:8::1000",
+            1798101856 to "phone/192.0.2.32:56590 MULTI: primary virtual IP for phone/192.0.2.32:56590: 10.8.0.50",
+            1798101856 to "phone/192.0.2.32:56590 MULTI: primary virtual IPv6 for phone/192.0.2.32:56590: fd42:8::1000",
+            1798101860 to "192.0.2.33:40000 [laptop] Peer Connection Initiated with [AF_INET]192.0.2.33:40000",
+            1798101872 to "192.0.2.32:35976 [phone] Peer Connection Initiated with [AF_INET]192.0.2.32:35976",
+            1798101872 to "MULTI: new connection by client 'phone' will cause previous active sessions by this client to be dropped.  Remember to use the --duplicate-cn option",
+        ).joinToString("\n") { (time, message) -> """{"__REALTIME_TIMESTAMP":"${time}000000","_PID":"8","_SYSTEMD_UNIT":"openvpn-server@server.service","MESSAGE":"$message"}""" }
+        assertEquals(
+            listOf(listOf("phone", "", ""), listOf("laptop", "", ""), listOf("phone", "10.8.0.50", "16"), listOf("phone", "", "")),
+            parseOpenVpnJournal("$before\n$journal", "+0000").map { row -> listOf("user", "address", "seconds").map { row[it] } },
+            "the server that ran before says nothing of its sessions",
+        )
+    }
+
     @Test
     fun thePanelShowsTheLiveSessionsOfWireGuardAndOpenVpnWithTheirRatesAndHistory() = runTest {
         val host = VpnHost(
@@ -222,8 +242,9 @@ class LinuxVpnPanelTest {
 
         session.run(sessions, "disconnect", mapOf("numbers" to "openvpn/server/0")).toList()
         assertEquals(
-            "{ printf '%s\\nquit\\n' 'client-kill 0'; } | { if command -v socat >/dev/null 2>&1; then socat - UNIX-CONNECT:'/run/openvpn-server/server.sock'; " +
-                "else nc -U '/run/openvpn-server/server.sock'; fi; }",
+            "{ printf '%s\\n' 'client-kill 0'; } | { if command -v socat >/dev/null 2>&1; then socat -t 5 - UNIX-CONNECT:'/run/openvpn-server/server.sock'; " +
+                "else case \"\$(nc -h 2>&1)\" in *-q*) nc -q 5 -U '/run/openvpn-server/server.sock';; *-N*) nc -N -U '/run/openvpn-server/server.sock';; " +
+                "*) nc -U '/run/openvpn-server/server.sock';; esac; fi; }",
             host.ran.last(),
         )
 
@@ -244,6 +265,15 @@ class LinuxVpnPanelTest {
             ),
         )
         SshHostSession(locked, device, linux = true).run(sessions, "disconnect", mapOf("numbers" to "openvpn/server/0")).toList()
-        assertTrue(locked.ran.last().startsWith("{ head -n 1 '/etc/openvpn/server/management.pw'; printf '%s\\nquit\\n' 'client-kill 0'; }"), "the password goes from its file to the socket on the host")
+        assertTrue(locked.ran.last().startsWith("{ head -n 1 '/etc/openvpn/server/management.pw'; printf '%s\\n' 'client-kill 0'; }"), "the password goes from its file to the socket on the host")
+
+        val port = VpnHost(
+            listOf(
+                "for t in" to ok("openvpn\n"), "id -u" to ok("0\n"), "echo \"--nh-now--" to ok(state(1794939096, 8448).replace("/run/openvpn-server/server.sock unix", "::1 7505")),
+                "{ printf" to ok("SUCCESS: client-kill command succeeded\n"),
+            ),
+        )
+        SshHostSession(port, device, linux = true).run(sessions, "disconnect", mapOf("numbers" to "openvpn/server/0")).toList()
+        assertTrue("socat -t 5 - TCP:'[::1]':'7505'; else" in port.ran.last() && "nc -N '::1' '7505';;" in port.ran.last(), port.ran.last())
     }
 }

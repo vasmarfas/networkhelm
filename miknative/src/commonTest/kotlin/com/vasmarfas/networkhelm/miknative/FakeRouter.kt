@@ -50,17 +50,20 @@ internal class FakeRouter(
     private var channel: SecureChannel? = null
     val received = ArrayList<M2Message>()
 
+    var encode: (String) -> ByteArray = { it.encodeToByteArray() }
+    var decode: (ByteArray) -> String = { it.decodeToString() }
+
     init {
         scope.launch { serve() }
     }
 
     suspend fun send(message: M2Message) {
-        stream.write(checkNotNull(channel).seal(message.encode()))
+        stream.write(checkNotNull(channel).seal(message.encode(encode)))
     }
 
     suspend fun sendTogether(vararg messages: M2Message) {
         val secure = checkNotNull(channel)
-        stream.write(encodeFrame(TAG_ENCRYPTED, messages.map { secure.record(it.encode()) }.reduce(ByteArray::plus)))
+        stream.write(encodeFrame(TAG_ENCRYPTED, messages.map { secure.record(it.encode(encode)) }.reduce(ByteArray::plus)))
     }
 
     suspend fun reply(message: M2Message, vararg fields: Pair<Int, M2Value>) {
@@ -94,7 +97,7 @@ internal class FakeRouter(
         while (true) {
             val frame = frames.next() ?: break
             for (body in secure.open(frame.payload)) {
-                val message = M2Message.decode(body)
+                val message = M2Message.decode(body, decode)
                 received += message
                 handler(message)
             }

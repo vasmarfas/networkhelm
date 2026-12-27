@@ -36,7 +36,7 @@ suspend fun connectMacTelnetHost(
     fun info(product: String) = DeviceInfo(Platform.Ssh, destination.format(), product, "", "", emptySet(), setOf("read", "write"))
     // every console logs in again, so an account of RADIUS keeps one, as over TCP 8291
     val consoles = if (radius) 1 else CONSOLES
-    val connect: suspend () -> NativeConnection = { connectMacNative(destination, user, password, scope, link.mac, destinationAddress = link.broadcast, radius = radius) }
+    val connect: suspend () -> NativeConnection = { connectMacNative(destination, user, password, scope, link.mac, destinationAddress = link.broadcast, radius = radius, encoding = encoding) }
     val stream = try {
         NativeSsh.open(connect, password, radius = radius)
     } catch (e: CancellationException) {

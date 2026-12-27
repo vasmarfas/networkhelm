@@ -97,6 +97,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -453,6 +454,9 @@ fun Button(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, en
     }
 }
 
+// without it an empty field is lower than its hint, and the tails of g and y in the hint were cut off
+private val WHOLE_LINE = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+
 @Composable
 fun TextField(
     state: TextFieldState,
@@ -478,7 +482,7 @@ fun TextField(
             state = state,
             enabled = enabled,
             readOnly = readOnly,
-            textStyle = if (mono || eva) Theme.type.mono else Theme.type.body,
+            textStyle = (if (mono || eva) Theme.type.mono else Theme.type.body).copy(lineHeightStyle = WHOLE_LINE),
             textColor = if (enabled) palette.text else palette.faint,
             cursorBrush = SolidColor(palette.accent),
             selectionColors = LocalTextSelectionColors.current,
@@ -494,7 +498,7 @@ fun TextField(
                 .border(if ((material || eva) && ring) 2.dp else if (eva) 1.5.dp else 1.dp, if (error) palette.danger else if (ring) palette.accent else if (material) palette.faint else palette.line, shape)
                 .padding(horizontal = if (material) 10.dp else 6.dp, vertical = if (wrap) 4.dp else 0.dp),
         ) {
-            val hint: (@Composable () -> Unit)? = placeholder?.let { { Text(it, color = palette.faint) } }
+            val hint: (@Composable () -> Unit)? = placeholder?.let { { Text(it, color = palette.faint, style = LocalTextStyle.current.copy(lineHeightStyle = WHOLE_LINE)) } }
             if (trailing == null) {
                 TextInput(Modifier.fillMaxHeight().wrapContentHeight(), placeholder = hint)
             } else {

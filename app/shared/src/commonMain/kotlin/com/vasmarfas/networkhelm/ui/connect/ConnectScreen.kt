@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -114,6 +115,7 @@ import com.vasmarfas.networkhelm.ui.kit.LabelWidth
 import com.vasmarfas.networkhelm.ui.kit.Labeled
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.LocalSubmit
+import com.vasmarfas.networkhelm.ui.kit.LocalWindowKeys
 import com.vasmarfas.networkhelm.ui.kit.SecretField
 import com.vasmarfas.networkhelm.ui.kit.Segments
 import com.vasmarfas.networkhelm.ui.kit.Select
@@ -122,6 +124,7 @@ import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.ToolbarButton
 import com.vasmarfas.networkhelm.ui.kit.VerticalSplit
+import com.vasmarfas.networkhelm.ui.kit.WindowKeyHandler
 import com.vasmarfas.networkhelm.ui.kit.dialogPanel
 import com.vasmarfas.networkhelm.ui.kit.hand
 import com.vasmarfas.networkhelm.ui.kit.scrim
@@ -374,6 +377,7 @@ fun ConnectScreen(
     onPicked: () -> Unit = {},
     onLogin: ((String, Long) -> Unit)? = null,
     onAssistant: (() -> Unit)? = null,
+    active: Boolean = true,
     onConnected: (DeviceSession, String, RouterOsLogin?) -> Unit,
 ) {
     val state = remember { ConnectState(services, saved, scope, questions) }
@@ -417,12 +421,17 @@ fun ConnectScreen(
         }
     }
     val find = remember { FocusRequester() }
+    val asked = state.sealing != null || state.winBox != null || state.renewing != null || questions.question != null
+    val searchable = active && !asked && state.listTab == 0
+    val shortcut: (KeyEvent) -> Boolean = { event ->
+        searchable && event.type == KeyEventType.KeyDown && event.key == Key.F &&
+            (event.isCtrlPressed || event.isMetaPressed) && !event.isAltPressed && !event.isShiftPressed && find.requestFocus()
+    }
+    // no field has the focus after the start, and then the keys reach only the handlers of the window
+    WindowKeyHandler(LocalWindowKeys.current, searchable, shortcut)
     val screen = Modifier.fillMaxSize().background(palette.workspace)
         .fileDrop { files -> ui.launch { state.openFiles(files, onConnected) } }
-        .onPreviewKeyEvent { event ->
-            state.listTab == 0 && event.type == KeyEventType.KeyDown && event.key == Key.F &&
-                (event.isCtrlPressed || event.isMetaPressed) && !event.isAltPressed && !event.isShiftPressed && find.requestFocus()
-        }
+        .onPreviewKeyEvent(shortcut)
     BoxWithConstraints(screen, contentAlignment = Alignment.TopCenter) {
         val margin = if (compact) 8.dp else 16.dp
         val wide = !compact && maxWidth >= SIDE_BY_SIDE
@@ -853,7 +862,13 @@ private fun Form(
             ) { buttons() }
             Box(Modifier.padding(start = indent)) { Status(state) }
         } else {
-            Row(Modifier.padding(start = indent, top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // a message too long for the rest of the line goes under the buttons
+            FlowRow(
+                Modifier.padding(start = indent, top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 buttons()
                 Status(state)
             }
@@ -1053,12 +1068,13 @@ private fun Lists(
                 tab == 2 && scan != null -> ScanTable(scan, services, tables, state)
                 else -> NeighborTable(services, tables, state)
             }
-            // an empty list tells what Import takes in its own body, where the words have room
+            // an empty list tells what Import takes in its own body, where the words have room, or why the saved routers are not in it
             if (tab == 0 && routers.isEmpty() && state.imported == null && state.savedFilter.text.isBlank()) {
+                val failure = saved.failure
                 Text(
-                    stringResource(Res.string.connect_import_hint),
+                    if (failure == null) stringResource(Res.string.connect_import_hint) else stringResource(Res.string.error_saved_list, savedListReason(failure)),
                     Modifier.align(Alignment.Center).widthIn(max = 420.dp).padding(16.dp).testTag("import-hint"),
-                    color = palette.muted,
+                    color = if (failure == null) palette.muted else palette.danger,
                     style = Theme.type.small,
                     textAlign = TextAlign.Center,
                 )
@@ -1080,11 +1096,11 @@ internal class SavedLabels(val apiKey: String, val kinds: Map<DeviceKind, String
     ).joinToString("\n").lowercase()
 }
 
+// of every platform and protocol: a table that sorts its rows draws a router once more after it was removed
 @Composable
-internal fun savedLabels(routers: List<SavedRouter>): SavedLabels {
-    val used = remember(routers) { routers.mapTo(mutableSetOf()) { it.protocol } }
-    val kinds = used.mapTo(mutableSetOf()) { it.kind }.associateWith { kindLabel(it) }
-    val protocols = used.associateWith { protocolLabel(it) }
+internal fun savedLabels(): SavedLabels {
+    val kinds = DeviceKind.entries.associateWith { kindLabel(it) }
+    val protocols = Access.entries.associateWith { protocolLabel(it) }
     val apiKey = stringResource(Res.string.firewall_login_key)
     return remember(apiKey, kinds, protocols) { SavedLabels(apiKey, kinds, protocols) }
 }
@@ -1099,7 +1115,7 @@ private fun SavedTable(
     find: FocusRequester,
 ) {
     var selected by remember { mutableStateOf<SavedRouter?>(null) }
-    val labels = savedLabels(routers)
+    val labels = savedLabels()
     val words = remember(routers, labels) { routers.map(labels::words) }
     val text = state.savedFilter.text.toString().trim()
     val visible = remember(routers, words, text) {
@@ -1449,7 +1465,7 @@ internal fun problemText(problem: Problem): String = when (problem) {
     Problem.NoRest -> stringResource(Res.string.error_no_rest)
     is Problem.Other -> stringResource(Res.string.error_other, problem.host, deviceMessage(problem.message))
     is Problem.SavedList -> stringResource(Res.string.error_saved_list, problem.message)
-    is Problem.Secrets -> stringResource(Res.string.error_secrets, problem.message)
+    is Problem.Secrets -> stringResource(Res.string.error_secrets, deviceMessage(problem.message))
     Problem.BookPassword -> stringResource(Res.string.error_book_password)
     Problem.BookInvalid -> stringResource(Res.string.error_book_invalid)
     is Problem.BookFile -> stringResource(Res.string.error_book_file, problem.message)

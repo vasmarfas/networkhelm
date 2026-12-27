@@ -86,7 +86,7 @@ internal class LiveLists(private val ubus: Ubus, private val uci: Uci, private v
         ),
         "status/devices" to Live(listOf("name", "type", "devtype", "running", "mtu", "mac-address", "rx-byte", "tx-byte"), ::devices),
         "status/neighbors" to Live(listOf("address", "mac-address", "interface", "flags"), ::neighbors),
-        "status/neighbors6" to Live(listOf("address", "mac-address", "interface", "status", "router"), ::neighbors6),
+        "status/neighbors6" to Live(listOf("address", "mac-address", "interface", "status", "router"), { neighbors("-6") }),
         "status/routes" to Live(ROUTE, { routes("-4") }),
         "status/routes6" to Live(ROUTE, { routes("-6") }),
         "status/processes" to Live(
@@ -215,6 +215,19 @@ internal class LiveLists(private val ubus: Ubus, private val uci: Uci, private v
     )
 
     private suspend fun leases(): List<Item> {
+        // the rights of LuCI keep the files of dnsmasq from a login over HTTP and give it the leases in them
+        if (shell == null && "luci-rpc" in objects) return ubus.call("luci-rpc", "getDHCPLeases").objects("dhcp_leases").map { lease ->
+            Item(
+                lease.text("ipaddr"),
+                buildMap {
+                    put("address", lease.text("ipaddr"))
+                    put("mac-address", lease.text("macaddr").lowercase())
+                    lease.text("hostname").takeIf { it.isNotEmpty() }?.let { put("host-name", it) }
+                    lease.text("duid").takeIf { it.isNotEmpty() }?.let { put("client-id", it) }
+                    lease.number("expires")?.takeIf { it > 0 }?.let { put("expires", duration(it)) }
+                },
+            )
+        }
         val files = uci.sections("dhcp").filter { it.type == "dnsmasq" }.map { it.options["leasefile"] ?: "/tmp/dhcp.leases" }.distinct()
         val shift = shift()
         return files.flatMap { file(it).lines() }.map { it.split(' ') }.filter { it.size >= 4 }.map { lease ->
@@ -473,11 +486,18 @@ internal class LiveLists(private val ubus: Ubus, private val uci: Uci, private v
         }
     }
 
-    private suspend fun neighbors(): List<Item> = file("/proc/net/arp").lines().drop(1).map { it.trim().split(blanks) }.filter { it.size >= 6 }.map { row ->
-        Item("${row[0]} ${row[5]}", mapOf("address" to row[0], "mac-address" to row[3], "interface" to row[5], "flags" to row[2]))
+    private suspend fun neighbors(): List<Item> {
+        // the rights of LuCI keep /proc/net/arp from a login over HTTP and let it run ip neigh, whose states become the flags of that file
+        if (shell == null) return neighbors("-4").map { row ->
+            val flags = if (row["mac-address"] == null) "0x0" else if (row["status"] == "PERMANENT") "0x6" else "0x2"
+            Item(row.id, row.values - "status" + ("flags" to flags))
+        }
+        return file("/proc/net/arp").lines().drop(1).map { it.trim().split(blanks) }.filter { it.size >= 6 }.map { row ->
+            Item("${row[0]} ${row[5]}", mapOf("address" to row[0], "mac-address" to row[3], "interface" to row[5], "flags" to row[2]))
+        }
     }
 
-    private suspend fun neighbors6(): List<Item> = command("/sbin/ip", listOf("-6", "neigh", "show")).lines().map { it.trim().split(blanks) }.filter { it.size > 1 }.map { words ->
+    private suspend fun neighbors(family: String): List<Item> = command("/sbin/ip", listOf(family, "neigh", "show")).lines().map { it.trim().split(blanks) }.filter { it.size > 1 }.map { words ->
         fun after(word: String) = words.indexOf(word).takeIf { it >= 0 }?.let { words.getOrNull(it + 1) }
         Item(
             "${words[0]} ${after("dev").orEmpty()}",
@@ -592,16 +612,18 @@ internal class LiveLists(private val ubus: Ubus, private val uci: Uci, private v
         return file("/proc/net/nf_conntrack").lines().map { it.trim().split(blanks) }.filter { it.size > 5 }.map(::conntrackFlow)
     }
 
+    // a connection in the flow table has neither a timeout nor a state, and GRE has words of its own before the addresses
     private fun conntrackFlow(words: List<String>): Item {
-        val values = mutableMapOf("family" to words[0], "protocol" to words[2], "timeout" to words[4])
+        val values = mutableMapOf("family" to words[0], "protocol" to words[2])
         val flags = mutableListOf<String>()
-        for (word in words.drop(5)) {
+        val start = words.indexOfFirst { it.startsWith("src=") }.coerceAtLeast(4)
+        for (word in words.subList(4, start).filter { '=' !in it }) values[if (word.all { it in '0'..'9' }) "timeout" else "tcp-state"] = word
+        for (word in words.drop(start)) {
             val pair = word.split('=', limit = 2)
             val name = conntrack[pair[0]] ?: pair[0]
             when {
                 pair.size == 2 -> values[if (name in values) "reply-$name" else name] = pair[1]
                 word.startsWith("[") -> flags += word.trim('[', ']')
-                else -> values["tcp-state"] = word
             }
         }
         if (flags.isNotEmpty()) values["flags"] = flags.joinToString(",")

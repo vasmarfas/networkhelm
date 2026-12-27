@@ -74,7 +74,7 @@ fun FileKind.icon(open: Boolean = false): ThemeIcon = when (this) {
     FileKind.Other -> ThemeIcon(Lucide.File, IconTint.Muted)
 }
 
-data class Entry(val id: String?, val path: String, val directory: Boolean, val size: Long?, val modified: String, val type: String) {
+data class Entry(val id: String?, val path: String, val directory: Boolean, val size: Long?, val modified: String, val type: String, val link: Boolean = false) {
     val name: String get() = path.substringAfterLast('/')
     val parent: String get() = path.substringBeforeLast('/', "")
     val kind: FileKind get() = kindOf(path, type, directory)

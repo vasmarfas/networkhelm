@@ -94,11 +94,12 @@ internal class DockerImages(private val api: DockerApi) {
         api.lines("POST", "/images/create?$query", headers = headers).collect { emit(Item("", dockerProgress(it))) }
     }
 
-    // docker push of a name the image was tagged with; Docker takes no push without a login, an empty one included
+    // docker push of a name the image was tagged with, of latest where it names no tag, as the CLI does: the engine itself would push
+    // every tag of the repository. Docker takes no push without a login, an empty one included
     private fun push(arguments: Map<String, String>): Flow<Item> = flow {
         val image = arguments["image"]?.ifEmpty { null } ?: throw DeviceException(ErrorCategory.ArgumentValue, "the command needs an image")
         val (repository, tag) = repositoryAndTag(image)
-        val path = "/images/${urlEncoded(repository)}/push" + if (tag.isEmpty()) "" else "?tag=${urlEncoded(tag)}"
+        val path = "/images/${urlEncoded(repository)}/push?tag=${urlEncoded(tag.ifEmpty { "latest" })}"
         val headers = mapOf(AUTH to registryAuth(arguments["username"].orEmpty(), arguments["password"].orEmpty(), registryOf(image)))
         api.lines("POST", path, headers = headers).collect { emit(Item("", dockerProgress(it))) }
     }

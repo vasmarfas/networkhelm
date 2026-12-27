@@ -167,20 +167,26 @@ internal fun parseCollected(text: String, offset: String, names: Map<String, Str
 }
 
 // a journal knows when and why a session ended, the log of the host what it carried: a session in both takes its bytes from the log,
-// which shows it no more. charon names the address of a client without its port
+// which shows it no more, and its end where the journal has none. A client that comes in again at once has two sessions close to each
+// other, so each of the log goes to the nearest. charon names the address of a client without its port
 internal fun mergeHistory(journal: List<Item>, collected: List<Item>): List<Item> {
-    val used = mutableSetOf<String>()
-    val merged = journal.map { row ->
-        val start = row["start"]?.toLongOrNull() ?: 0L
-        val endpoint = row["endpoint"].orEmpty()
-        val twin = collected.firstOrNull { other ->
-            val at = other["endpoint"].orEmpty()
-            other.id !in used && listOf("kind", "service", "user").all { other[it] == row[it] } &&
-                (at == endpoint || at.startsWith("$endpoint:") || at.startsWith("[$endpoint]:")) && abs((other["start"]?.toLongOrNull() ?: 0L) - start) <= TWINS
-        }
-        if (twin == null) row else Item(row.id, row.values + mapOf("rx" to twin["rx"].orEmpty(), "tx" to twin["tx"].orEmpty())).also { used += twin.id }
+    fun start(row: Item) = row["start"]?.toLongOrNull() ?: 0L
+    val twins = mutableMapOf<String, Item>()
+    val alone = collected.filter { seen ->
+        val at = seen["endpoint"].orEmpty()
+        val twin = journal.filter { row ->
+            val endpoint = row["endpoint"].orEmpty()
+            row.id !in twins && listOf("kind", "service", "user").all { seen[it] == row[it] } && (at == endpoint || at.startsWith("$endpoint:") || at.startsWith("[$endpoint]:"))
+        }.minByOrNull { abs(start(it) - start(seen)) }?.takeIf { abs(start(it) - start(seen)) <= TWINS }
+        twin?.let { twins[it.id] = seen }
+        twin == null
     }
-    return (merged + collected.filter { it.id !in used }).sortedByDescending { it["start"]?.toLongOrNull() ?: 0L }
+    val merged = journal.map { row ->
+        val seen = twins[row.id] ?: return@map row
+        val taken = if (row["disconnected"].isNullOrEmpty()) listOf("rx", "tx", "disconnected", "duration", "seconds") else listOf("rx", "tx")
+        Item(row.id, row.values + taken.associateWith { seen[it].orEmpty() })
+    }
+    return (merged + alone).sortedByDescending(::start)
 }
 
 // the log, its older files first, with no more of the counts of a session than its last

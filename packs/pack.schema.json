@@ -318,6 +318,7 @@
             "properties": {
                 "title": { "type": "string" },
                 "command": { "description": "A command of the path: reset-counters.", "type": "string" },
+                "path": { "description": "The menu the command belongs to, where it is not the one of the window and holds the same rows under the same ids: the traffic of an Ethernet port is reset in interface.", "type": "string" },
                 "selection": { "description": "Run for the selected rows.", "type": "boolean" },
                 "argument": { "description": "What the command takes the rows by: numbers takes them all at once, number one, and then the command runs once a row: run of /system/script.", "enum": ["numbers", "number"] },
                 "confirm": { "description": "Ask before running: Uninstall of a package.", "type": "boolean" },

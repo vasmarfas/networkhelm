@@ -337,9 +337,9 @@ class RouterTab(
         telnets -= id
         telnetCalls -= id
         containers -= id
-        dockers -= id
-        proxies -= id
-        vpns -= id
+        dockers.remove(id)?.close()
+        proxies.remove(id)?.close()
+        vpns.remove(id)?.close()
         consoles.close(id)
         charts.close(id)
     }
@@ -363,6 +363,9 @@ class RouterTab(
     internal val dockers = mutableStateMapOf<Long, DockerCall>()
     internal val proxies = mutableStateMapOf<Long, ProxyCall>()
     internal val vpns = mutableStateMapOf<Long, VpnCall>()
+
+    internal fun closeKept() = (dockers.values + proxies.values + vpns.values).forEach { it.close() }
+
     val consoles = Consoles()
     val transfers = TransferQueues()
     var menu by mutableStateOf<List<MenuEntry>?>(null)
@@ -1052,15 +1055,18 @@ class RouterTab(
     private var cut = false
 
     // the menu is read once for a tab, so a return from the tab of another router finds the windows as they were left
-    // and asks the router nothing; a read that the link cut short is made again. The warming goes after the menu and the windows,
-    // and a return to the tab goes on with it from the cache
+    // and asks the router nothing; a read cut short by the link, or by the tab let go meanwhile, is made again. The warming goes
+    // after the menu and the windows, and a return to the tab goes on with it from the cache
     suspend fun openMenu() {
-        if (!loaded) {
-            cut = false
-            loadMenu()
-            loaded = !cut
-        }
+        if (!loaded) readAnew()
         if (loaded) warm()
+    }
+
+    private suspend fun readAnew() {
+        loaded = false
+        cut = false
+        loadMenu()
+        loaded = !cut
     }
 
     suspend fun loadMenu() {
@@ -1248,7 +1254,7 @@ class RouterTab(
     suspend fun reloadStructure() {
         base.forgetStructure()
         sectionsFile?.let { storage.keep(it, "") }
-        loadMenu()
+        readAnew()
     }
 
     var routerUpdate by mutableStateOf<String?>(null)
@@ -1289,11 +1295,13 @@ class RouterTab(
         switching = true
         try {
             saveLayout(layout())
+            restored = false
             for (window in workspace.windows.toList()) workspace.close(window)
             menu = null
-            loadMenu()
+            readAnew()
             readWorkspaces()
             restoreLayout()
+            restored = true
         } finally {
             switching = false
         }
@@ -1305,14 +1313,16 @@ class RouterTab(
         try {
             if (crossing) {
                 saveLayout(layout())
+                restored = false
                 for (window in workspace.windows.toList()) workspace.close(window)
             }
             storage.keep(viewFile, view.name)
             menu = null
-            loadMenu()
+            readAnew()
             if (crossing) {
                 readWorkspaces()
                 restoreLayout()
+                restored = true
             }
         } finally {
             switching = false

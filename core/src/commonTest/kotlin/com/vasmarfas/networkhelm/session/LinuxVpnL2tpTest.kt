@@ -81,6 +81,8 @@ class LinuxVpnL2tpTest {
             listOf("version = 1", "mode = transport", "local_ts = dynamic[udp/1701]", "aes256-sha1-modp1024", "secret = \"rdTestMade\"").all { it in ipsec },
             ipsec,
         )
+        // the proposal RouterOS 7.25 comes with has PFS by modp1024, and a server without it answered NO_PROPOSAL_CHOSEN
+        assertTrue("aes256-sha1-modp1024" in ipsec.substringAfter("esp_proposals = ").substringBefore('\n').split(','), ipsec)
         assertTrue(host.ran.any { it.startsWith("umask 077; mkdir -p '/etc/swanctl/conf.d'") && it.endsWith("\nswanctl --load-all 2>&1") }, "${host.ran}")
         assertTrue("systemctl restart xl2tpd" in host.ran, "${host.ran}")
         assertTrue(host.sent.none { "rdTestMade" in it }, "the key is on no command line")
@@ -134,6 +136,14 @@ class LinuxVpnL2tpTest {
         assertEquals("systemctl stop xl2tpd && ${ikeTerminate("networkhelm-l2tp")}", host.ran.last())
     }
 
+    // on Debian 13 the unit of xl2tpd is made of its script of init and stayed active as xl2tpd was gone, so a start did nothing
+    @Test
+    fun aServerThatEndedByItselfStartsAgain() = runTest {
+        val host = host(made, "xl2tpd\nswanctl\nsystemctl\n", "! systemctl show" to ok())
+        SshHostSession(host, device, linux = true).run(l2tp, "up", emptyMap()).toList()
+        assertEquals("! systemctl show -p SubState xl2tpd 2>/dev/null | grep -q exited || systemctl stop xl2tpd; systemctl start xl2tpd", host.ran.last())
+    }
+
     private val empty = "--nh-l2tp-- inactive disabled\n--nh-l2tp-ppp--\n--nh-l2tp-users--\n"
 
     // the scan of a host with its default route on eth0, written to the format of the lab on 18.11
@@ -173,7 +183,7 @@ class LinuxVpnL2tpTest {
         val (up, down) = deviceNat("l2tp", listOf("10.8.0.0/24"), "ppp", iptables = false, sealed = "1701")
         assertEquals(
             "nft add table inet networkhelm-nat-l2tp; nft add chain inet networkhelm-nat-l2tp nat '{ type nat hook postrouting priority 100; }'; " +
-                "nft add rule inet networkhelm-nat-l2tp nat ip saddr 10.8.0.0/24 oifname != 'ppp*' masquerade; " +
+                "nft add rule inet networkhelm-nat-l2tp nat ip saddr 10.8.0.0/24 ip daddr != 10.8.0.0/24 masquerade; " +
                 "nft add chain inet networkhelm-nat-l2tp input '{ type filter hook input priority 0; }'; nft add rule inet networkhelm-nat-l2tp input udp dport 1701 meta ipsec missing drop",
             up,
         )
@@ -196,8 +206,9 @@ class LinuxVpnL2tpTest {
         assertTrue(host.sent.none { "rd-test-first" in it || "rdTestMade" in it }, "the password and the key are on no command line")
 
         assertEquals(
-            "iptables -w -t nat -A POSTROUTING -s 10.8.0.0/24 ! -o ppp+ -j MASQUERADE; iptables -w -I FORWARD -i ppp+ -j ACCEPT; " +
-                "iptables -w -I FORWARD -o ppp+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT; iptables -w -I INPUT -p udp --dport 1701 -m policy --dir in --pol none -j DROP",
+            "iptables -w -t nat -A POSTROUTING -s 10.8.0.0/24 ! -d 10.8.0.0/24 -j MASQUERADE; iptables -w -I FORWARD -i ppp+ -s 10.8.0.0/24 -j ACCEPT; " +
+                "iptables -w -I FORWARD -o ppp+ -d 10.8.0.0/24 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT; " +
+                "iptables -w -I INPUT -p udp --dport 1701 -m policy --dir in --pol none -j DROP",
             deviceNat("l2tp", listOf("10.8.0.0/24"), "ppp", iptables = true, sealed = "1701").first,
         )
     }
@@ -245,6 +256,10 @@ class LinuxVpnL2tpTest {
         )
         assertTrue(host.ran.last().endsWith("rm -f '/etc/swanctl/conf.d/networkhelm-l2tp-home.conf' && swanctl --load-all >/dev/null"), host.ran.last())
 
+        val trying = VpnHost(listOf("systemctl stop" to ok(), "for f in /etc/systemd/system/networkhelm-l2tp-" to ok(home.replace("inactive", "activating"))) + answers)
+        SshHostSession(trying, device, linux = true).run(clients, "down", mapOf("numbers" to "home")).toList()
+        assertEquals(unitStopped("networkhelm-l2tp-home.service"), trying.ran.last())
+
         val server = assertFailsWith<DeviceException> { SshHostSession(host(made), device, linux = true).run(importing, "import", mapOf("name" to "lab", "text" to reply)).toList() }
         assertEquals("the host is a server of L2TP and can be no client of another", server.message)
         val bare = assertFailsWith<DeviceException> { session.run(importing, "import", mapOf("name" to "lab", "text" to reply.substringBefore("\npassword"))).toList() }
@@ -263,20 +278,26 @@ class LinuxVpnL2tpTest {
         )
         assertEquals(rules, ufwSealed(sealed, "networkhelm-nat-l2tp", emptyList(), "ufw-before-input"))
 
-        val host = host(
-            made, "xl2tpd\nswanctl\nsystemctl\nfirewall-cmd\n", "firewall-cmd --state" to ok("running\n"), "f=/etc/sysctl.d" to ok(),
-            "B=\$(mktemp" to ok("4242 /tmp/networkhelm-firewall.Ab12Cd\n"), "firewall-cmd --permanent" to ok(), "kill" to ok(),
-        )
-        SshHostSession(host, device, linux = true).set(l2tp, "l2tp", mapOf("nat" to "yes"))
-        val firewall = host.ran.single { it.startsWith("firewall-cmd --permanent --delete-policy=networkhelm-nat-l2tp") }
-        assertTrue(
-            listOf(
-                "--zone=trusted --add-source=10.20.30.0/24", "--service=networkhelm-nat-l2tp --add-port=4500/udp", "--service=networkhelm-nat-l2tp --add-port=1701/udp",
-                "--direct --add-rule ipv4 filter INPUT 0 -p udp --dport 1701 -m policy --dir in --pol none -j DROP",
-                "--direct --remove-rule ipv6 filter INPUT 0 -p udp --dport 1701 -m policy --dir in --pol none -j DROP",
-            ).all { it in firewall },
-            firewall,
-        )
-        assertTrue(host.given.isEmpty(), "NAT alone writes no file of the server")
+        for (iptables in listOf(true, false)) {
+            val host = host(
+                made, "xl2tpd\nswanctl\nsystemctl\nfirewall-cmd\n" + if (iptables) "iptables-save\n" else "", "firewall-cmd --state" to ok("running\n"), "f=/etc/sysctl.d" to ok(),
+                "B=\$(mktemp" to ok("4242 /tmp/networkhelm-firewall.Ab12Cd\n"), "set -- \$(firewall-cmd --permanent" to ok(), "kill" to ok(), "if [ -e '/etc/systemd" to ok(),
+                "if systemctl is-active" to ok(),
+            )
+            SshHostSession(host, device, linux = true).set(l2tp, "l2tp", mapOf("nat" to "yes"))
+            val firewall = host.ran.single { it.startsWith("set -- \$(firewall-cmd --permanent --service=networkhelm-nat-l2tp --get-description") }
+            assertTrue(
+                listOf(
+                    "--zone=trusted --add-source=10.20.30.0/24", "--zone=\"\$z\" --add-rich-rule='rule family=ipv4 source address=10.20.30.0/24 masquerade'", "--service=networkhelm-nat-l2tp --add-port=4500/udp", "--service=networkhelm-nat-l2tp --add-protocol=esp", "--service=networkhelm-nat-l2tp --add-port=1701/udp",
+                    "--direct --add-rule ipv4 filter INPUT 0 -p udp --dport 1701 -m policy --dir in --pol none -j DROP",
+                    "--direct --remove-rule ipv6 filter INPUT 0 -p udp --dport 1701 -m policy --dir in --pol none -j DROP",
+                ).all { it in firewall },
+                firewall,
+            )
+            // no file of the server is written for NAT alone, and the table of nft is there before the port is open
+            val table = "nft add rule inet networkhelm-nat-l2tp input udp dport 1701 meta ipsec missing drop"
+            assertEquals(if (iptables) emptyList() else listOf(true), host.given.map { table in it })
+            assertEquals(!iptables, host.ran.takeWhile { it != firewall }.any { it.startsWith("if systemctl is-active") && table in it })
+        }
     }
 }

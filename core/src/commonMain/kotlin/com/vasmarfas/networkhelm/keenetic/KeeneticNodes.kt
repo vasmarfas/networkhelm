@@ -183,10 +183,11 @@ internal class Pools(private val api: KeeneticCall) : Node("ip/dhcp/pool") {
             if ("begin" in changes || "end" in changes) {
                 val begin = changes["begin"] ?: old["begin"].orEmpty()
                 val end = changes["end"] ?: old["end"].orEmpty()
-                if (begin.isNotEmpty() && end.isNotEmpty()) put("range", JsonObject(mapOf("begin" to JsonPrimitive(begin), "end" to JsonPrimitive(end))))
+                if (begin.isEmpty() != end.isEmpty()) throw DeviceException(ErrorCategory.ArgumentValue, "a pool needs both ends of its range")
+                put("range", if (begin.isEmpty()) NO else JsonObject(mapOf("begin" to JsonPrimitive(begin), "end" to JsonPrimitive(end))))
             }
             changes["interface"]?.let { put("bind", if (it.isEmpty()) NO else JsonObject(mapOf("interface" to JsonPrimitive(it)))) }
-            changes["lease"]?.ifEmpty { null }?.let { put("lease", JsonPrimitive(it)) }
+            changes["lease"]?.let { put("lease", noIfEmpty(it)) }
             changes["disabled"]?.let { put("enable", if (it in ValueType.Flag.on) NO else JsonPrimitive(true)) }
         }
         return nested(listOf("ip", "dhcp", "pool", name), JsonObject(parts))

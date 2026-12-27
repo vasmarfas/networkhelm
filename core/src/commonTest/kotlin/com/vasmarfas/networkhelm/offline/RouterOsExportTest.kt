@@ -76,6 +76,13 @@ class RouterOsExportTest {
     }
 
     @Test
+    fun aWordWithoutAValueIsReadAsOn() {
+        val config = parseExport("/ip route\nadd blackhole dst-address=203.0.113.0/24\n/routing table\nadd comment=\"to office\" fib name=office")
+        assertEquals(mapOf("blackhole" to "yes", "dst-address" to "203.0.113.0/24"), config.menus.getValue(MenuPath.parse("ip/route")).items.single().values)
+        assertEquals(mapOf("fib" to "true", "comment" to "to office", "name" to "office"), config.menus.getValue(MenuPath.parse("routing/table")).items.single().values)
+    }
+
+    @Test
     fun setChangesAnElementOfTheRouterOrWritesSettings() {
         val config = parseExport(export)
         val ether1 = config.menus.getValue(MenuPath.parse("interface/ethernet"))

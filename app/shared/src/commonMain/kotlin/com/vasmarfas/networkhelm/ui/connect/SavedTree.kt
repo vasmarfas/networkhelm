@@ -81,6 +81,7 @@ import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.LocalSubmit
 import com.vasmarfas.networkhelm.ui.kit.MenuPanel
 import com.vasmarfas.networkhelm.ui.kit.Select
+import com.vasmarfas.networkhelm.ui.kit.StayAtTop
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.arrow
 import com.vasmarfas.networkhelm.ui.kit.touchTarget
@@ -210,7 +211,7 @@ internal fun SavedTree(
     val ui = rememberCoroutineScope()
     val routers by saved.routers.collectAsState()
     val order = LocalSettings.current.savedOrder
-    val labels = savedLabels(routers)
+    val labels = savedLabels()
     val store = LocalAppSettings.current
     val folders = remember(routers, order, labels) { SavedFolders(routers, order, labels::words) }
     val query = state.savedFilter
@@ -223,6 +224,7 @@ internal fun SavedTree(
     var renaming by remember { mutableStateOf<Pair<String, TextFieldState>?>(null) }
     var dragY by remember { mutableStateOf<Float?>(null) }
     val list = rememberLazyListState()
+    StayAtTop(list, rows.firstOrNull()?.key)
     val focus = remember { FocusRequester() }
     val currentRows by rememberUpdatedState(rows)
     val phone by rememberUpdatedState(compact)
@@ -273,7 +275,7 @@ internal fun SavedTree(
                 SavedOrder.User to stringResource(Res.string.connect_user),
             )
             Hint(stringResource(Res.string.connect_tree_order)) {
-                Select(order, SavedOrder.entries, { orders.getValue(it) }, { chosen -> ui.launch { store?.change { it.copy(savedOrder = chosen) } } }, Modifier.width(108.dp).testTag("tree-order"))
+                Select(order, SavedOrder.entries, { orders.getValue(it) }, { chosen -> ui.launch { store?.arrange { it.copy(savedOrder = chosen) } } }, Modifier.width(108.dp).testTag("tree-order"))
             }
         }
         renaming?.let { (folder, name) ->

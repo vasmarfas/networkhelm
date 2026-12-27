@@ -73,7 +73,8 @@ class LinuxAdminTest {
                 "### tuple ### route:allow any any 0.0.0.0/0 any 0.0.0.0/0 in_eth0!out_eth1\n",
             "### tuple ### deny any 25 ::/0 any ::/0 out\n",
         )
-        assertEquals(listOf("1", "2", "3", "4"), rules.map { it.id })
+        assertEquals(listOf("1", "2", "3", "4"), rules.map { it["number"] })
+        assertEquals("allow tcp 80 0.0.0.0/0 1000:2000 192.0.2.0/24 in_eth0", rules[0].id)
         assertEquals(
             listOf("allow", "in", "tcp", "", "80", "192.0.2.0/24", "1000:2000", "eth0", "rd b", "false"),
             listOf("action", "direction", "protocol", "to", "to-port", "from", "from-port", "interface", "comment", "v6").map { rules[0][it] },
@@ -81,6 +82,101 @@ class LinuxAdminTest {
         assertEquals("OpenSSH", rules[1]["to-port"])
         assertEquals(listOf("allow", "route", "in eth0, out eth1"), listOf("action", "direction", "interface").map { rules[2][it] })
         assertEquals(listOf("deny", "out", "25", "true"), listOf("action", "direction", "to-port", "v6").map { rules[3][it] })
+    }
+
+    // ufw allow Samba writes a tuple for udp and one for tcp, and ufw status numbered counts them as one rule
+    @Test
+    fun aUfwProfileOfTwoProtocolsIsOneRuleWithOneNumber() {
+        fun samba(any: String) = "### tuple ### allow udp 137,138 $any any $any Samba - in\n### tuple ### allow tcp 139,445 $any any $any Samba - in\n"
+        val rules = parseUfwTuples(
+            "${samba("0.0.0.0/0")}### tuple ### allow tcp 139,445 0.0.0.0/0 any 192.0.2.0/24 Samba - in\n### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 in\n",
+            "${samba("::/0")}### tuple ### allow tcp 22 ::/0 any ::/0 in\n",
+        )
+        assertEquals(
+            listOf("1 Samba udp, tcp false", "2 Samba tcp false", "3 22 tcp false", "4 Samba udp, tcp true", "5 22 tcp true"),
+            rules.map { rule -> listOf("number", "to-port", "protocol", "v6").joinToString(" ") { rule[it].orEmpty() } },
+        )
+    }
+
+    // ssh and web for any address, 8080 for one network, 9090 for IPv4 alone, then ssh and web of IPv6 and mail for IPv6 alone
+    private fun ufwHost() = Host(
+        listOf(
+            "for t in" to ok("ufw\n"), "id -u" to ok("0\n"), "B=\$(mktemp" to ok("4242 /tmp/networkhelm-firewall.Ab12Cd\n"), "ufw" to ok(), "true" to ok(), "kill" to ok(),
+            "cat /etc/ufw/user.rules" to ok(
+                "### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 in\n### tuple ### allow tcp 80 0.0.0.0/0 any 0.0.0.0/0 in\n### tuple ### allow tcp 9090 0.0.0.0/0 any 0.0.0.0/0 in\n" +
+                    "### tuple ### allow tcp 8080 0.0.0.0/0 any 192.0.2.0/24 in\n--nh-section--\n" +
+                    "### tuple ### allow tcp 22 ::/0 any ::/0 in\n### tuple ### allow tcp 80 ::/0 any ::/0 in\n### tuple ### allow tcp 25 ::/0 any ::/0 in\n",
+            ),
+        ),
+    )
+
+    private val ufw = MenuPath.parse("firewall/ufw")
+
+    // the id of the rule the window shows under this number
+    private suspend fun SshHostSession.ufwRule(number: Int) = rows("firewall/ufw").single { it["number"] == "$number" }.id
+
+    private suspend fun ufwSteps(change: suspend (SshHostSession) -> Unit): List<String> {
+        val host = ufwHost()
+        change(SshHostSession(host, device, linux = true))
+        return host.ran.single { it.startsWith("ufw ") }.split(" && ")
+    }
+
+    @Test
+    fun aUfwRuleEditedKeepsItsPlaceAmongTheRulesOfItsFamily() = runTest {
+        assertEquals(
+            listOf(
+                "ufw --force delete 6", "ufw --force delete 2",
+                "ufw insert 5 allow in proto tcp from ::/0 to any port 80 comment 'rd web'", "ufw insert 2 allow in proto tcp from 0.0.0.0/0 to any port 80 comment 'rd web'",
+            ),
+            ufwSteps { it.set(ufw, it.ufwRule(2), mapOf("comment" to "rd web")) },
+        )
+        assertEquals(
+            listOf("ufw --force delete 4", "ufw allow in proto tcp from 192.0.2.0/24 to any port 8080 comment 'rd proxy'"),
+            ufwSteps { it.set(ufw, it.ufwRule(4), mapOf("comment" to "rd proxy")) },
+            "ufw takes no number of an IPv6 rule for one of IPv4",
+        )
+        assertEquals(
+            listOf("ufw --force delete 6", "ufw --force delete 2", "ufw insert 2 allow in proto tcp from 198.51.100.0/24 to any port 80"),
+            ufwSteps { it.set(ufw, it.ufwRule(2), mapOf("from" to "198.51.100.0/24")) },
+            "an IPv4 address leaves nothing for IPv6",
+        )
+        assertEquals(
+            listOf("ufw --force delete 3", "ufw allow in proto tcp from 2001:db8::/32 to any port 9090"),
+            ufwSteps { it.set(ufw, it.ufwRule(3), mapOf("from" to "2001:db8::/32")) },
+        )
+    }
+
+    @Test
+    fun aUfwRuleOfOneFamilyOpensNothingForTheOther() = runTest {
+        assertEquals(listOf("ufw --force delete 3", "ufw insert 3 allow in proto tcp from 0.0.0.0/0 to any port 9091"), ufwSteps { it.set(ufw, it.ufwRule(3), mapOf("to-port" to "9091")) })
+        assertEquals(listOf("ufw --force delete 7", "ufw allow in proto tcp from ::/0 to any port 587"), ufwSteps { it.set(ufw, it.ufwRule(7), mapOf("to-port" to "587")) })
+        assertEquals(
+            listOf("ufw --force delete 7", "ufw insert 5 allow in proto tcp from ::/0 to any port 25"),
+            ufwSteps { it.move(ufw, listOf(it.ufwRule(7)), it.ufwRule(5)) },
+        )
+    }
+
+    @Test
+    fun movedUfwRulesKeepTheirOrderAndStayInTheirFamily() = runTest {
+        assertEquals(
+            listOf(
+                "ufw --force delete 4", "ufw --force delete 3",
+                "ufw insert 1 allow in proto tcp from 0.0.0.0/0 to any port 9090", "ufw insert 2 allow in proto tcp from 192.0.2.0/24 to any port 8080",
+            ),
+            ufwSteps { it.move(ufw, listOf(it.ufwRule(3), it.ufwRule(4)), it.ufwRule(1)) },
+        )
+        assertEquals(
+            listOf(
+                "ufw --force delete 5", "ufw --force delete 1",
+                "ufw allow in proto tcp from ::/0 to any port 22", "ufw allow in proto tcp from 0.0.0.0/0 to any port 22",
+            ),
+            ufwSteps { it.move(ufw, listOf(it.ufwRule(1)), it.ufwRule(5)) },
+            "put above the first IPv6 rule is put at the end of the IPv4 ones",
+        )
+        assertEquals(
+            listOf("ufw --force delete 7", "ufw --force delete 6", "ufw insert 5 allow in proto tcp from ::/0 to any port 80", "ufw insert 6 allow in proto tcp from ::/0 to any port 25"),
+            ufwSteps { it.move(ufw, listOf(it.ufwRule(6), it.ufwRule(7)), it.ufwRule(5)) },
+        )
     }
 
     @Test
@@ -96,6 +192,14 @@ class LinuxAdminTest {
             listOf("interface" to "eth0", "service" to "dhcpv6-client", "service" to "ssh", "port" to "8080/tcp", "rich-rule" to "rule family=\"ipv4\" source address=\"192.0.2.0/24\" drop"),
             public.entries,
         )
+        // a port forward has a line of its own below the name, as a rich rule has; before firewalld 0.9 the first one stood beside it
+        for (head in listOf("  forward-ports: \n\t", "  forward-ports: ")) {
+            val forwards = parseFirewalldZones(
+                "public\n  ports: 8080/tcp\n${head}port=80:proto=tcp:toport=8080:toaddr=\n\tport=443:proto=tcp:toport=8443:toaddr=192.0.2.7\n  source-ports: 53/udp\n  rich rules: \n\trule protocol value=\"gre\" accept\n",
+            ).single().entries.groupBy({ it.first }, { it.second })
+            assertEquals(listOf("port=80:proto=tcp:toport=8080:toaddr=", "port=443:proto=tcp:toport=8443:toaddr=192.0.2.7"), forwards["forward-port"])
+            assertEquals(listOf(listOf("8080/tcp"), listOf("53/udp"), listOf("rule protocol value=\"gre\" accept")), listOf("port", "source-port", "rich-rule").map { forwards[it] })
+        }
     }
 
     @Test
@@ -122,7 +226,8 @@ class LinuxAdminTest {
         assertEquals(listOf("filter/INPUT", "filter/RDTEST", "nat/POSTROUTING"), chains.map { it.id })
         assertEquals(listOf("ACCEPT", "2"), listOf("policy", "rules").map { chains[0][it] })
         assertEquals("", chains[1]["policy"])
-        assertEquals(listOf("filter/INPUT/1", "filter/INPUT/2", "filter/RDTEST/1", "nat/POSTROUTING/1"), rules.map { it.id })
+        assertEquals(listOf("INPUT 1", "INPUT 2", "RDTEST 1", "POSTROUTING 1"), rules.map { "${it["chain"]} ${it["number"]}" })
+        assertEquals("nat/POSTROUTING/-o eth0 -j MASQUERADE", rules[3].id)
         assertEquals(listOf("ACCEPT", "rd ssh", "22", "4854"), listOf("target", "comment", "packets", "bytes").map { rules[0][it] })
         assertEquals("-o eth0 -j MASQUERADE", rules[3]["rule"])
     }
@@ -201,6 +306,22 @@ class LinuxAdminTest {
     }
 
     @Test
+    fun aJournalThatCanSendFewerFieldsSendsThoseOfTheLogAndALongMessageWhole() = runTest {
+        val journal = "+0000\n--rd-section--\n" + """{"__CURSOR":"c1","__REALTIME_TIMESTAMP":"1792766506000000","MESSAGE":"worker started"}"""
+        val prefix = "date +%z; echo --rd-section--; journalctl -o json "
+        val host = Host(listOf(
+            "for t in" to ok("journalctl\n"), "journalctl -q" to ok("init"), prefix to ok(journal),
+            "journalctl --all --output-fields=MESSAGE,PRIORITY,SYSLOG_FACILITY,SYSLOG_IDENTIFIER --version" to ok("systemd 257 (257.13-1~deb13u1)\n"),
+        ))
+        val session = SshHostSession(host, device, linux = true)
+        session.rows("log")
+        session.rows("log/errors")
+        val fields = "--all --output-fields=MESSAGE,PRIORITY,SYSLOG_FACILITY,SYSLOG_IDENTIFIER"
+        assertEquals(listOf("-n 500 --no-pager $fields", "-n 500 --no-pager $fields -p err"), host.ran.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) })
+        assertEquals(1, host.ran.count { it.endsWith("--version") }, "the journal is asked once what it can do")
+    }
+
+    @Test
     fun aLoginOutsideTheGroupsOfTheJournalReadsTheLogsThroughSudoEveryHalfMinute() = runTest {
         val journal = "+0300\n--rd-section--\n" +
             """{"__CURSOR":"c1","__REALTIME_TIMESTAMP":"1792766506000000","PRIORITY":"6","SYSLOG_FACILITY":"4","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"Accepted password for rd-test"}""" + "\n"
@@ -259,21 +380,50 @@ class LinuxAdminTest {
             listOf(
                 "for t in" to ok("iptables-save\nip6tables-save\nsystemctl\n"), "id -u" to ok("0\n"), "B=\$(mktemp" to ok("4242 /tmp/networkhelm-firewall.Ab12Cd\n"),
                 "iptables -w" to ok(), "true" to ok(), "kill" to ok(),
-                "iptables-save -c" to ok("*filter\n:INPUT ACCEPT [0:0]\n[0:0] -A INPUT -s 192.0.2.0/24 -j DROP\nCOMMIT\n"),
+                "iptables-save -c" to ok("*filter\n:INPUT ACCEPT [0:0]\n[0:0] -A INPUT -s 192.0.2.0/24 -j DROP\n[0:0] -A INPUT -i lo -j ACCEPT\n[0:0] -A INPUT -s 192.0.2.0/24 -j DROP\nCOMMIT\n"),
             ),
         )
         val session = SshHostSession(host, device, linux = true)
-        assertEquals(listOf("filter/INPUT/1"), session.rows("firewall/iptables").map { it.id })
+        assertEquals(listOf("filter/INPUT/-s 192.0.2.0/24 -j DROP", "filter/INPUT/-i lo -j ACCEPT", "filter/INPUT/-s 192.0.2.0/24 -j DROP#2"), session.rows("firewall/iptables").map { it.id })
         session.add(MenuPath.parse("firewall/iptables"), mapOf("table" to "filter", "chain" to "INPUT", "rule" to "-p tcp --dport 22 -m comment --comment \"rd ssh\" -j ACCEPT", "position" to "1"))
         val guard = host.ran.single { it.startsWith("B=") }
-        assertTrue("iptables-save > \"\$B/rules\"" in guard && "sleep 60; iptables-restore < \"\$1/rules\"" in guard, guard)
+        assertTrue("iptables-save > \"\$B/rules\" && { grep -qx '\\*filter' " in guard && "sleep 60; { rm \"\$1/armed\" && { iptables-restore < \"\$1/rules\"; }" in guard, guard)
         val change = host.ran.indexOfFirst { it.startsWith("iptables -w") }
         assertEquals("iptables -w -t filter -I INPUT 1 '-p' 'tcp' '--dport' '22' '-m' 'comment' '--comment' 'rd ssh' '-j' 'ACCEPT'", host.ran[change])
-        assertEquals("kill 4242; rm -rf '/tmp/networkhelm-firewall.Ab12Cd'", host.ran.last())
+        assertEquals("kill 4242; rm '/tmp/networkhelm-firewall.Ab12Cd/armed' && rm -rf '/tmp/networkhelm-firewall.Ab12Cd'", host.ran.last())
 
-        session.remove(MenuPath.parse("firewall/iptables"), listOf("filter/INPUT/1", "filter/INPUT/3"))
+        session.remove(MenuPath.parse("firewall/iptables"), listOf("filter/INPUT/-s 192.0.2.0/24 -j DROP", "filter/INPUT/-s 192.0.2.0/24 -j DROP#2"))
         assertTrue("iptables -w -t filter -D INPUT 3 && iptables -w -t filter -D INPUT 1" in host.ran, "${host.ran}")
         assertEquals(listOf("ip6tables", "iptables"), session.describe(MenuPath.parse("firewall")).children)
+    }
+
+    @Test
+    fun aRuleIsTheOneTheWindowShowsThoughAnotherCameInAbove() = runTest {
+        fun host(rules: String, tuples: String) = Host(
+            listOf(
+                "for t in" to ok("iptables-save\nufw\n"), "id -u" to ok("0\n"), "B=\$(mktemp" to ok("4242 /tmp/networkhelm-firewall.Ab12Cd\n"),
+                "iptables -w" to ok(), "ufw --force" to ok(), "true" to ok(), "kill" to ok(),
+                "iptables-save -c" to ok("*filter\n:INPUT ACCEPT [0:0]\n${rules}COMMIT\n"), "cat /etc/ufw/user.rules" to ok("$tuples--nh-section--\n"),
+            ),
+        )
+        val iptables = MenuPath.parse("firewall/iptables")
+        val rules = "[0:0] -A INPUT -p tcp -m tcp --dport 22 -j ACCEPT\n[0:0] -A INPUT -p tcp -m tcp --dport 80 -j ACCEPT\n"
+        val tuples = "### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 in\n### tuple ### allow tcp 80 0.0.0.0/0 any 0.0.0.0/0 in\n"
+        val shown = SshHostSession(host(rules, tuples), device, linux = true)
+        val web = shown.rows("firewall/iptables")[1].id
+        val webOfUfw = shown.ufwRule(2)
+
+        val host = host("[0:0] -A INPUT -p tcp -m tcp --dport 22 -j f2b-sshd\n$rules", "### tuple ### deny any any 0.0.0.0/0 any 198.51.100.7 in\n$tuples")
+        val session = SshHostSession(host, device, linux = true)
+        session.remove(iptables, listOf(web))
+        session.set(iptables, web, mapOf("rule" to "-p tcp --dport 8080 -j ACCEPT"))
+        session.remove(ufw, listOf(webOfUfw))
+        assertEquals(
+            listOf("iptables -w -t filter -D INPUT 3", "iptables -w -t filter -R INPUT 3 '-p' 'tcp' '--dport' '8080' '-j' 'ACCEPT'", "ufw --force delete 3"),
+            host.ran.filter { it.startsWith("iptables -w") || it.startsWith("ufw ") },
+        )
+        val gone = assertFailsWith<DeviceException> { session.remove(iptables, listOf("filter/INPUT/-p tcp -m tcp --dport 443 -j ACCEPT")) }
+        assertEquals(ErrorCategory.MissingItem, gone.category)
     }
 
     @Test
@@ -291,7 +441,10 @@ class LinuxAdminTest {
         val refused = assertFailsWith<DeviceException> { session.add(MenuPath.parse("firewall/iptables"), rule) }
         assertTrue("no new SSH session" in refused.message.orEmpty(), refused.message)
         assertEquals(2, logins)
-        assertEquals("kill 4242; sh -c 'iptables-restore < \"\$1/rules\"' restore '/tmp/networkhelm-firewall.Ab12Cd'; rm -rf '/tmp/networkhelm-firewall.Ab12Cd'", locked.ran.last())
+        assertEquals(
+            "kill 4242; [ ! -e '/tmp/networkhelm-firewall.Ab12Cd/armed' ] || sh -c 'rm \"\$1/armed\" && { iptables-restore < \"\$1/rules\"; } && rm -rf \"\$1\"' restore '/tmp/networkhelm-firewall.Ab12Cd'",
+            locked.ran.last(),
+        )
 
         val single = host()
         var tried = 0
@@ -300,7 +453,7 @@ class LinuxAdminTest {
             throw DeviceException(ErrorCategory.PermissionDenied, "a second session is refused")
         }.add(MenuPath.parse("firewall/iptables"), rule)
         assertEquals(1, tried)
-        assertEquals("kill 4242; rm -rf '/tmp/networkhelm-firewall.Ab12Cd'", single.ran.last())
+        assertEquals("kill 4242; rm '/tmp/networkhelm-firewall.Ab12Cd/armed' && rm -rf '/tmp/networkhelm-firewall.Ab12Cd'", single.ran.last())
     }
 
     @Test
@@ -317,13 +470,13 @@ class LinuxAdminTest {
         val host = Host(
             listOf(
                 "for t in" to ok("apt-get\nrc-service\n"), "id -u" to ok("0\n"), "DEBIAN_FRONTEND=noninteractive apt-get" to ok("Setting up rd-test (1.0) ...\n"),
-                "rc-service" to ok(), "rc-update" to ok(),
+                "rc-service" to ok(), "{ rc-update" to ok(),
             ),
         )
         val session = SshHostSession(host, device, linux = true)
         val menuAgain = async(start = CoroutineStart.UNDISPATCHED) { session.structure.first() }
         assertEquals("rd-test", session.add(MenuPath.parse("system/package"), mapOf("name" to "rd-test")))
-        assertEquals("DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 install 'rd-test' 2>&1", host.ran.last())
+        assertEquals("DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold install 'rd-test' 2>&1", host.ran.last())
         menuAgain.await()
         val upgraded = session.run(MenuPath.parse("system/package/update"), "upgrade", mapOf("numbers" to "bash,apt")).toList()
         assertEquals("Setting up rd-test (1.0) ...", upgraded.single()["output"])
@@ -332,7 +485,71 @@ class LinuxAdminTest {
 
         session.run(MenuPath.parse("system/service"), "restart", mapOf("numbers" to "sshd")).toList()
         session.run(MenuPath.parse("system/service"), "disable", mapOf("numbers" to "crond")).toList()
-        assertEquals(listOf("rc-service sshd restart", "rc-update -a del crond"), host.ran.takeLast(2))
+        assertEquals(listOf("rc-service sshd restart", "{ rc-update -a del crond || ! rc-update show | grep -q '^ *crond |'; }"), host.ran.takeLast(2))
+    }
+
+    @Test
+    fun whatNeedsAPackageGoesOnlyWhenItWasChosenToo() = runTest {
+        val path = MenuPath.parse("system/package")
+        val apt = Host(
+            listOf(
+                "for t in" to ok("apt-get\n"), "id -u" to ok("0\n"), "DEBIAN_FRONTEND=noninteractive apt-get" to ok("Removing libwtmpdb0 ...\n"),
+                "LC_ALL=C apt-get -s remove" to ok("NOTE: This is only a simulation!\nRemv openssh-server [1:10.0p1-7]\nRemv libwtmpdb0 [0.73.0-3]\n"),
+            ),
+        )
+        val debian = SshHostSession(apt, device, linux = true)
+        val kept = assertFailsWith<DeviceException> { debian.remove(path, listOf("libwtmpdb0:amd64")) }
+        assertEquals("this would also remove openssh-server: choose them as well if they are to go", kept.message)
+        assertTrue(apt.ran.none { it.startsWith("DEBIAN_FRONTEND") }, "${apt.ran}")
+        debian.remove(path, listOf("libwtmpdb0:amd64", "openssh-server"))
+        assertTrue(apt.ran.last().endsWith(" remove 'libwtmpdb0:amd64' 'openssh-server' 2>&1"), apt.ran.last())
+
+        val needed = "error: Failed dependencies:\n\tlibwtmpdb.so.0()(64bit) is needed by (installed) openssh-server-9.9p1-7.el9.x86_64\n"
+        val dnf = Host(listOf("for t in" to ok("dnf\n"), "id -u" to ok("0\n"), "LC_ALL=C rpm -e --test 'libwtmpdb'" to ExecResult(needed, "", 1), "LC_ALL=C rpm -e --test 'tree'" to ok(), "dnf -y remove" to ok()))
+        val fedora = SshHostSession(dnf, device, linux = true)
+        assertEquals(kept.message, assertFailsWith<DeviceException> { fedora.remove(path, listOf("libwtmpdb")) }.message)
+        fedora.remove(path, listOf("tree"))
+        assertEquals("dnf -y remove 'tree' 2>&1", dnf.ran.last())
+
+        val left = "World updated, but the following packages are not removed due to:\n  libcrypto3: openssh syslinux\n              openssl\n  libssl3: openssh\n\nOK: 78.4 MiB in 71 packages\n"
+        val apk = Host(listOf("for t in" to ok("apk\n"), "id -u" to ok("0\n"), "apk del -s 'libcrypto3' 'libssl3'" to ok(left), "apk del -s 'tree'" to ok("(1/1) Purging tree (2.3.2-r0)\n"), "apk del 'tree'" to ok()))
+        val alpine = SshHostSession(apk, device, linux = true)
+        assertEquals("this would also remove openssh, syslinux, openssl: choose them as well if they are to go", assertFailsWith<DeviceException> { alpine.remove(path, listOf("libcrypto3", "libssl3")) }.message)
+        alpine.remove(path, listOf("tree"))
+        assertEquals("apk del 'tree' 2>&1", apk.ran.last())
+    }
+
+    // ufw of Debian 13 breaks the packages that load the rules of iptables at boot
+    @Test
+    fun aPackageThatDoesNotGoWithOthersIsNotInstalledInTheirPlace() = runTest {
+        val apt = Host(
+            listOf(
+                "for t in" to ok("apt-get\n"), "id -u" to ok("0\n"), "DEBIAN_FRONTEND=noninteractive apt-get" to ok("Setting up tree (2.2.1-1) ...\n"),
+                "LC_ALL=C apt-get -s install 'ufw'" to ok(
+                    "NOTE: This is only a simulation!\nRemv iptables-persistent [1.0.23]\nRemv netfilter-persistent [1.0.23]\nInst ufw (0.36.2-9 Debian:13.8/stable [all])\n",
+                ),
+                "LC_ALL=C apt-get -s install" to ok("NOTE: This is only a simulation!\nInst tree (2.2.1-1 Debian:13.8/stable [amd64])\n"),
+            ),
+        )
+        val debian = SshHostSession(apt, device, linux = true)
+        val path = MenuPath.parse("system/package")
+        val kept = assertFailsWith<DeviceException> { debian.add(path, mapOf("name" to "ufw")) }
+        assertEquals("this would remove iptables-persistent, netfilter-persistent: remove them first if they are to go", kept.message)
+        assertTrue(apt.ran.none { it.startsWith("DEBIAN_FRONTEND") }, "${apt.ran}")
+        debian.add(path, mapOf("name" to "tree"))
+        assertTrue(apt.ran.last().endsWith(" install 'tree' 2>&1"), apt.ran.last())
+    }
+
+    @Test
+    fun aCheckForUpdatesThatFailedIsNoEmptyList() = runTest {
+        fun session(check: ExecResult) = SshHostSession(
+            Host(listOf("for t in" to ok("dnf\n"), "id -u" to ok("0\n"), "LC_ALL=C dnf -q check-update" to check, "rpm -qa" to ok("coreutils\t9.9-1.fc44\tx86_64\t1\tGNU\n"))), device, linux = true,
+        )
+        val found = session(ExecResult("coreutils.x86_64  9.10-5.fc44  updates\n", "", 100)).rows("system/package/update").single()
+        assertEquals("9.9-1.fc44" to "9.10-5.fc44", found["version"] to found["new-version"])
+        assertEquals(emptyList(), session(ok()).rows("system/package/update"))
+        val failed = assertFailsWith<DeviceException> { session(ExecResult("", "Error: Failed to download metadata for repo 'rd-test'\n", 1)).rows("system/package/update") }
+        assertEquals("Error: Failed to download metadata for repo 'rd-test'", failed.message)
     }
 
     @Test
@@ -408,6 +625,65 @@ class LinuxAdminTest {
         assertNull(session.hostCommand(sets, EditKind.Add, emptyList(), mapOf("table" to "filter", "name" to "rdtest", "type" to "ipv4_addr", "elements" to "192.0.2.1; flush ruleset")))
     }
 
+    private fun nftHost(vararg answers: Pair<String, ExecResult>) = Host(
+        answers.toList() + listOf(
+            "for t in" to ok("nft\n"), "id -u" to ok("0\n"), "nft -a list ruleset" to ok(ruleset), "nft --debug=netlink" to ok(),
+            "B=\$(mktemp" to ok("4242 /tmp/networkhelm-firewall.Ab12Cd\n"), "nft" to ok(), "true" to ok(), "kill" to ok(),
+        ),
+    )
+
+    @Test
+    fun aChangeOfNftablesKeepsAndPutsBackItsTableAlone() = runTest {
+        val host = nftHost()
+        val session = SshHostSession(host, device, linux = true)
+        session.remove(MenuPath.parse("firewall/nftables"), listOf("inet/filter/input/8", "inet/filter/input/9"))
+        val guard = host.ran.single { it.startsWith("B=") }
+        assertTrue("{ echo 'add table inet filter; delete table inet filter' && nft list table inet filter; } > \"\$B/rules\" && nft -c -f \"\$B/rules\"" in guard, guard)
+        assertTrue("{ nft -f \"\$1/rules\"; }" in guard && "ruleset" !in guard, guard)
+
+        session.remove(MenuPath.parse("firewall/nftables/set"), listOf("inet/filter/ports", "ip/rdnat/guests"))
+        assertTrue("nft list table inet filter && echo 'add table ip rdnat; delete table ip rdnat' && nft list table ip rdnat; }" in host.ran.last { it.startsWith("B=") }, "${host.ran}")
+    }
+
+    @Test
+    fun aTableMadeByIptablesIsNotEditedWithNft() = runTest {
+        val host = nftHost("nft --debug=netlink" to ok("ip rdnat\n"))
+        val session = SshHostSession(host, device, linux = true)
+        val refused = assertFailsWith<DeviceException> { session.add(MenuPath.parse("firewall/nftables"), mapOf("family" to "ip", "table" to "rdnat", "chain" to "post", "rule" to "ct state new accept")) }
+        assertEquals(ErrorCategory.Unsupported, refused.category)
+        assertTrue("ip rdnat" in refused.message.orEmpty(), refused.message)
+        assertTrue(host.ran.none { it.startsWith("B=") || it.startsWith("nft add") }, "${host.ran}")
+    }
+
+    @Test
+    fun theBootFileOfNftablesHasNoTableOfIptablesAndIsCheckedBeforeItTakesThePlace() = runTest {
+        val host = nftHost("nft list tables" to ok("table ip nat\ntable inet filter\ntable ip rdnat\n"), "nft --debug=netlink" to ok("ip nat\n"), "s=nftables; " to ok())
+        SshHostSession(host, device, linux = true).run(MenuPath.parse("firewall/nftables"), "save", emptyMap()).toList()
+        val save = host.ran.last()
+        val tables = "echo 'add table inet filter; delete table inet filter' && nft list table inet filter && echo 'add table ip rdnat; delete table ip rdnat' && nft list table ip rdnat"
+        assertTrue("{ echo '#!/usr/sbin/nft -f' && $tables; } > \"\$f.new\" && nft -c -f \"\$f.new\" && " in save, save)
+
+        val docker = nftHost("nft list tables" to ok("table ip nat\n"), "nft --debug=netlink" to ok("ip nat\n"))
+        val refused = assertFailsWith<DeviceException> { SshHostSession(docker, device, linux = true).run(MenuPath.parse("firewall/nftables"), "save", emptyMap()).toList() }
+        assertEquals(ErrorCategory.Unsupported, refused.category)
+    }
+
+    @Test
+    fun aSaveForBootTellsWhenNothingWouldLoadIt() = runTest {
+        val host = Host(
+            listOf(
+                "for t in" to ok("iptables-save\nip6tables-save\nipset\n"), "id -u" to ok("0\n"),
+                "s=iptables; " to ok("iptables-persistent\n"), "s=ip6tables; " to ok(), "s=ipset; " to ok("ipset\n"),
+            ),
+        )
+        val session = SshHostSession(host, device, linux = true)
+        suspend fun save(path: String) = session.run(MenuPath.parse(path), "save", emptyMap()).toList()
+        val rules = assertFailsWith<DeviceException> { save("firewall/iptables") }
+        assertEquals("saved, but not loaded at boot: iptables-persistent is not installed or not enabled", rules.message)
+        assertEquals("saved, but not loaded at boot: ipset is not installed or not enabled", assertFailsWith<DeviceException> { save("firewall/ipset") }.message)
+        assertEquals(emptyList(), save("firewall/ip6tables"))
+    }
+
     private val ipsetSave = "create blocked hash:net family inet hashsize 1024 maxelem 65536 timeout 600 bucketsize 12 initval 0x62bbba81\n" +
         "add blocked 198.51.100.7 timeout 99\nadd blocked 192.0.2.0/24 timeout 599\ncreate ports bitmap:port range 0-1023\nadd ports 22\nadd ports 80\n" +
         "create pairs hash:ip,port family inet hashsize 1024 maxelem 65536 counters comment bucketsize 12 initval 0x1d46a591\n" +
@@ -426,7 +702,7 @@ class LinuxAdminTest {
 
     @Test
     fun anIpsetIsCreatedRenamedAndSavedByTheCommandsItsFormShows() = runTest {
-        val host = Host(listOf("for t in" to ok("ipset\niptables-save\n"), "id -u" to ok("0\n"), "ipset save" to ok(ipsetSave), "if [ -x /usr/libexec/ipset/" to ok()))
+        val host = Host(listOf("for t in" to ok("ipset\niptables-save\n"), "id -u" to ok("0\n"), "ipset save" to ok(ipsetSave), "s=ipset; " to ok()))
         val session = SshHostSession(host, device, linux = true)
         val sets = MenuPath.parse("firewall/ipset")
         assertEquals(
@@ -445,7 +721,7 @@ class LinuxAdminTest {
         assertNull(session.hostCommand(sets, EditKind.Set, listOf("blocked"), mapOf("type" to "hash:ip")), "a set keeps its type")
         assertNull(session.hostCommand(sets, EditKind.Add, emptyList(), mapOf("name" to "rdtest", "type" to "hash:ip", "elements" to "192.0.2.1; reboot")))
         session.run(sets, "save", emptyMap()).toList()
-        assertTrue(host.ran.any { it.startsWith("if [ -x /usr/libexec/ipset/ipset.start-stop ]; then /usr/libexec/ipset/ipset.start-stop save;") })
+        assertTrue(host.ran.any { "if [ -x /usr/libexec/ipset/ipset.start-stop ]; then /usr/libexec/ipset/ipset.start-stop save;" in it })
     }
 
     @Test
@@ -476,7 +752,7 @@ class LinuxAdminTest {
         val host = Host(listOf(
             "id -u" to ok("0\n"),
             "ip -j link show lo" to ok("[]"),
-            "ip -j route show table all" to ok("""[{"dst":"192.0.2.0/24","dev":"eth0","gateway":"198.51.100.1","protocol":"static"}]"""),
+            "ip -j -4 route show table all" to ok("""[{"dst":"192.0.2.0/24","dev":"eth0","gateway":"198.51.100.1","protocol":"static"}]"""),
             "ip -4 route replace" to ok(),
         ))
         val session = SshHostSession(host, device, linux = true)

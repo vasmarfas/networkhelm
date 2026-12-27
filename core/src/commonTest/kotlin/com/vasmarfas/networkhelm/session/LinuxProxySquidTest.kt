@@ -59,14 +59,14 @@ class LinuxProxySquidTest {
             session.rows("proxy/squid/access").map { "${it["action"]} ${it["acls"]}" },
         )
         val acl = session.rows("proxy/squid/acl").first()
-        assertEquals(listOf("1", "localnet", "src", "10.0.0.0/8"), listOf(acl.id, acl["name"], acl["type"], acl["values"]))
+        assertEquals(listOf("localnet", "src", "10.0.0.0/8"), listOf(acl["name"], acl["type"], acl["values"]))
         assertEquals(listOf("alice", "bob"), session.rows("proxy/squid/user").map { it.id })
     }
 
     @Test
     fun aNewRuleGoesBeforeDenyAllAndTheFileGoesThroughTheCheckOfSquid() = runTest {
         val host = host(state(auth = false))
-        assertEquals("6", SshHostSession(host, device, linux = true).add(access, mapOf("action" to "allow", "acls" to "localnet")))
+        assertEquals("allow localnet", SshHostSession(host, device, linux = true).add(access, mapOf("action" to "allow", "acls" to "localnet")))
         val written = host.given.single().lines()
         assertEquals(listOf("http_access allow localhost", "http_access allow localnet", "http_access deny all"), written.filter { it.startsWith("http_access") }.takeLast(3))
         assertTrue("cache_peer parent.example.net parent 3128 0 no-query login=nh-peer:rd-test-peer" in written, "the peer keeps its password")
@@ -74,10 +74,22 @@ class LinuxProxySquidTest {
         assertTrue("squid -k reconfigure -f /etc/squid/squid.conf" in host.ran, "${host.ran}")
     }
 
+    // Squid asks for a login at the rule of the users and lets a user it knows in there, so what comes after it has no effect
+    @Test
+    fun aNewRuleGoesBeforeTheOneThatLetsTheUsersIn() = runTest {
+        for (users in listOf("networkhelm_users", "people")) {
+            val conf = file.replace("http_access deny all", "acl $users proxy_auth REQUIRED\nhttp_access allow $users\nhttp_access deny all")
+            val host = host(state(auth = true), "cat /etc/squid/squid.conf" to ok(conf))
+            assertEquals("deny Safe_ports", SshHostSession(host, device, linux = true).add(access, mapOf("action" to "deny", "acls" to "Safe_ports")))
+            val rules = host.given.single().lines().filter { it.startsWith("http_access") }
+            assertEquals(listOf("http_access deny Safe_ports", "http_access allow $users", "http_access deny all"), rules.takeLast(3))
+        }
+    }
+
     @Test
     fun aRuleMovedToTheTopLeavesTheIncludeWhereItStoodAmongTheRules() = runTest {
         val host = host(state(auth = false))
-        SshHostSession(host, device, linux = true).move(access, listOf("5"), "1")
+        SshHostSession(host, device, linux = true).move(access, listOf("allow localhost"), "deny !Safe_ports")
         assertEquals(
             listOf(
                 "http_access allow localhost", "http_access deny !Safe_ports", "http_access deny CONNECT !SSL_ports", "http_access allow localhost manager",
@@ -87,6 +99,29 @@ class LinuxProxySquidTest {
         )
     }
 
+    // by its number a rule would be the one that took its place once a rule above it was dragged or removed
+    @Test
+    fun aRuleKeepsItsIdWhereverItStandsAndOneThatIsGoneIsRefused() = runTest {
+        val rules = file.replace("http_access deny manager", "http_access deny all\nhttp_access deny manager")
+        val host = host(state(auth = false).replace("http_access deny manager", "http_access deny all\nhttp_access deny manager"), "cat /etc/squid/squid.conf" to ok(rules))
+        val session = SshHostSession(host, device, linux = true)
+        assertEquals(
+            listOf("deny !Safe_ports", "deny CONNECT !SSL_ports", "allow localhost manager", "deny all", "deny manager", "allow localhost", "deny all#2"),
+            session.rows("proxy/squid/access").map { it.id },
+        )
+        session.remove(access, listOf("deny all", "allow localhost manager"))
+        assertEquals(listOf("deny !Safe_ports", "deny CONNECT !SSL_ports", "deny manager", "allow localhost", "deny all"), written(host, "http_access "))
+        session.set(access, "deny all#2", mapOf("acls" to "localnet"))
+        assertEquals(listOf("allow localhost", "deny localnet"), written(host, "http_access ").takeLast(2))
+        assertEquals("Squid has no rule allow localnet", assertFailsWith<DeviceException> { session.remove(access, listOf("allow localnet")) }.message)
+
+        val ports = session.rows("proxy/squid/acl").filter { it["name"] == "Safe_ports" }
+        session.set(MenuPath.parse("proxy/squid/acl"), ports.last().id, mapOf("values" to "8443"))
+        assertEquals(listOf("Safe_ports port 80\t\t# http", "Safe_ports port 8443\t\t# https"), written(host, "acl ").filter { it.startsWith("Safe_ports") })
+    }
+
+    private fun written(host: VpnHost, directive: String) = host.given.last().lines().filter { it.startsWith(directive) }.map { it.removePrefix(directive) }
+
     @Test
     fun basicAuthTurnedOnNamesTheHelperOfTheHostAndLetsItsUsersInBeforeDenyAll() = runTest {
         val host = host(state(auth = false))
@@ -95,6 +130,7 @@ class LinuxProxySquidTest {
         val written = host.given.single().lines()
         val first = written.indexOfFirst { it.startsWith("acl ") }
         assertEquals(listOf("auth_param basic program /usr/lib/squid/basic_ncsa_auth /etc/squid/passwords", "auth_param basic realm proxy"), written.subList(first - 2, first))
+        assertTrue("authenticate_ttl 0 seconds" in written, "$written")
         assertEquals("acl networkhelm_users proxy_auth REQUIRED", written.last { it.startsWith("acl ") })
         assertEquals(listOf("http_access allow localhost", "http_access allow networkhelm_users", "http_access deny all"), written.filter { it.startsWith("http_access") }.takeLast(3))
     }
@@ -103,9 +139,30 @@ class LinuxProxySquidTest {
     fun aUserGetsItsPasswordHashedFromTheInputAndNoCommandHoldsIt() = runTest {
         val host = host(state(auth = true))
         assertEquals("carol", SshHostSession(host, device, linux = true).add(user, mapOf("name" to "carol", "password" to "rd-test-carol")))
-        assertEquals("rd-test-carol\n", host.given.single())
+        assertEquals("rd-test-carol\n", host.given.first())
         assertTrue(host.ran.any { "openssl passwd -apr1 -stdin" in it && "u='carol'" in it }, "${host.ran}")
         assertTrue(host.sent.none { "rd-test-carol" in it }, "${host.sent}")
+    }
+
+    // Squid lets a login it knows in without a look at the file, from version 4 on after a reconfigure too unless authenticate_ttl is zero
+    @Test
+    fun aRemovedUserAndAnOldPasswordEndAtOnceInARunningSquid() = runTest {
+        val changes = listOf<suspend SshHostSession.() -> Unit>(
+            { remove(user, listOf("bob")) }, { set(user, "bob", mapOf("password" to "rd-test-new")) }, { add(user, mapOf("name" to "carol", "password" to "rd-test-carol")) },
+        )
+        for (change in changes) {
+            val host = host(state(auth = true))
+            SshHostSession(host, device, linux = true).change()
+            assertEquals("squid -k reconfigure -f /etc/squid/squid.conf", host.ran.last())
+            assertEquals("${file}authenticate_ttl 0 seconds\n", host.given.last())
+            val forgets = host(state(auth = true).replace("coredump_dir", "authenticate_ttl 0 seconds\ncoredump_dir"))
+            SshHostSession(forgets, device, linux = true).change()
+            assertEquals("squid -k reconfigure -f /etc/squid/squid.conf", forgets.ran.last())
+            assertTrue(forgets.given.none { "http_access" in it }, "squid.conf stays as it is")
+            val stopped = host(state(auth = true).replace("active", "inactive"))
+            SshHostSession(stopped, device, linux = true).change()
+            assertTrue(stopped.ran.none { it.startsWith("squid -k") }, "${stopped.ran}")
+        }
     }
 
     // what the summary of the host printed for an access log of four requests, one of them older than 30 days, in a file of gzip beside it
@@ -141,6 +198,21 @@ class LinuxProxySquidTest {
         assertTrue(gone.given.single().lines().none { it.startsWith("cache_peer") || it.startsWith("never_direct") }, gone.given.single())
     }
 
+    // login=PASS hands the login of the client on, and %41 in a login is an A to Squid
+    @Test
+    fun aLoginOfAParentTheFormDoesNotKnowStaysAndAPercentSignGoesAsSquidReadsIt() = runTest {
+        suspend fun peer(login: String, changes: Map<String, String>): String {
+            val host = host(state(auth = false), "cat /etc/squid/squid.conf" to ok(file.replace("login=nh-peer:rd-test-peer", login)))
+            SshHostSession(host, device, linux = true).set(squid, "squid", changes)
+            return host.given.single().lines().single { it.startsWith("cache_peer") }.substringAfter("no-query ")
+        }
+        assertEquals("login=PASS", peer("login=PASS", mapOf("parent" to "proxy.example.net:8080")))
+        assertEquals("login=nh%25peer:rd%2541%25%25", peer("login=PASS", mapOf("parent-user" to "nh%peer", "parent-password" to "rd%41%%")))
+        assertEquals("login=nh%25peer:rd%25", peer("login=nh%25peer:rd%25", mapOf("parent" to "proxy.example.net:8080")))
+        val read = SshHostSession(host(state(auth = false).replace("user-- nh-peer", "user-- nh%25peer")), device, linux = true)
+        assertEquals("nh%peer", read.rows("proxy/squid").single()["parent-user"])
+    }
+
     @Test
     fun sizesAndTimesGoWithTheirUnitsAndCacheOffDeniesEveryObject() = runTest {
         val host = host(state(auth = false))
@@ -172,5 +244,41 @@ class LinuxProxySquidTest {
         val error = assertFailsWith<DeviceException> { SshHostSession(host, device, linux = true).run(squid, "up", emptyMap()).toList() }
         assertTrue(error.message.orEmpty().startsWith("squid did not start: FATAL: Bungled"), error.message)
         assertTrue("rd-test-peer" !in error.message.orEmpty(), error.message)
+    }
+
+    // a Squid with no other port than a taken one ends, some time after its master and systemd called it active
+    @Test
+    fun aPortAnotherProgramHasIsRefusedAndANewOneIsWaitedFor() = runTest {
+        val sockets = "tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=1,fd=3))\ntcp LISTEN 0 128 127.0.0.1:4500 0.0.0.0:* users:((\"xray\",pid=2,fd=3))\n" +
+            "udp UNCONN 0 0 0.0.0.0:3130 0.0.0.0:* users:((\"dnsmasq\",pid=3,fd=3))\ntcp LISTEN 0 256 *:3129 *:* users:((\"squid\",pid=4,fd=12))\n"
+        fun host() = host(state(auth = false), "ss -H -tulnp" to ok(sockets))
+        for (taken in listOf("22", "3128, 4500", "192.0.2.1:22", "127.0.0.1:4500")) {
+            val host = host()
+            val error = assertFailsWith<DeviceException> { SshHostSession(host, device, linux = true).set(squid, "squid", mapOf("http-port" to taken)) }
+            assertEquals("port ${taken.substringAfterLast(':').substringAfterLast(' ')} is taken on the host", error.message)
+            assertTrue(host.given.isEmpty(), "squid.conf stays as it is")
+        }
+        val free = host()
+        SshHostSession(free, device, linux = true).set(squid, "squid", mapOf("http-port" to "3128, 3129, 3130, 192.0.2.1:4500"))
+        val wait = free.ran.last()
+        assertTrue(wait.startsWith("squid -k reconfigure"), wait)
+        assertTrue("grep -F ':3130 ' | grep -q squid && ss -H -tlnp | grep -F ' 192.0.2.1:4500 ' | grep -q squid" in wait, wait)
+        assertTrue("':3128 '" !in wait, "the port it has is not waited for")
+    }
+
+    // the check of Squid passes an address the host does not have and a directory that cannot be made
+    @Test
+    fun aSettingSquidEndsOverBringsTheOldFileAndSquidBack() = runTest {
+        val failures = listOf(
+            Triple(mapOf("http-port" to "198.51.100.9:3128"), "squid -k reconfigure -f /etc/squid/squid.conf", "FATAL: Unable to open HTTP Socket"),
+            Triple(mapOf("cache-dir" to "ufs /srv/none 100 16 256"), "squid -N -z -f /etc/squid/squid.conf", "FATAL: Failed to make swap directory /srv/none"),
+        )
+        for ((changes, command, reason) in failures) {
+            val host = host(state(auth = false), command to ExecResult(reason, reason, 1))
+            val error = assertFailsWith<DeviceException> { SshHostSession(host, device, linux = true).set(squid, "squid", changes) }
+            assertTrue(reason in error.message.orEmpty(), error.message)
+            assertEquals(file, host.given.last())
+            assertTrue(host.ran.last().startsWith("systemctl restart squid"), "${host.ran}")
+        }
     }
 }

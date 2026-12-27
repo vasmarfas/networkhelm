@@ -1,6 +1,9 @@
 package com.vasmarfas.networkhelm.session
 
+import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.Item
+import com.vasmarfas.networkhelm.model.LINK_LOST
+import com.vasmarfas.networkhelm.model.LinkState
 import com.vasmarfas.networkhelm.model.ListEvent
 import com.vasmarfas.networkhelm.model.MenuPath
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +22,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.transform
@@ -26,6 +30,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.ceil
 import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -195,6 +200,13 @@ fun polled(period: Duration, again: Flow<Unit> = emptyFlow(), ticks: TimeMark? =
             delay(wait)
         }
     }
+}
+
+// a list goes on by itself once the connection is back: its rows stay meanwhile, and the state of the session tells of the loss
+internal fun <T> Flow<T>.outliving(link: Flow<LinkState>?): Flow<T> = if (link == null) this else retryWhen { cause, _ ->
+    if (cause !is DeviceException || cause.message != LINK_LOST) return@retryWhen false
+    delay(1.seconds)
+    link.first { it != LinkState.Reconnecting } == LinkState.Up
 }
 
 fun DeviceSession.watchSettings(path: MenuPath, properties: List<String>? = null): Flow<Item> =

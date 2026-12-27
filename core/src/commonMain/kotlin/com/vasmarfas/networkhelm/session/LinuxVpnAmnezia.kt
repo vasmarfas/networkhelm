@@ -92,7 +92,7 @@ t=$(mktemp -d /var/tmp/networkhelm-awg.XXXXXX)
 trap 'rm -rf "$t"' EXIT
 m=; for x in apt-get dnf apk pacman; do command -v $x >/dev/null 2>&1 && { m=$x; break; }; done
 p() { case $m in
-apt-get) DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 install "$@";;
+apt-get) DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold install "$@";;
 dnf) dnf -y install "$@";;
 apk) apk add "$@";;
 pacman) pacman --noconfirm --needed -S "$@";;

@@ -48,16 +48,22 @@ internal class LinuxVpnUsers(
             chap.map { (name, off) -> Access(name, L2TP, name, off, "") } + pptpd.map { (name, off) -> Access(name, PPTP, name, off, "") }
     }
 
-    // a user is off where it is off on every server; its limit of rates is the one of its lines in the limits
+    // the addresses a user has alone in a tunnel, which a peer of WireGuard has in its allowed IPs; those other servers hand out change
+    // with each session, so they take no limit of rates
+    private fun List<Access>.places(): List<Pair<String, String>> = filter { it.server.startsWith("wireguard/") }.flatMap { access ->
+        access.address.split(',').map { it.trim() }.filter { it.endsWith("/32") || it.endsWith("/128") }.map { access.server.substringAfter('/') to it }
+    }
+
+    // a user is off where it is off on every server; its limit of rates is the one of its addresses
     private suspend fun users(): List<Item> {
-        val limited = limits.read().associateBy { it.user }
+        val limited = limits.read().associateBy { it.place }
         return accesses().groupBy { it.user }.map { (name, own) ->
             Item(
                 name,
                 linkedMapOf(
                     "name" to name, "disabled" to "${own.all { it.disabled }}", "servers" to own.joinToString(",") { it.server },
                     "addresses" to own.filter { it.address.isNotEmpty() }.joinToString(", ") { "${it.server.substringAfter('/')} ${it.address}" }, "password" to "",
-                    "rate-limit" to limited[name]?.let { "${vpnRate(it.up)}/${vpnRate(it.down)}" }.orEmpty(),
+                    "rate-limit" to own.places().firstNotNullOfOrNull(limited::get)?.let { "${vpnRate(it.up)}/${vpnRate(it.down)}" }.orEmpty(),
                 ),
             )
         }
@@ -92,9 +98,11 @@ internal class LinuxVpnUsers(
         if (!USER_NAME.matches(name)) throw DeviceException(ErrorCategory.ArgumentValue, "name: $name is not a value it takes")
         if (accesses().any { it.user == name }) throw DeviceException(ErrorCategory.ArgumentValue, "the host has a VPN user $name already")
         val chosen = chosen(values["servers"])
+        val rates = values["rate-limit"]?.ifEmpty { null }?.let { rates(it, chosen) }
         val password = values["password"].orEmpty().ifEmpty { if (EAP in chosen) ipsec.newSecret() else "" }
+        needed(password, chosen)
         for (server in chosen) give(name, server, values["disabled"].orEmpty(), password)
-        values["rate-limit"]?.ifEmpty { null }?.let { limit(name, owned(name), it) }
+        rates?.let { limit(name, owned(name), it) }
         return name
     }
 
@@ -103,10 +111,14 @@ internal class LinuxVpnUsers(
     private suspend fun set(id: String?, changes: Map<String, String?>) {
         val own = owned(id)
         val name = own.first().user
-        changes["servers"]?.let { servers ->
-            val chosen = chosen(servers)
+        val servers = changes["servers"]?.let { chosen(it) }
+        val rates = changes["rate-limit"]?.let { rates(it, servers ?: own.map { access -> access.server }) }
+        servers?.let { chosen ->
             val disabled = changes["disabled"] ?: if (own.all { it.disabled }) "yes" else ""
-            for (server in chosen - own.map { it.server }.toSet()) give(name, server, disabled, changes["password"].orEmpty())
+            val password = changes["password"].orEmpty()
+            val more = chosen - own.map { it.server }.toSet()
+            needed(password, more)
+            for (server in more) give(name, server, disabled, password)
             take(own.filter { it.server !in chosen })
         }
         val now = owned(id)
@@ -128,25 +140,31 @@ internal class LinuxVpnUsers(
             if (now.any { it.server == L2TP }) l2tp.setUser(name, password, null)
             if (now.any { it.server == PPTP }) pptp.setUser(name, password, null)
         }
-        changes["rate-limit"]?.let { limit(name, now, it) }
+        rates?.let { limit(name, now, it) }
     }
 
-    // the limit of rates on every address a user has alone in a tunnel, which a peer of WireGuard has in its allowed IPs; the addresses
-    // other servers hand out change with each session, so they take none
-    private suspend fun limit(name: String, own: List<Access>, text: String) {
-        val (up, down) = if (text.isEmpty()) 0L to 0L else vpnRates(text)
-        val lines = if (up == 0L && down == 0L) emptyList() else own.filter { it.server.startsWith("wireguard/") }.flatMap { access ->
-            access.address.split(',').map { it.trim() }.filter { it.endsWith("/32") || it.endsWith("/128") }.map { VpnLimit(name, access.server.substringAfter('/'), it, down, up) }
-        }
-        limits.set(name, lines)
+    // told before anything is changed, as the servers before the one that refuses would keep the user
+    private fun needed(password: String, servers: List<String>) {
+        if (password.isEmpty() && servers.any { it == OCSERV || it == L2TP || it == PPTP }) throw DeviceException(ErrorCategory.ArgumentValue, "password: a value is needed")
+    }
+
+    // read before anything is changed
+    private fun rates(text: String, servers: List<String>): Pair<Long, Long> {
+        val rates = if (text.isEmpty()) 0L to 0L else vpnRates(text)
+        if (rates != 0L to 0L && servers.none { it.startsWith("wireguard/") }) throw DeviceException(ErrorCategory.ArgumentValue, "a rate limit needs an address in a tunnel of WireGuard")
+        return rates
+    }
+
+    private suspend fun limit(name: String, own: List<Access>, rates: Pair<Long, Long>) {
+        val (up, down) = rates
+        val places = own.places()
+        limits.set(places, if (up == 0L && down == 0L) emptyList() else places.map { (device, address) -> VpnLimit(name, device, address, down, up) })
     }
 
     private suspend fun remove(ids: List<String>) {
         val all = accesses()
         ids.firstOrNull { id -> all.none { it.user == id } }?.let { throw DeviceException(ErrorCategory.MissingItem, "the host has no VPN user $it") }
-        val limited = limits.read().map { it.user }.toSet()
         take(all.filter { it.user in ids })
-        for (id in ids.filter { it in limited }) limits.set(id, emptyList())
     }
 
     // the configuration of each server a user is on, under the name of its server where there are several; for IKEv2 the server, login

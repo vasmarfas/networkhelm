@@ -7,6 +7,7 @@ import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.model.duration
 import com.vasmarfas.networkhelm.nettools.Ipv4
+import com.vasmarfas.networkhelm.nettools.Ipv6Address
 import com.vasmarfas.networkhelm.openwrt.quote
 import com.vasmarfas.networkhelm.ssh.SshSession
 
@@ -20,6 +21,7 @@ internal class LinuxVpnWireGuard(
     private val root: Root,
     private val tools: suspend () -> Set<String>,
     private val guard: LinuxGuard,
+    private val limits: LinuxVpnLimits,
     private val kind: WgKind = WIREGUARD,
 ) {
     private val nat = LinuxVpnNat(root, tools, guard)
@@ -126,6 +128,7 @@ internal class LinuxVpnWireGuard(
                 WgSource.Running -> "true"
             }
             root.masked(listOfNotNull(face.downLine().takeIf { face.name in host.live }, gone, "rm -rf ${quote("${kind.kept}/${face.name}")}").joinToString(" && "))
+            limits.drop(face.name)
         }
     }
 
@@ -284,15 +287,18 @@ internal class LinuxVpnWireGuard(
         val host = state()
         for ((face, keys) in ids.map(host::peer).groupBy({ it.first }, { it.second })) {
             val names = mutableListOf<String>()
+            val addresses = mutableListOf<String>()
             change(host, face) { file, _ ->
                 keys.fold(WgApply()) { apply, key ->
                     val part = face.peer(file, key) ?: throw DeviceException(ErrorCategory.MissingItem, "the host has no ${kind.title} peer ${face.id}/$key")
                     part.value("#Name")?.let { names += it }
                     val was = face.was(part)
+                    addresses += was.allowed
                     file.parts.remove(part)
                     apply + face.peerApply(file, was, null)
                 }
             }
+            limits.set(addresses.map { face.name to it }, emptyList())
             if (names.isNotEmpty()) root.masked("rm -f " + names.joinToString(" ") { "${quote("${kind.kept}/${face.name}/$it.key")} ${quote("${kind.kept}/${face.name}/$it.once")}" })
         }
     }
@@ -1088,12 +1094,12 @@ private fun checkSetting(field: String, value: String) {
     val valid = when (field) {
         "listen-port" -> value.toIntOrNull() in 1..65535
         "mtu" -> value.toIntOrNull() in 576..65535
-        "address" -> items(value).all(PREFIXED::matches)
+        "address" -> items(value).all { '/' in it && validNetwork(it) }
         "dns", "client-dns" -> items(value).all(HOST::matches)
         "table" -> TABLE.matches(value)
         "fwmark" -> FWMARK.matches(value)
         "client-endpoint" -> HOST.matches(value) || ENDPOINT.matches(value)
-        "client-allowed-ips" -> items(value).all(NETWORK::matches)
+        "client-allowed-ips" -> items(value).all(::validNetwork)
         "client-keepalive" -> value.toIntOrNull() in 0..65535
         in DISGUISE_LIMITS -> value.toIntOrNull() in DISGUISE_LIMITS.getValue(field)
         in HEADERS -> headerRange(value) != null
@@ -1103,6 +1109,9 @@ private fun checkSetting(field: String, value: String) {
     if (!valid) throw DeviceException(ErrorCategory.ArgumentValue, "$field: $value is not a value it takes")
 }
 
+// an address alone, or with the length of its network
+private fun validNetwork(text: String) = NETWORK.matches(text) && if (':' in text) Ipv6Address.parseWithPrefix(text) != null else Ipv4.parseSubnet(text) != null
+
 private fun checkPeer(field: String, value: String) {
     if (field == "public-key" || field == "preshared-key") {
         if (value != AUTO || field == "public-key") wgKey(field, value)
@@ -1110,7 +1119,7 @@ private fun checkPeer(field: String, value: String) {
     }
     val valid = when (field) {
         "name" -> value.length <= 64 && !value.startsWith(".") && value.none { it == '/' || it.isISOControl() }
-        "allowed-ips", "client-address", "client-allowed-ips" -> items(value).all(NETWORK::matches)
+        "allowed-ips", "client-address", "client-allowed-ips" -> items(value).all(::validNetwork)
         "endpoint", "client-endpoint" -> ENDPOINT.matches(value)
         "persistent-keepalive", "client-keepalive" -> value.toIntOrNull() in 0..65535
         "client-mtu" -> value.toIntOrNull() in 576..65535
@@ -1133,7 +1142,6 @@ private const val NO_OPENRC = "autostart: the host has neither systemd nor OpenR
 private val LIST = Regex("[,;\\s]+")
 private val BLANKS = Regex("\\s+")
 private val NAME = Regex("[A-Za-z0-9_.-]{1,15}")
-private val PREFIXED = Regex("[0-9A-Fa-f.:]+/\\d{1,3}")
 private val NETWORK = Regex("[0-9A-Fa-f.:]+(/\\d{1,3})?")
 private val HOST = Regex("[A-Za-z0-9.:-]+")
 private val ENDPOINT = Regex("(\\[[0-9A-Fa-f.:]+\\]|[A-Za-z0-9.-]+):\\d{1,5}")

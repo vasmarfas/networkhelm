@@ -43,7 +43,7 @@ class DhcpSetupViewTest {
         val commands = onNodeWithTag("dhcp-commands").text().lines()
         assertEquals("/ip pool add name=dhcp_pool1 ranges=192.0.2.2-192.0.2.254", commands[0])
         assertEquals("/ip dhcp-server network add address=192.0.2.0/24 gateway=192.0.2.1 dns-server=192.0.2.1", commands[1])
-        assertEquals("/ip dhcp-server add name=dhcp1 interface=bridge1 address-pool=dhcp_pool1 lease-time=30m", commands[2])
+        assertEquals("/ip dhcp-server add name=dhcp1 interface=bridge1 address-pool=dhcp_pool1 lease-time=30m disabled=no", commands[2])
         onNodeWithText("bridge1").performClick()
         onNodeWithText("loop").performClick()
         waitUntil(timeoutMillis = 5_000) { onNodeWithTag("dhcp-commands").text().isEmpty() }

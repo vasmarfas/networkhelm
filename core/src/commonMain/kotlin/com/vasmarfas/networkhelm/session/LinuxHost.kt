@@ -124,7 +124,8 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
         "system/clock" to HostTable(listOf("date", "time", "gmt-offset"), { listOf(Item("", clock())) }, settings = true),
         "system/process" to HostTable(listOf("pid", "user", "cpu", "memory", "vsz", "stat", "command"), ::processes, commands = SIGNALS.keys.toList(), run = ::signal),
         "system/service" to HostTable(
-            listOf("name", "enabled", "load", "status", "running", "disabled", "description"), ::services,
+            // a masked unit is crossed out in the list; in its form the box Enabled would read as started at boot
+            listOf("name", "enabled", "load", "status", "running", "description"), ::services,
             commands = listOf("start", "stop", "restart", "reload", "enable", "disable"), run = ::service, present = { "systemctl" in tools() || "rc-service" in tools() },
         ),
     ) + firewall.tables + packages.tables + storage.tables + logs.tables + vpn.tables + proxy.tables + docker.tables + proxmox.tables
@@ -374,9 +375,9 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
     }
 
     private suspend fun routeRows(v6: Boolean): List<Map<String, String>> = if (iproute()) {
-        json(if (v6) "ip -j -6 route show table all" else "ip -j route show table all").mapNotNull { it as? JsonObject }.map { route -> route.mapValues { plain(it.value) } }
+        json("ip -j ${if (v6) "-6" else "-4"} route show table all").mapNotNull { it as? JsonObject }.map { route -> route.mapValues { plain(it.value) } }
     } else {
-        output(if (v6) "ip -6 route show table all" else "ip route show table all").lines().map { it.trim().split(blanks) }.filter { it.isNotEmpty() && it[0].isNotEmpty() }.map { words ->
+        output("ip ${if (v6) "-6" else "-4"} route show table all").lines().map { it.trim().split(blanks) }.filter { it.isNotEmpty() && it[0].isNotEmpty() }.map { words ->
             val typed = words[0] in routeTypes
             val rest = words.drop(if (typed) 2 else 1)
             val named = rest.zipWithNext().filter { it.first in routeKeys }.associate { (key, value) -> routeKeys.getValue(key) to value }
@@ -631,12 +632,11 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
     private suspend fun status(): Map<String, String> {
         val parts = sections(
             *RESOURCE_COMMANDS,
-            "hostname", "uname -r", "systemd-detect-virt", "grep -m1 -i -E '^(model name|hardware|cpu model)' /proc/cpuinfo", "df -P -k", "cat /proc/mounts",
+            "hostname", "uname -r", "systemd-detect-virt", "grep -m1 -i -E '^(model name|hardware|cpu model)' /proc/cpuinfo", DISK_SIZES, "cat /proc/mounts",
             "ip route show default", "grep '^[[:space:]]*nameserver' /etc/resolv.conf", "ip -o addr show",
             "if command -v systemctl >/dev/null; then systemctl --failed --type=service --no-legend --plain --no-pager; else rc-status -a; fi 2>/dev/null || echo $UNAVAILABLE",
             counted("systemctl list-units --type=service --state=running --no-legend --plain --no-pager"),
-            "who 2>/dev/null || echo $UNAVAILABLE", "ps -eo pid=,user=,pcpu=,rss=,comm= --sort=-pcpu 2>/dev/null | head -n 5",
-            "ps -eo pid=,user=,pcpu=,rss=,comm= --sort=-rss 2>/dev/null | head -n 5",
+            "who 2>/dev/null || echo $UNAVAILABLE", busiest("pcpu"), busiest("rss"),
             "for z in /sys/class/thermal/thermal_zone*; do [ -r \$z/temp ] && echo \"\$(cat \$z/type) \$(cat \$z/temp)\"; done",
             counted("ss -H -tuln"),
             "for s in firewalld ufw nftables; do echo \"\$s \$(systemctl is-active \$s)\"; done", "[ -f /var/run/reboot-required ] && echo yes",
@@ -681,9 +681,12 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
             "systemctl list-unit-files --type=service --no-legend --plain --no-pager 2>/dev/null || echo $UNAVAILABLE",
         ) + List(2) { "" }
         if (UNAVAILABLE in units) throw DeviceException(ErrorCategory.Api, "systemctl list-units failed")
-        val states = files.lines().map { it.trim().split(blanks) }.filter { it.size >= 2 && it[0].endsWith(".service") }.associate { it[0] to it[1] }
+        val listed = files.lines().map { it.trim().split(blanks) }.filter { it.size >= 2 && it[0].endsWith(".service") }.associate { it[0] to it[1] }
         val loaded = units.lines().map { it.trim().split(blanks, limit = 5) }.filter { it.size >= 4 && it[0].endsWith(".service") && it[1] != "not-found" }
         val loadedNames = loaded.mapTo(HashSet()) { it[0] }
+        // the files name the template of an instance like wg-quick@wg0, never the instance
+        val instances = loadedNames.filter { '@' in it && it !in listed }
+        val states = if (instances.isEmpty()) listed else listed + instances.zip(ssh.exec("systemctl is-enabled ${instances.joinToString(" ", transform = ::quote)}").output.lines())
         val unloaded = states.filterKeys { name -> !name.endsWith("@.service") && name !in loadedNames }.filterValues { it != "alias" }
         return loaded.map { row ->
             Item(row[0], linkedMapOf(
@@ -730,7 +733,8 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
             names.joinToString(" && ") { name ->
                 when (command) {
                     "enable" -> "rc-update add $name default"
-                    "disable" -> "rc-update -a del $name"
+                    // -a fails over each runlevel the service is not in
+                    "disable" -> "{ rc-update -a del $name || ! rc-update show | grep -q '^ *$name |'; }"
                     else -> "rc-service $name $command"
                 }
             }
@@ -804,6 +808,9 @@ private const val UNAVAILABLE = "--nh-unavailable--"
 
 private fun counted(command: String) =
     "{ $command 2>/dev/null || echo $UNAVAILABLE; } | awk '/^$UNAVAILABLE$/{error=1} END{if(error) print \"$UNAVAILABLE\"; else print NR}'"
+
+// all but the session of the command itself: ps and the shell around it, a moment old, would head the list
+internal fun busiest(by: String) = "ps -N -s \$(ps -o sid= -p \$\$) -o pid=,user=,pcpu=,rss=,comm= --sort=-$by 2>/dev/null | head -n 5"
 
 private fun openRcStates(text: String) = text.lineSequence().filter { it.startsWith(" ") && '[' in it }.associate {
     it.trim().substringBefore(' ') to it.substringAfter('[').substringBefore(']').trim()

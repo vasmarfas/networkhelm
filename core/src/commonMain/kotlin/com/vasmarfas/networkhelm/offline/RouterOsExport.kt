@@ -30,7 +30,7 @@ fun parseExport(text: String): Config {
         val target = arguments.firstOrNull { '=' !in it || it.startsWith("[") }
         val values = values(arguments)
         when (command) {
-            "add" -> menu.add(values)
+            "add" -> menu.add(added(arguments))
             "set" -> if (target == null) menu.settings(values) else menu.set(selector(target), values)
             else -> if (target != null) menu.remove(selector(target))
         }
@@ -48,7 +48,7 @@ fun addsOf(text: String): List<Pair<MenuPath, Map<String, String>>> {
             path = menu
             words = rest
         }
-        if (words.firstOrNull() == "add") adds += (path ?: continue) to values(words.drop(1))
+        if (words.firstOrNull() == "add") adds += (path ?: continue) to added(words.drop(1))
     }
     return adds
 }
@@ -62,6 +62,11 @@ private fun menu(words: List<String>): Pair<MenuPath, List<String>>? {
 }
 
 private fun values(arguments: List<String>) = arguments.filter { '=' in it && !it.startsWith("[") }.associate { it.substringBefore('=') to it.substringAfter('=') }
+
+// blackhole of a route and fib of a routing table are words without a value
+private fun added(arguments: List<String>) = arguments.filter(SWITCH::matches).associateWith { "yes" } + values(arguments)
+
+private val SWITCH = Regex("[a-z][a-z0-9.-]*")
 
 private fun joined(text: String): List<String> {
     val lines = mutableListOf<String>()

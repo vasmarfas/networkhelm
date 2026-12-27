@@ -7,6 +7,7 @@ import networkhelm.app.shared.generated.resources.proxy_error_dante_privileged
 import networkhelm.app.shared.generated.resources.proxy_error_example_inbound
 import networkhelm.app.shared.generated.resources.proxy_error_inbound_exists
 import networkhelm.app.shared.generated.resources.proxy_error_inbound_port
+import networkhelm.app.shared.generated.resources.proxy_error_last_user
 import networkhelm.app.shared.generated.resources.proxy_error_link_scheme
 import networkhelm.app.shared.generated.resources.proxy_error_link_unreadable
 import networkhelm.app.shared.generated.resources.proxy_error_login_in_address
@@ -26,6 +27,7 @@ import networkhelm.app.shared.generated.resources.proxy_error_no_outbound
 import networkhelm.app.shared.generated.resources.proxy_error_no_target
 import networkhelm.app.shared.generated.resources.proxy_error_no_user
 import networkhelm.app.shared.generated.resources.proxy_error_not_on_path
+import networkhelm.app.shared.generated.resources.proxy_error_outbound_default
 import networkhelm.app.shared.generated.resources.proxy_error_outbound_exists
 import networkhelm.app.shared.generated.resources.proxy_error_outbound_named
 import networkhelm.app.shared.generated.resources.proxy_error_port_taken
@@ -35,6 +37,7 @@ import networkhelm.app.shared.generated.resources.proxy_error_sing_box_mlkem
 import networkhelm.app.shared.generated.resources.proxy_error_sing_box_mlkem_outbound
 import networkhelm.app.shared.generated.resources.proxy_error_squid_no_users
 import networkhelm.app.shared.generated.resources.proxy_error_squid_parent_password
+import networkhelm.app.shared.generated.resources.proxy_error_tiny_last_user
 import networkhelm.app.shared.generated.resources.proxy_error_tiny_password
 import networkhelm.app.shared.generated.resources.proxy_error_upstream_password
 import networkhelm.app.shared.generated.resources.proxy_error_user_exists
@@ -56,6 +59,8 @@ internal val proxyErrorTemplates: List<Pair<String, StringResource>> = listOf(
     "%1\$s is no JSON object" to Res.string.proxy_error_no_json,
     "%1\$s has no inbound %2\$s" to Res.string.proxy_error_no_inbound,
     "the app adds no users to an inbound of %1\$s" to Res.string.proxy_error_no_users_added,
+    "%1\$s is the last user of the inbound %2\$s, which would then let clients in without one: remove the inbound instead" to Res.string.proxy_error_last_user,
+    "%1\$s is the last user of tinyproxy, which would then serve anyone: fill in Allow first" to Res.string.proxy_error_tiny_last_user,
     "the app makes no link for an inbound of %1\$s" to Res.string.proxy_error_no_link,
     "the host made no key: %1\$s" to Res.string.proxy_error_no_key_made,
     "the method username needs user.privileged root: Dante reads /etc/shadow as that user" to Res.string.proxy_error_dante_privileged,
@@ -81,6 +86,7 @@ internal val proxyErrorTemplates: List<Pair<String, StringResource>> = listOf(
     "%1\$s has an outbound %2\$s already" to Res.string.proxy_error_outbound_exists,
     "%1\$s has no outbound %2\$s" to Res.string.proxy_error_no_outbound,
     "the outbound %1\$s is still named in the config: a rule, a chain or DNS goes through it" to Res.string.proxy_error_outbound_named,
+    "the outbound %1\$s is the default: make another one the default first" to Res.string.proxy_error_outbound_default,
     "a rule needs a domain, a geosite, a geoip, an ip or an inbound" to Res.string.proxy_error_rule_empty,
     "sing-box %1\$s leaves X25519MLKEM768 out of its Client Hello of Reality, and servers of Xray refuse such a client: make this outbound in Xray" to
         Res.string.proxy_error_sing_box_mlkem_outbound,
