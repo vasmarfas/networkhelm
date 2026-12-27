@@ -63,6 +63,7 @@ fun desktopServices(directory: File): Services {
     val vault = File(directory, "secrets")
     val secrets = FolderSecrets(vault) { KSafe(fileName = "routers", baseDir = vault) }
     val schemas = FileSchemaCache(File(directory, "schema"))
+    val store = desktopStore()
     return Services(
         storage,
         trust,
@@ -79,8 +80,9 @@ fun desktopServices(directory: File): Services {
         connectMacTelnet = { mac, user, pass, iface, encoding, radius, scope -> connectMacTelnetOnInterface(mac, user, pass, iface, encoding, scope, schemas, radius, storage) },
         connectTcp8291 = { host, port, user, pass, encoding, radius, scope -> connectNativeHost(host, port, user, pass, encoding, scope, radius, schemas, storage) },
         connectRomon = { host, port, user, pass, target, encoding, scope -> connectNativeHost(host, port, user, pass, encoding, scope, schemaCache = schemas, via = target) },
-        // only a Mac App Store build runs in the sandbox, and the store updates it itself
-        releases = if (System.getenv("APP_SANDBOX_CONTAINER_ID") == null) ::fetchReleases else null,
+        releases = ::fetchReleases,
+        store = store,
+        installer = if (store == null) desktopInstaller() else null,
         changelog = ::fetchChangelog,
         syncLock = syncLock(directory),
         syncFolder = ::bookmarkedFolder,
@@ -108,7 +110,7 @@ private fun webApp(): File? = System.getProperty("compose.application.resources.
     web.resolve("web.zip").takeIf(File::isFile) ?: web.takeIf { it.resolve("index.html").isFile }
 }
 
-private const val PORTABLE_DATA = "NetworkHelm data"
+internal const val PORTABLE_DATA = "NetworkHelm data"
 
 // On virtual X displays the GL driver can hang on exit even after Skia falls back to CPU rendering.
 internal fun softwareDisplay(env: Map<String, String>, devices: File): Boolean {

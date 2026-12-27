@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.ui.sync
 
+import com.vasmarfas.networkhelm.app.Access
 import com.vasmarfas.networkhelm.app.AppSettings
 import com.vasmarfas.networkhelm.app.SavedRouters
 import com.vasmarfas.networkhelm.app.Secrets
@@ -31,6 +32,8 @@ private val SECRETS: Map<String, (String, String) -> String> = mapOf(
 )
 
 private const val HASH_KEY = "sync/secret-hash"
+private const val SWITCH = "router.swos"
+private val swOs = JsonPrimitive(Access.SwOs.name)
 
 // the stores of the app as synchronisation sees them. Passwords and keys go only when the user lets them: the records file of each kind
 // holds a hash of the value under a key of the protected store, while the value goes from the protected store into the state and from a
@@ -62,6 +65,38 @@ internal class SyncStores(
     override val lasting = setOf("setting")
 
     override fun leftOut(kind: String) = kind in out || kind in SECRETS && !withSecrets
+
+    // old clients pass unknown kinds through. The tombstone retires the previous protocol on those clients.
+    override fun toState(records: List<Record>): List<Record> {
+        if (records.none { it.kind == "router" && (it.deleted || it.data["protocol"] == swOs) }) return records
+        return buildList {
+            for (record in records) when {
+                record.kind != "router" -> add(record)
+                record.deleted -> {
+                    add(record)
+                    add(record.copy(kind = SWITCH))
+                }
+                record.data["protocol"] == swOs -> {
+                    add(Record("router", record.id, record.hlc, deleted = true))
+                    add(record.copy(kind = SWITCH))
+                }
+                else -> add(record)
+            }
+        }
+    }
+
+    override fun fromState(records: List<Record>): List<Record> {
+        if (records.none { it.kind == SWITCH }) return records
+        val switches = records.filter { it.kind == SWITCH && it.data["protocol"] == swOs && !it.deleted }.associate { it.id to it.hlc }
+        return records.mapNotNull { record ->
+            when {
+                record.kind == "router" && record.deleted && switches[record.id] == record.hlc -> null
+                record.kind == SWITCH && record.deleted -> null
+                record.kind == SWITCH && record.data["protocol"] == swOs -> record.copy(kind = "router")
+                else -> record
+            }
+        }
+    }
 
     override suspend fun records(): List<Record> {
         routers.load()

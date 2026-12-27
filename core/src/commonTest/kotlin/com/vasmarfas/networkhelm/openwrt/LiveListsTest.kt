@@ -44,18 +44,28 @@ class LiveListsTest {
         )
 
         var before2512 = false
+        var readFailure: Int? = null
+        var missingData = false
+        var partial = false
+        var deniedWrite = false
+        var restart = 0
 
         override suspend fun call(obj: String, method: String, args: JsonObject): JsonObject {
             calls += "$obj $method $args"
             val answer = when ("$obj $method") {
                 "file read" -> {
+                    if (missingData) return JsonObject(emptyMap())
+                    readFailure?.let { throw UbusException(it) }
                     val data = files[args.getValue("path").jsonPrimitive.content] ?: throw UbusException(UbusStatus.NOT_FOUND)
+                    if (partial) return JsonObject(mapOf("data" to JsonPrimitive(data.take(2)), "size" to JsonPrimitive(data.length)))
                     return JsonObject(mapOf("data" to JsonPrimitive(data)))
                 }
                 "file write" -> {
+                    if (deniedWrite) throw UbusException(UbusStatus.PERMISSION_DENIED)
                     files[args.getValue("path").jsonPrimitive.content] = args.getValue("data").jsonPrimitive.content
                     "{}"
                 }
+                "rc init" -> """{"code":$restart}"""
                 "file exec" -> {
                     val params = args["params"].toString()
                     val stdout = when {
@@ -242,6 +252,56 @@ class LiveListsTest {
         assertTrue(router.calls.last().startsWith("rc init {\"name\":\"cron\""), router.calls.last())
         val split = assertFailsWith<DeviceException> { lists.add(scheduler, mapOf("command" to "logger a\n* * * * * reboot")) }
         assertEquals(ErrorCategory.ArgumentValue, split.category)
+    }
+
+    @Test
+    fun anUnreadableFileIsNeverTreatedAsAnEmptyOne() = runTest {
+        val cron = MenuPath.parse("status/scheduler")
+        val keys = MenuPath.parse("status/ssh-keys")
+        for (status in listOf(UbusStatus.NOT_SUPPORTED, UbusStatus.PERMISSION_DENIED, UbusStatus.TIMEOUT)) {
+            router.readFailure = status
+            assertEquals(status, assertFailsWith<UbusException> { lists.add(cron, mapOf("command" to "true")) }.status)
+            assertEquals(status, assertFailsWith<UbusException> { lists.remove(keys, listOf("a")) }.status)
+        }
+        router.missingData = true
+        assertFailsWith<DeviceException> { lists.add(cron, mapOf("command" to "true")) }
+        assertFailsWith<DeviceException> { lists.add(keys, mapOf("key" to "ssh-ed25519 AAAA test")) }
+        router.missingData = false
+        router.readFailure = null
+        router.partial = true
+        assertFailsWith<DeviceException> { lists.add(cron, mapOf("command" to "true")) }
+        assertFalse(router.calls.any { it.startsWith("file write") })
+        router.partial = false
+        router.deniedWrite = true
+        assertEquals(UbusStatus.PERMISSION_DENIED, assertFailsWith<UbusException> { lists.add(cron, mapOf("command" to "true")) }.status)
+        assertFalse(router.calls.any { it.startsWith("rc init") })
+    }
+
+    @Test
+    fun lineBreaksAndCommentsCannotTurnAnEditIntoAnotherEntry() = runTest {
+        val cron = MenuPath.parse("status/scheduler")
+        for (minute in listOf("#", "A=B", "\r", "5 5")) {
+            assertFailsWith<DeviceException> { lists.add(cron, mapOf("minute" to minute, "command" to "true")) }
+        }
+        assertFailsWith<DeviceException> { lists.add(cron, mapOf("command" to "true\r* * * * * true")) }
+        val keys = MenuPath.parse("status/ssh-keys")
+        assertFailsWith<DeviceException> { lists.add(keys, mapOf("key" to "ssh-ed25519 AAAA\rssh-ed25519 BBBB")) }
+        assertFalse(router.calls.any { it.startsWith("file write") })
+    }
+
+    @Test
+    fun duplicateKeysHaveSeparateIdsAndARejectedRestartIsReported() = runTest {
+        val keys = MenuPath.parse("status/ssh-keys")
+        val file = "/etc/dropbear/authorized_keys"
+        val key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f laptop"
+        val before = "$key\n\n# reserved\n"
+        router.files[file] = before
+        val second = lists.add(keys, mapOf("key" to key))
+        assertEquals("$key #2", second)
+        lists.remove(keys, listOf(second))
+        assertEquals(before, router.files[file])
+        router.restart = 1
+        assertFailsWith<DeviceException> { lists.add(MenuPath.parse("status/scheduler"), mapOf("command" to "true")) }
     }
 
     @Test

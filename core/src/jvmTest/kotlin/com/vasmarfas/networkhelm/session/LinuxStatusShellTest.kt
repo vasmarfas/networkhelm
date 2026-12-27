@@ -27,11 +27,15 @@ class LinuxStatusShellTest {
     // a df that asks the shares waits here as for a server that is gone
     @Test
     fun aShareThatDoesNotAnswerLeavesTheSizesOfTheLocalDisks() {
+        val sh = if (System.getProperty("os.name").startsWith("Windows")) File(System.getenv("ProgramFiles"), "Git/bin/sh.exe").path else "sh"
+        assumeTrue("sh or timeout is unavailable", runCatching { ProcessBuilder(sh, "-c", "PATH=/usr/bin:/bin; command -v timeout >/dev/null").start().waitFor() == 0 }.getOrDefault(false))
         val folder = createTempDirectory("nh-df").toFile()
         try {
             fun sizes(df: String): String {
                 File(folder, "df").apply { writeText("#!/bin/sh\n$df\n") }.setExecutable(true)
-                return output("PATH=$folder:\$PATH; $DISK_SIZES")
+                val process = ProcessBuilder(sh, "-s").directory(folder).start()
+                process.outputStream.bufferedWriter().use { it.write("PATH=.:/usr/bin:/bin\n$DISK_SIZES\n") }
+                return process.inputStream.bufferedReader().use { it.readText() }
             }
             assertEquals("-P -k\n", sizes("echo \"\$*\""))
             assertEquals("-P -k -l\n", sizes("[ \"\$*\" != '-P -k' ] || exec sleep 60; echo \"\$*\""))

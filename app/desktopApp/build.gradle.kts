@@ -385,11 +385,21 @@ tasks.register("packagePortableZip") {
     val image = layout.buildDirectory.dir("compose/binaries/main/app/NetworkHelm").get().asFile
     val name = "NetworkHelm-${rootProject.extra["appVersionName"]}$flavor-portable.zip"
     val output = layout.buildDirectory.file("compose/binaries/main/portable/$name").get().asFile
+    val auth = javaToolchains.launcherFor(jetBrainsRuntime).map { it.metadata.installationPath.file("jmods/jdk.security.auth.jmod") }
+    inputs.file(auth)
     inputs.dir(image)
     outputs.file(output)
     doLast {
         val times = StringBuilder()
         val app = image.resolve("app")
+        ZipFile(auth.get().asFile).use { module ->
+            val jaas = module.getEntry("lib/jaas.dll") ?: module.getEntry("bin/jaas.dll") ?: error("Missing jaas.dll in jdk.security.auth")
+            module.getInputStream(jaas).use {
+                check(it.readBytes().contentEquals(image.resolve("runtime/bin/jaas.dll").readBytes())) {
+                    "Packaged jaas.dll differs from jdk.security.auth"
+                }
+            }
+        }
         ZipOutputStream(output.outputStream().buffered()).use { zip ->
             for (file in image.walkTopDown().sortedBy { it.path }) {
                 val path = file.relativeTo(image.parentFile).invariantSeparatorsPath
@@ -1131,9 +1141,10 @@ compose.desktop {
         // object headers of 8 bytes instead of 12. Java 17 of the legacy build has no such option, and appCds writes its archives with the same options
         if (!legacy) jvmArgs("-XX:+UseCompactObjectHeaders")
         // Windows 7 and 8 have no Direct3D 12; Skia draws in memory and Java2D puts the picture on the window, no OpenGL driver involved
-        if (legacy) jvmArgs("-Dskiko.renderApi=SOFTWARE_COMPAT")
+        if (legacy) jvmArgs("-Dskiko.renderApi=SOFTWARE_COMPAT", "-Dnetworkhelm.legacy=true")
         if (macAppStore) {
             jvmArgs(
+                "-Dnetworkhelm.store=apple",
                 "-Djna.boot.library.path=\$APPDIR/resources",
                 "-Djna.nounpack=true",
                 "-Dcom.dokar.quickjs.library.path=\$APPDIR/resources",

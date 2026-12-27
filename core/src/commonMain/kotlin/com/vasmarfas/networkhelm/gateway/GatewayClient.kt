@@ -10,12 +10,14 @@ import com.vasmarfas.networkhelm.model.LinkState
 import com.vasmarfas.networkhelm.model.ListEvent
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.MenuSchema
+import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.openwrt.OpenWrtLogin
 import com.vasmarfas.networkhelm.openwrt.OpenWrtPanels
 import com.vasmarfas.networkhelm.packs.NativeMenu
 import com.vasmarfas.networkhelm.packs.Pack
 import com.vasmarfas.networkhelm.routeros.RouterComments
 import com.vasmarfas.networkhelm.routeros.RouterOsLogin
+import com.vasmarfas.networkhelm.session.ConnectionPage
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.Login
 import com.vasmarfas.networkhelm.session.SafeMode
@@ -37,8 +39,11 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -257,8 +262,10 @@ class GatewayClient(private val wire: Wire, internal val scope: CoroutineScope) 
 
 class RemoteDeviceSession internal constructor(private val client: GatewayClient, opened: Opened) : DeviceSession {
     private val session = opened.session
+    private val toolsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     override val device = opened.device
     override val capabilities = opened.capabilities
+    override val structure: Flow<Unit> get() = if (device.platform == Platform.Ssh) toolsChanged else emptyFlow()
 
     override val routerComments = if (!opened.comments) null else object : RouterComments {
         override suspend fun read(path: String) =
@@ -294,8 +301,11 @@ class RemoteDeviceSession internal constructor(private val client: GatewayClient
     override suspend fun move(path: MenuPath, ids: List<String>, before: String?) =
         client.call(Request.Move(session, path, ids, before), Unit.serializer())
 
-    override fun run(path: MenuPath, command: String, arguments: Map<String, String>) =
-        client.stream(Request.Run(session, path, command, arguments), Item.serializer())
+    override fun run(path: MenuPath, command: String, arguments: Map<String, String>): Flow<Item> {
+        val result = client.stream(Request.Run(session, path, command, arguments), Item.serializer())
+        if (device.platform != Platform.Ssh || path != ConnectionPage.path || (command != "install" && command != "install-tools")) return result
+        return result.onCompletion { if (it == null) toolsChanged.tryEmit(Unit) }
+    }
 
     override suspend fun export(path: MenuPath) = client.call(Request.Export(session, path), String.serializer())
 

@@ -13,6 +13,7 @@ import com.vasmarfas.networkhelm.transport.TrustKind
 import com.vasmarfas.networkhelm.transport.TrustStore
 import com.vasmarfas.networkhelm.transport.Trusted
 import com.vasmarfas.networkhelm.ui.sync.bookmarkedFolder
+import com.vasmarfas.networkhelm.update.fetchReleaseList
 import eu.anifantakis.lib.ksafe.KSafe
 import platform.Foundation.NSUserDefaults
 
@@ -20,7 +21,10 @@ import platform.Foundation.NSUserDefaults
 // of Apple; until Info.plist says the app has it, they stay hidden
 fun iosServices(): Services {
     val broadcasts = hostOps()?.broadcasts == true
-    val storage = DefaultsStorage()
+    val defaults = NSUserDefaults.standardUserDefaults
+    val storage = ProfileFiles(IosFiles(), defaults::stringForKey, defaults::removeObjectForKey) {
+        defaults.dictionaryRepresentation().keys.filterIsInstance<String>()
+    }
     return Services(
         storage,
         DefaultsTrustStore(),
@@ -34,19 +38,13 @@ fun iosServices(): Services {
             null
         },
         typedMac = broadcasts,
+        releases = ::fetchReleaseList,
+        store = Store.Apple,
         syncFolder = ::bookmarkedFolder,
         connect = { login, trust, scope -> connectWithSsh(login, trust, scope, native = login.nativeSide(scope)) },
         connectTcp8291 = { host, port, user, pass, encoding, radius, scope -> connectNativeHost(host, port, user, pass, encoding, scope, radius, known = storage) },
         connectRomon = { host, port, user, pass, target, encoding, scope -> connectNativeHost(host, port, user, pass, encoding, scope, via = target) },
     )
-}
-
-private class DefaultsStorage : Storage {
-    private val defaults = NSUserDefaults.standardUserDefaults
-
-    override suspend fun read(name: String): String? = defaults.stringForKey(name)
-
-    override suspend fun write(name: String, text: String) = defaults.setObject(text, name)
 }
 
 // fingerprints of certificates and host keys are public, so UserDefaults is enough

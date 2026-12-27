@@ -17,7 +17,8 @@
             { "title": "MACsec", "path": "interface/macsec" },
             { "title": "MACVLAN", "path": "interface/macvlan", "since": "7.12" },
             { "title": "Bonding", "path": "interface/bonding" },
-            { "title": "LTE", "path": "interface/lte" }
+            { "title": "LTE", "path": "interface/lte" },
+            { "title": "LTE APNs", "path": "interface/lte/apn" }
         ]
     },
     "paths": {
@@ -173,13 +174,55 @@
             "form": "bonding"
         },
         "interface/lte": {
-            "columns": ["name", "type", "mtu", "apn-profiles", "tx-bits-per-second", "rx-bits-per-second"],
-            "readonly": ["type", "running", "tx-bits-per-second", "rx-bits-per-second"],
+            "columns": [
+                "name", "status", "current-operator", "data-class", "primary-band", "rsrp", "rsrq", "sinr", "rssi",
+                "tx-bits-per-second", "rx-bits-per-second", "session-uptime", "current-cellid", "apn-profiles", "mtu"
+            ],
+            "readonly": [
+                "type", "running", "mac-address", "status", "current-operator", "data-class", "primary-band", "rsrp", "rsrq", "sinr", "rssi",
+                "tx-bits-per-second", "rx-bits-per-second", "session-uptime", "current-cellid", "phy-cellid", "enb-id", "sector-id", "ca-band", "model"
+            ],
+            "labels": {
+                "current-operator": "Operator", "data-class": "Network", "current-cellid": "Cell ID", "phy-cellid": "Physical Cell ID",
+                "enb-id": "eNB ID", "sector-id": "Sector ID", "rsrp": "RSRP", "rsrq": "RSRQ", "sinr": "SINR", "rssi": "RSSI",
+                "ca-band": "CA Band", "imei": "IMEI", "imsi": "IMSI", "iccid": "ICCID", "cqi": "CQI", "ri": "RI", "mcs": "MCS",
+                "dl-modulation": "DL Modulation", "ul-modulation": "UL Modulation", "apn-profiles": "APN Profiles"
+            },
             "join": "interface",
+            "form": "lte",
             "monitor": { "command": "interface/monitor-traffic", "argument": "interface" }
+        },
+        "interface/lte/apn": {
+            "columns": ["name", "apn", "use-network-apn", "ip-type", "add-default-route", "default-route-distance", "use-peer-dns", "passthrough-interface"]
         }
     },
     "forms": {
+        "lte": {
+            "tabs": [
+                {
+                    "title": "General",
+                    "fields": ["name", "mtu", "mac-address", "apn-profiles", "network-mode", "band", "nr-band", "allow-roaming", "operator", "pin", "modem-init"]
+                },
+                {
+                    "title": "Status",
+                    "readonly": true,
+                    "monitor": { "command": "interface/lte/monitor", "argument": "numbers" },
+                    "fields": [
+                        "status", "current-operator", "data-class", "session-uptime", "-",
+                        "rsrp", "rsrq", "sinr", "rssi", "primary-band", "ca-band", "earfcn", "phy-cellid", "current-cellid", "enb-id", "sector-id", "-",
+                        "dl-modulation", "ul-modulation", "cqi", "ri", "mcs", "-", "manufacturer", "model", "revision", "imei", "imsi", "iccid"
+                    ]
+                },
+                {
+                    "title": "Traffic",
+                    "readonly": true,
+                    "path": "interface",
+                    "fields": ["tx-bits-per-second", "rx-bits-per-second", "tx-packets-per-second", "rx-packets-per-second", "-", "tx-byte", "rx-byte", "tx-packet", "rx-packet", "tx-drop", "rx-drop", "tx-error", "rx-error"],
+                    "monitor": { "command": "interface/monitor-traffic", "argument": "interface" },
+                    "chart": true
+                }
+            ]
+        },
         "cable-test": {
             "tabs": [
                 { "title": "General", "fields": ["numbers", "duration", "once"] }

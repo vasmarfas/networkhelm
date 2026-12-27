@@ -24,6 +24,7 @@ import com.vasmarfas.networkhelm.session.SafeMode
 import com.vasmarfas.networkhelm.session.Stage
 import com.vasmarfas.networkhelm.session.polled
 import com.vasmarfas.networkhelm.session.present
+import com.vasmarfas.networkhelm.session.retryHttpReads
 import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.TrustPolicy
@@ -105,6 +106,10 @@ class PfsenseSession(
     override val ssh: SshSession? = null
 
     private val unapplied = MutableStateFlow(emptyMap<String, Int>())
+    private val writing = Mutex()
+    private val shown = mutableMapOf<Endpoint, MutableMap<String, Item>>()
+    private val used = mutableSetOf<Pair<Endpoint, String>>()
+    private var revision = 0L
     private val edits = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     override val safeMode: SafeMode = Apply()
 
@@ -140,53 +145,77 @@ class PfsenseSession(
         return present { calls { api.call("GET", endpoint.many, mapOf("limit" to "1"), null) } }
     }
 
-    override fun watch(path: MenuPath, filter: Filter?, properties: List<String>?): Flow<ListEvent> = if (path == RESOURCE) {
-        flow { emitAll(polled(pollInterval) { listOf(Item("", calls { resource() })) }) }
-    } else {
-        flow {
+    override fun watch(path: MenuPath, filter: Filter?, properties: List<String>?): Flow<ListEvent> = flow {
+        if (path == RESOURCE) {
+            emitAll(polled(pollInterval) { listOf(Item("", calls { resource() })) })
+        } else {
             val endpoint = endpoint(path)
-            emitAll(polled(if (endpoint.writable) configInterval else pollInterval, edits) { calls { rows(endpoint) }.filter { filter?.matches(it) != false } })
+            emitAll(polled(if (endpoint.writable) configInterval else pollInterval, edits) { calls { table(endpoint) }.filter { filter?.matches(it) != false } })
         }
-    }
+    }.retryHttpReads()
 
     override suspend fun get(path: MenuPath, id: String?, properties: List<String>?): Item? = calls {
-        if (path == RESOURCE) Item("", resource()) else rows(endpoint(path)).firstOrNull { id == null || it.id == id }
+        if (path == RESOURCE) Item("", resource()) else table(endpoint(path)).firstOrNull { id == null || it.id == id }
     }
 
     override suspend fun count(path: MenuPath, filter: Filter?): Int = calls { rows(endpoint(path)).count { filter?.matches(it) != false } }
 
-    override suspend fun add(path: MenuPath, values: Map<String, String>): String = calls {
+    override suspend fun add(path: MenuPath, values: Map<String, String>): String = changing {
         val endpoint = model(path)
-        val made = api.call("POST", endpoint.one.orEmpty(), emptyMap(), JsonObject(body(endpoint, values))) as? JsonObject
+        val made = api.call("POST", endpoint.one.orEmpty(), emptyMap(), JsonObject(body(endpoint, values - "id"))) as? JsonObject
         edited(endpoint)
-        made?.get("id")?.let(::flat) ?: throw DeviceException(ErrorCategory.Api, "${endpoint.one} named no new element")
+        val number = made?.get("id")?.let(::flat) ?: throw DeviceException(ErrorCategory.Api, "${endpoint.one} named no new element")
+        if (number.toIntOrNull() == null) return@changing number
+        val added = Item(reserve(endpoint, number), (made - "id").mapValues { flat(it.value) }.ifEmpty { values - "id" })
+        shown.getOrPut(endpoint) { mutableMapOf() }[number] = added
+        added.id
     }
 
     override suspend fun set(path: MenuPath, id: String?, changes: Map<String, String?>) {
-        calls {
+        changing {
             val endpoint = model(path)
             val element = id ?: throw DeviceException(ErrorCategory.MissingItem, "$path holds elements, not settings")
-            api.call("PATCH", endpoint.one.orEmpty(), emptyMap(), JsonObject(mapOf("id" to id(element)) + body(endpoint, changes)))
+            if (changes.keys == setOf("id")) throw DeviceException(ErrorCategory.ArgumentValue, "The id of a pfSense entry is read only")
+            val fields = body(endpoint, changes - "id")
+            checkRows(endpoint, listOf(element))
+            val number = position(element)
+            val saved = api.call("PATCH", endpoint.one.orEmpty(), emptyMap(), JsonObject(mapOf("id" to id(number)) + fields)) as? JsonObject
+            shown[endpoint]?.let { table ->
+                val old = table[number] ?: return@let
+                val values = (fields + (saved.orEmpty() - "id")).mapValues { flat(it.value) }
+                table[number] = old.copy(values = old.values + values)
+            }
             edited(endpoint)
         }
     }
 
     // the last first, as an id is the place of its element and those after it move up when it goes
     override suspend fun remove(path: MenuPath, ids: List<String>) {
-        calls {
+        changing {
             val endpoint = model(path)
-            for (id in ids.sortedByDescending { it.toIntOrNull() ?: 0 }) api.call("DELETE", endpoint.one.orEmpty(), mapOf("id" to id), null)
-            edited(endpoint)
+            checkRows(endpoint, ids)
+            var removed = false
+            try {
+                for (id in deleteOrder(ids)) {
+                    api.call("DELETE", endpoint.one.orEmpty(), mapOf("id" to id), null)
+                    shown[endpoint]?.remove(id)
+                    removed = true
+                }
+            } finally {
+                if (removed) edited(endpoint)
+            }
         }
     }
 
     override suspend fun move(path: MenuPath, ids: List<String>, before: String?) {
-        calls {
+        changing {
             val endpoint = model(path)
             val element = ids.singleOrNull() ?: throw DeviceException(ErrorCategory.Unsupported, "pfSense moves one element at a time")
-            val count = rows(endpoint).size
-            val from = element.toIntOrNull() ?: throw DeviceException(ErrorCategory.MissingItem, "$element is no place in $path")
-            val target = before?.toIntOrNull()?.let { if (it > from) it - 1 else it } ?: (count - 1)
+            val list = numbered(endpoint)
+            fun index(key: String) = position(key).toIntOrNull()?.takeIf { it in list.indices && list.any { row -> row.id == key } }
+                ?: throw DeviceException(ErrorCategory.MissingItem, "$key is no place in $path")
+            val from = index(element)
+            val target = before?.let { index(it) }?.let { if (it > from) it - 1 else it } ?: list.lastIndex
             api.call("PATCH", endpoint.one.orEmpty(), emptyMap(), JsonObject(mapOf("id" to JsonPrimitive(from), "placement" to JsonPrimitive(target))))
             edited(endpoint)
         }
@@ -205,6 +234,37 @@ class PfsenseSession(
     private fun endpoint(path: MenuPath) = endpoints.firstOrNull { it.path == path } ?: throw DeviceException(ErrorCategory.MissingItem, "the app knows no list of pfSense at $path")
 
     private fun model(path: MenuPath) = endpoint(path).takeIf { it.writable } ?: throw DeviceException(ErrorCategory.Unsupported, "$path of pfSense is read only")
+
+    private suspend fun table(endpoint: Endpoint) =
+        if (endpoint.writable) writing.withLock { numbered(endpoint) } else rows(endpoint)
+
+    // a number belongs to the row the window saw, even when another rule takes its place
+    private fun reserve(endpoint: Endpoint, number: String) = if (used.add(endpoint to number)) number else "$number@nh${++revision}"
+
+    private suspend fun numbered(endpoint: Endpoint): List<Item> {
+        val previous = shown[endpoint]
+        val current = mutableMapOf<String, Item>()
+        val list = rows(endpoint).map { row ->
+            if (row.id in current || numberedId.matches(row.id)) throw DeviceException(ErrorCategory.Api, "Ambiguous id in ${endpoint.path}: ${row.id}")
+            if (row.id.toIntOrNull() == null) return@map row
+            val prior = previous?.get(row.id)
+            val tracker = row["tracker"]?.takeUnless { it.isBlank() || it == "0" }
+            val same = prior != null && (prior.values == row.values || tracker != null && tracker == prior["tracker"])
+            val key = prior?.id?.takeIf { same } ?: reserve(endpoint, row.id)
+            (if (key == row.id) row else row.copy(id = key)).also { current[row.id] = it }
+        }
+        shown[endpoint] = current
+        return list
+    }
+
+    private suspend fun checkRows(endpoint: Endpoint, ids: List<String>) {
+        if (ids.isEmpty() || endpoint !in shown && ids.none { position(it) != it }) return
+        val current = numbered(endpoint).mapTo(mutableSetOf()) { it.id }
+        if (!current.containsAll(ids)) {
+            edits.tryEmit(Unit)
+            throw DeviceException(ErrorCategory.MissingItem, "The pfSense list ${endpoint.path} changed. Select the rows again.")
+        }
+    }
 
     private suspend fun rows(endpoint: Endpoint): List<Item> {
         val data = api.call("GET", endpoint.many, emptyMap(), null) as? JsonArray ?: return emptyList()
@@ -271,6 +331,8 @@ class PfsenseSession(
         edits.tryEmit(Unit)
     }
 
+    private suspend fun <T> changing(block: suspend () -> T) = writing.withLock { calls(block) }
+
     private suspend fun <T> calls(block: suspend () -> T): T = try {
         block()
     } catch (e: CancellationException) {
@@ -286,10 +348,18 @@ class PfsenseSession(
 
         override val actions: Flow<Int> = unapplied.map { it.values.sum() }
 
-        override suspend fun enter(): Boolean = calls {
-            for (apply in unapplied.value.keys) api.call("POST", apply, emptyMap(), JsonObject(emptyMap()))
-            unapplied.value = emptyMap()
-            edits.tryEmit(Unit)
+        override suspend fun enter(): Boolean = changing {
+            try {
+                for (apply in unapplied.value.keys) {
+                    val result = api.call("POST", apply, emptyMap(), JsonObject(emptyMap()))
+                    if (((result as? JsonObject)?.get("applied") as? JsonPrimitive)?.booleanOrNull == false) {
+                        throw DeviceException(ErrorCategory.Api, "pfSense did not apply $apply")
+                    }
+                    unapplied.update { it - apply }
+                }
+            } finally {
+                edits.tryEmit(Unit)
+            }
             true
         }
 
@@ -315,7 +385,7 @@ internal fun argument(name: String, property: JsonObject): Argument {
     val type = (property["type"] as? JsonPrimitive)?.contentOrNull
     val items = property["items"] as? JsonObject
     val choices = ((property["enum"] ?: items?.get("enum")) as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
-    val readOnly = (property["readOnly"] as? JsonPrimitive)?.booleanOrNull == true
+    val readOnly = name == "id" || (property["readOnly"] as? JsonPrimitive)?.booleanOrNull == true
     val valueType = when {
         type == "boolean" -> ValueType.YesNo
         type == "integer" -> ValueType.Integer((property["minimum"] as? JsonPrimitive)?.longOrNull, (property["maximum"] as? JsonPrimitive)?.longOrNull)
@@ -336,6 +406,10 @@ private fun typed(property: JsonObject?, value: String?): JsonElement = when {
 }
 
 private fun id(text: String): JsonElement = text.toLongOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(text)
+
+private val numberedId = Regex("""(\d+)@nh\d+""")
+private fun position(id: String) = numberedId.matchEntire(id)?.groupValues?.get(1) ?: id
+private fun deleteOrder(ids: List<String>) = ids.map(::position).distinct().sortedByDescending { it.toIntOrNull() ?: 0 }
 
 private fun flat(value: JsonElement): String = when (value) {
     is JsonPrimitive -> value.contentOrNull.orEmpty()
@@ -373,11 +447,11 @@ suspend fun connectPfsense(login: PfsenseLogin, trust: TrustPolicy): PfsenseSess
 fun pfsenseCurl(address: String, path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String, String?>, models: Map<String, JsonObject>? = null): String? {
     val endpoint = endpoints.firstOrNull { it.path == path && it.writable } ?: return null
     val one = endpoint.one.orEmpty()
-    val body = JsonObject(values.mapValues { (name, value) -> typed(models?.get(one)?.get(name) as? JsonObject, value) })
+    val body = JsonObject((values - "id").mapValues { (name, value) -> typed(models?.get(one)?.get(name) as? JsonObject, value) })
     return when (kind) {
         EditKind.Add -> curl(address, "POST", one, body)
-        EditKind.Set -> ids.joinToString("\n") { curl(address, "PATCH", one, JsonObject(mapOf("id" to id(it)) + body)) }
-        EditKind.Remove -> ids.sortedByDescending { it.toIntOrNull() ?: 0 }.joinToString("\n") { curl(address, "DELETE", "$one?id=$it", null) }
+        EditKind.Set -> ids.joinToString("\n") { curl(address, "PATCH", one, JsonObject(mapOf("id" to id(position(it))) + body)) }
+        EditKind.Remove -> deleteOrder(ids).joinToString("\n") { curl(address, "DELETE", "$one?id=$it", null) }
         EditKind.Move -> null
     }
 }
@@ -388,11 +462,11 @@ private fun curl(address: String, method: String, endpoint: String, body: JsonOb
 
 fun pfsenseCall(path: MenuPath, kind: EditKind, ids: List<String>, values: Map<String, String?>): String {
     val endpoint = endpoints.firstOrNull { it.path == path && it.writable } ?: return "# $path ${kind.name.lowercase()} " + ids.joinToString(",")
-    val body = JsonObject(values.mapValues { (_, value) -> value?.let(::JsonPrimitive) ?: JsonNull })
+    val body = JsonObject((values - "id").mapValues { (_, value) -> value?.let(::JsonPrimitive) ?: JsonNull })
     return when (kind) {
         EditKind.Add -> "POST /api/v2/${endpoint.one} $body"
-        EditKind.Set -> ids.joinToString("\n") { "PATCH /api/v2/${endpoint.one} ${JsonObject(mapOf("id" to id(it)) + body)}" }
-        EditKind.Remove -> ids.joinToString("\n") { "DELETE /api/v2/${endpoint.one}?id=$it" }
+        EditKind.Set -> ids.joinToString("\n") { "PATCH /api/v2/${endpoint.one} ${JsonObject(mapOf("id" to id(position(it))) + body)}" }
+        EditKind.Remove -> deleteOrder(ids).joinToString("\n") { "DELETE /api/v2/${endpoint.one}?id=$it" }
         EditKind.Move -> "# ${endpoint.path}: moved by placement"
     }
 }

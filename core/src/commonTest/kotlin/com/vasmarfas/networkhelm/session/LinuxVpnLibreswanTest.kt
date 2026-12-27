@@ -126,7 +126,7 @@ class LinuxVpnLibreswanTest {
         assertTrue("AUTHENTICATION_FAILED" in failed.message.orEmpty(), failed.message)
         val (up, down) = host.ran.takeLast(2)
         assertEquals("ipsec up 'office' >&2", up)
-        assertEquals("kill 4242; [ ! -e '/tmp/networkhelm-vpn.Ab12Cd/armed' ] || sh -c 'rm \"\$1/armed\" && rm -rf \"\$1\" && { ipsec down '\\''office'\\''; }' restore '/tmp/networkhelm-vpn.Ab12Cd'", down)
+        assertEquals("kill 4242; sh -c 'rm \"\$1/armed\" || exit 75; rm -rf \"\$1\" && { ipsec down '\\''office'\\''; }' restore '/tmp/networkhelm-vpn.Ab12Cd'", down)
     }
 
     // strongSwan of Debian brings an ipsec of its own, which the overview does not take for Libreswan

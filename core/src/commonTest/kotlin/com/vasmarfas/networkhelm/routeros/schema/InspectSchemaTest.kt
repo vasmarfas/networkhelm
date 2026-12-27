@@ -1,6 +1,8 @@
 package com.vasmarfas.networkhelm.routeros.schema
 
 import com.vasmarfas.networkhelm.model.Argument
+import com.vasmarfas.networkhelm.model.DeviceException
+import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.NodeKind
 import com.vasmarfas.networkhelm.model.ValueType
@@ -18,6 +20,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -67,6 +70,30 @@ class InspectSchemaTest {
     )
 
     @Test
+    fun buildingAWindowNeedsOnlyTheChildrenOfItsMenu() = runTest {
+        val router = Router(mapOf("child:ip,address" to child("self dir address", "child cmd print", "child cmd get")))
+        val schema = InspectSchema(router, MemorySchemaCache(), "7.24.8")
+        val path = MenuPath.parse("ip/address")
+        assertEquals(listOf("print", "get"), schema.members(path).commands)
+        assertTrue(schema.members(path).menus.isEmpty())
+        assertEquals(listOf("child:ip,address"), router.asked)
+    }
+
+    @Test
+    fun aMissingCandidateDoesNotStopTheSearchForTheMenuOfAWindow() = runTest {
+        val router = Router(mapOf(
+            "child:cmr,upgrade-job" to emptyList(),
+            "child:cmr,device" to child("self dir device", "child cmd get"),
+            "completion:cmr,device,get,value-name" to completion("identity", "board"),
+        ))
+        val schema = InspectSchema(router, MemorySchemaCache(), "7.26rc4")
+        val missing = MenuPath.parse("cmr/upgrade-job")
+        assertEquals(emptyList(), schema.properties(missing))
+        assertEquals(listOf("identity", "board"), schema.properties(MenuPath.parse("cmr/device")))
+        assertEquals(ErrorCategory.MissingItem, assertFailsWith<DeviceException> { schema.describe(missing) }.category)
+    }
+
+    @Test
     fun checkingSeveralButtonsOnlyReadsTheParentOnceWithoutAskingForPrint() = runTest {
         val router = Router(mapOf("child:system,resource,irq" to child("self dir irq", "child cmd print", "child dir rps")), takes = 5)
         val schema = InspectSchema(router, MemorySchemaCache(), "7.26")
@@ -91,6 +118,28 @@ class InspectSchemaTest {
         val fresh = MemorySchemaCache()
         val _ = runCatching { InspectSchema(empty, fresh, "7.22.2").describe(MenuPath.parse("tool/bandwidth-test")) }
         assertEquals(emptyMap(), fresh.load("7.22.2"))
+    }
+
+    @Test
+    fun aMirroredReferenceOffersNoneOnlyWhenTheConsoleAcceptsItInsteadOfUnset() = runTest {
+        val key = "dhcp-option-set"
+        val path = MenuPath.parse("ip/dhcp-server/network")
+        val field = Argument(key, ValueType.Enumeration(), listOf("office"), optional = true, notes = mapOf("office" to "LAN"))
+        val ask = "completion:ip,dhcp-server,network,add,dhcp-option-set"
+        val answers = mapOf(
+            "child:ip,dhcp-server,network" to child("self dir network", "child cmd add", "child cmd print", "child cmd unset"),
+            "child:ip,dhcp-server,network,print" to child("self cmd print", "child arg count-only"),
+            "child:ip,dhcp-server,network,add" to child("self cmd add", "child arg dhcp-option-set"),
+            "completion:ip,dhcp-server,network,unset,value-name" to completion("other"),
+        )
+        suspend fun described(router: Router) = InspectSchema(router, MemorySchemaCache(), "7.26").describe(path, mapOf(key to field)).arguments.single()
+        val clear = Router(answers + (ask to completion("office", "other", "none")))
+        assertEquals(field.copy(optional = false, choices = listOf("office", "none")), described(clear))
+        val hidden = Router(answers + (ask to completion("office") + mapOf("completion" to "none", "show" to "false")))
+        assertEquals(field.copy(optional = false), described(hidden))
+        val unset = Router(answers + ("completion:ip,dhcp-server,network,unset,value-name" to completion(key)))
+        assertEquals(field, described(unset))
+        assertFalse(ask in unset.asked)
     }
 
     @Test

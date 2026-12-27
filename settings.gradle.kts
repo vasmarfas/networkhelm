@@ -1,3 +1,5 @@
+import org.apache.tools.ant.DirectoryScanner
+
 rootProject.name = "NetworkHelm"
 
 pluginManagement {
@@ -30,6 +32,8 @@ dependencyResolutionManagement {
 plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
+
+DirectoryScanner.addDefaultExclude("**/~syncthing~*.tmp")
 
 include(":app:androidApp")
 include(":app:desktopApp")

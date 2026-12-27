@@ -17,6 +17,7 @@ import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.SafeMode
 import com.vasmarfas.networkhelm.session.Stage
 import com.vasmarfas.networkhelm.session.polled
+import com.vasmarfas.networkhelm.session.retryHttpReads
 import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.ByteStream
@@ -92,7 +93,7 @@ class VyosSession(
 
     override fun watch(path: MenuPath, filter: Filter?, properties: List<String>?): Flow<ListEvent> = flow {
         emitAll(polled(pollInterval, edits) { calls { read(path) }.filter { filter?.matches(it) != false } })
-    }
+    }.retryHttpReads()
 
     override suspend fun get(path: MenuPath, id: String?, properties: List<String>?): Item? = calls { read(path).firstOrNull { id == null || it.id == id } }
 

@@ -12,6 +12,7 @@ private val commandPolicies = mapOf(
     "tool/ip-scan" to listOf("test"),
     "tool/mac-scan" to listOf("test"),
     "tool/bandwidth-test" to listOf("test"),
+    "tool/speed-test" to listOf("test"),
     "tool/flood-ping" to listOf("test"),
     "tool/ping-speed" to listOf("test"),
     "tool/wol" to listOf("test"),

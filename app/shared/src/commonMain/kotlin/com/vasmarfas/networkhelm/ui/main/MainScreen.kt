@@ -164,7 +164,6 @@ import com.vasmarfas.networkhelm.ui.theme.on
 import com.vasmarfas.networkhelm.ui.theme.tintOf
 import com.vasmarfas.networkhelm.ui.workspace.WindowState
 import com.vasmarfas.networkhelm.ui.workspace.Workspace
-import com.vasmarfas.networkhelm.update.Release
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -206,6 +205,7 @@ import networkhelm.app.shared.generated.resources.main_more
 import networkhelm.app.shared.generated.resources.main_offline
 import networkhelm.app.shared.generated.resources.main_redo
 import networkhelm.app.shared.generated.resources.main_reload_structure
+import networkhelm.app.shared.generated.resources.main_router_version_changed
 import networkhelm.app.shared.generated.resources.assistant_title
 import networkhelm.app.shared.generated.resources.fleet_title
 import networkhelm.app.shared.generated.resources.main_safe_mode
@@ -264,7 +264,8 @@ fun MainScreen(
     onSecure: (suspend () -> Unit)? = null,
     onSearch: () -> Unit = {},
     others: List<RouterTab> = emptyList(),
-    release: Release? = null,
+    updateVersion: String? = null,
+    onUpdate: () -> Unit = {},
     leaves: Boolean = false,
     onStay: () -> Unit = {},
     connections: Boolean = false,
@@ -279,7 +280,12 @@ fun MainScreen(
     LaunchedEffect(tab, winBox) { tab.winBoxMode(winBox) }
     LaunchedEffect(tab) { tab.openMenu() }
     LaunchedEffect(tab) { tab.keepLayout() }
-    LaunchedEffect(tab) { tab.session.structure.collect { tab.loadMenu() } }
+    LaunchedEffect(tab) {
+        tab.session.structure.collect {
+            tab.loadMenu()
+            tab.recall.revision++
+        }
+    }
     LaunchedEffect(tab) { tab.session.ssh?.reach() }
     LaunchedEffect(tab, tab.updating) {
         tab.checkRouterUpdate()
@@ -289,6 +295,14 @@ fun MainScreen(
         }
     }
     val link by remember(tab) { tab.session.link }.collectAsState(LinkState.Up)
+    var interrupted by remember(tab) { mutableStateOf(false) }
+    LaunchedEffect(tab, link) {
+        if (link != LinkState.Up) interrupted = true
+        else if (interrupted) {
+            tab.checkVersion()
+            interrupted = false
+        }
+    }
     val safeMode = tab.session.safeMode
     // the mode of a session behind the gateway fails with the gateway, which the banner of the link tells of
     val safe by remember(tab) { safeMode?.active?.catch { emit(false) } ?: flowOf(false) }.collectAsState(false)
@@ -401,7 +415,7 @@ fun MainScreen(
         val bar = LocalSettings.current.resourceBar
         val barAbove = LocalSettings.current.barAbove
         val bars: @Composable () -> Unit = {
-            Toolbar(tab, problem, { problem = it }, onAbout, onSettings, onTools, onSearch, onFleet, onAssistant, alerts, others, release, ::compare, { naming = it to TextFieldState(if (it == Naming.Rename) tab.workspaceName else "") }, connections, onConnections) {
+            Toolbar(tab, problem, { problem = it }, onAbout, onSettings, onTools, onSearch, onFleet, onAssistant, alerts, others, updateVersion, onUpdate, ::compare, { naming = it to TextFieldState(if (it == Naming.Rename) tab.workspaceName else "") }, connections, onConnections) {
                 if (safe) leaving = true else onDisconnect()
             }
             if (bar && barAbove) ResourceBar(tab)
@@ -415,6 +429,13 @@ fun MainScreen(
                     stringResource(if (link == LinkState.Reconnecting) Res.string.link_lost else Res.string.link_closed),
                     Modifier.fillMaxWidth().background(palette.danger).padding(horizontal = 12.dp, vertical = 4.dp).testTag("link-strip"),
                     color = palette.on(palette.danger),
+                )
+            }
+            if (link == LinkState.Up) tab.changedVersion?.let { version ->
+                Text(
+                    stringResource(Res.string.main_router_version_changed, version),
+                    Modifier.fillMaxWidth().background(palette.warning).padding(horizontal = 12.dp, vertical = 4.dp),
+                    color = palette.on(palette.warning),
                 )
             }
             if (bar && !barAbove && WindowInsets.ime.getBottom(LocalDensity.current) == 0) ResourceBar(tab)
@@ -636,7 +657,8 @@ private fun Toolbar(
     onAssistant: (() -> Unit)?,
     alerts: Int,
     others: List<RouterTab>,
-    release: Release?,
+    updateVersion: String?,
+    onUpdate: () -> Unit,
     onCompare: (RouterTab?) -> Unit,
     onName: (Naming) -> Unit,
     connections: Boolean,
@@ -644,7 +666,6 @@ private fun Toolbar(
     onDisconnect: () -> Unit,
 ) {
     val palette = Theme.palette
-    val links = LocalUriHandler.current
     var windows by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val compact = LocalCompact.current
@@ -812,8 +833,8 @@ private fun Toolbar(
         }
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             tab.routerUpdate?.let { version -> RouterUpdateChip(tab, version, compact) }
-            release?.let { next ->
-                UpdateChip("NetworkHelm ${next.version}", stringResource(Res.string.update_app, next.version), palette.accent, compact, Modifier.testTag("app-update")) { links.openUri(next.url) }
+            updateVersion?.let { next ->
+                UpdateChip("NetworkHelm $next", stringResource(Res.string.update_app, next), palette.accent, compact, Modifier.testTag("app-update"), onUpdate)
             }
             problem?.let { Text(deviceMessage(it), color = palette.danger, style = Theme.type.small, singleLine = true, overflow = TextOverflow.Ellipsis) }
         }

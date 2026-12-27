@@ -198,6 +198,9 @@ class NativeWindowsTest {
         val events = windows.list(arp).take(1).toList()
         assertEquals(listOf<ListEvent>(ListEvent.Snapshot(rows)), events)
         assertEquals(3, reads)
+        reads = 0
+        assertEquals(1, windows.count(arp, Filter.Equals(column.name, "ether1")))
+        assertEquals(1, reads)
     }
 
     @Test
@@ -282,6 +285,8 @@ class NativeWindowsTest {
         val lldp = spec.copy(filter = mapOf(".discovered-by" to listOf("&2=2")))
         assertEquals(ListEvent.Snapshot(all.subList(1, 3)), windows.list(lldp).take(1).toList().single())
         assertEquals(2, windows.count(lldp))
+        assertEquals(1, windows.count(lldp, Filter.Equals(".id", "*2")))
+        assertEquals(0, windows.count(lldp, Filter.Equals(".id", "*1")))
     }
 
     @Test
@@ -457,6 +462,10 @@ class NativeWindowsTest {
         assertEquals(1, found.size)
         assertEquals(ErrorCategory.Unsupported, assertFailsWith<DeviceException> { windows.count(silent) }.category)
         answering = true
+        val reload = native(Side(objects))
+        reload.alive(listOf(pack), kept)
+        reload.forgetSilent()
+        assertEquals(listOf("1", "2"), reload.alive(listOf(pack)).single().window.tabs.map { it.title })
         assertEquals(mapOf("167,1/" to true, "167,2/" to true), windows.recheck(listOf(pack))?.stands)
         assertEquals(1, windows.count(silent))
     }
@@ -997,6 +1006,18 @@ class NativeWindowsTest {
     fun aSecretOfTheWinBoxPortIsAHiddenField() = runTest {
         val spec = PackNative(listOf(13, 1), listOf(PackNativeField("password", 0x3, "string", writable = true, secret = true)), single = true, edit = true)
         assertEquals(ValueType.Secret, native(Side()).schema(MenuPath.parse("native/13/1"), spec).arguments.single().type)
+    }
+
+    @Test
+    fun anUnsetBridgeAdminMacIsOmittedWithoutHidingOtherZeroAddresses() = runTest {
+        val bridge = PackNative(listOf(16), listOf(
+            PackNativeField("admin-mac", 1, "macaddr", optional = true),
+            PackNativeField("mac-address", 2, "macaddr", optional = true),
+        ))
+        val zero = "00:00:00:00:00:00"
+        val unset = Item("*1", mapOf("admin-mac" to zero, "mac-address" to zero))
+        val chosen = Item("*2", mapOf("admin-mac" to "02:00:00:00:00:01"))
+        assertEquals(listOf(Item("*1", mapOf("mac-address" to zero)), chosen), native(Side(Script(rows(unset, chosen)))).whole(bridge))
     }
 
     @Test

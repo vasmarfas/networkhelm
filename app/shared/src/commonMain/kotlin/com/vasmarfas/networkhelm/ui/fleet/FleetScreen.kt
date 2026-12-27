@@ -68,6 +68,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import networkhelm.app.shared.generated.resources.Res
+import networkhelm.app.shared.generated.resources.compare_incomplete
 import networkhelm.app.shared.generated.resources.fleet_access_paused
 import networkhelm.app.shared.generated.resources.fleet_suspended
 import networkhelm.app.shared.generated.resources.fleet_applied
@@ -164,6 +165,7 @@ internal fun Result.label() = when (this) {
     Result.Changed -> Res.string.fleet_changed
     Result.Stopped -> Res.string.fleet_stopped
     Result.Unsupported -> Res.string.fleet_unsupported
+    Result.Incomplete -> Res.string.compare_incomplete
     Result.Saved -> Res.string.fleet_stored
     Result.Applied -> Res.string.fleet_applied
     Result.Unverified -> Res.string.fleet_unverified

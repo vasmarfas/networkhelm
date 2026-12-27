@@ -36,6 +36,26 @@ class TableToolsTest {
     }
 
     @Test
+    fun connectionSnapshotsCompareReplyPortsFlagsAndLabelsOnlyOnConnectionTables() {
+        val values = mapOf(
+            "reply-src-port" to "443", "reply-dst-port" to "1001", "srcnat" to "true", "dstnat" to "false",
+            "hw-offload" to "true", "confirmed" to "true", "labels" to "Office users", "zone" to "5", "connection-type" to "ftp",
+        )
+        val row = Item("*1", values + mapOf("repl-bytes" to "200", "timeout" to "30s"))
+        fun snapshot(path: String): List<Item> {
+            val schema = MenuSchema(MenuPath.parse(path), NodeKind.List, emptyList(), emptyList(), emptyList())
+            return snapshotRows(listOf(row), schema)
+        }
+        for (path in listOf("firewall/connection", "ip/firewall/connection", "ipv6/firewall/connection")) {
+            val frozen = snapshot(path)
+            assertEquals(values, frozen.single().values)
+            val updated = Item("*1", values + ("reply-dst-port" to "1002"))
+            assertEquals(updated, changes(frozen, listOf(updated)).single().after)
+        }
+        assertTrue(snapshot("container").single().values.isEmpty())
+    }
+
+    @Test
     fun aClientCanBeSeenOnSeveralVlansAtOnce() = runBlocking {
         val mac = "01:02:03:04:05:06"
         val lookup = clientLookups(Item("*1", mapOf("mac-address" to mac))).first { it.path == "interface/bridge/host" }

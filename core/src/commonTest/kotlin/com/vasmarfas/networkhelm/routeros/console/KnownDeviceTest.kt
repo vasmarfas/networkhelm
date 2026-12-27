@@ -110,6 +110,21 @@ class KnownDeviceTest {
     }
 
     @Test
+    fun aForcedReloadMakesTheNextLoginCheckTheConsoleAgain() = runTest {
+        val ssh = Ssh()
+        val store = Store()
+        val mark = RouterMark("build", "CHR-local")
+        val first = knownRouterOs(ssh, device, Dialect.Serialize, this)
+        rememberRouterOs(first, store, "k", side(mark), 8291)
+        val quick = assertNotNull(known(ssh, store, mark))
+        quick.forgetStructure()
+        assertNull(known(ssh, store, mark))
+        rememberRouterOs(first, store, "k", side(mark), 8291)
+        first.forgetStructure()
+        assertNull(known(ssh, store, mark))
+    }
+
+    @Test
     fun anotherBuildOrRightsOrNoMarkGoTheWayOfTheConsole() = runTest {
         val ssh = Ssh()
         val store = Store()

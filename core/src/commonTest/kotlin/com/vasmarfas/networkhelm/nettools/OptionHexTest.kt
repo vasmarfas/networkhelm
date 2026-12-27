@@ -30,6 +30,9 @@ class OptionHexTest {
     fun hexThatIsNoWholeBytesOrNoSubOptionsIsSaidSo() {
         assertNull(OptionHex.bytes("0x0A6"))
         assertNull(OptionHex.bytes("0xZZ"))
+        assertNull(OptionHex.bytes("0x+1"))
+        assertNull(OptionHex.bytes("-1"))
+        assertEquals(listOf(10, 255), OptionHex.bytes("0a-FF"))
         assertNull(OptionHex.subOptions(listOf(1, 5, 10, 103)))
         assertEquals("tftp.lan", OptionHex.text(assertNotNull(OptionHex.bytes("746674702E6C616E"))))
         assertNull(OptionHex.text(listOf(10, 103)))

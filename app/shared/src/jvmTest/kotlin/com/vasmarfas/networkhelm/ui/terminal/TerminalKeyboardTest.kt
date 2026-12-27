@@ -12,6 +12,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -24,9 +25,11 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.vasmarfas.networkhelm.FakeClipboard
 import com.vasmarfas.networkhelm.app.LocalSnippets
 import com.vasmarfas.networkhelm.app.MemoryStorage
 import com.vasmarfas.networkhelm.app.Snippets
@@ -36,6 +39,7 @@ import com.vasmarfas.networkhelm.ssh.ShellChannel
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.ByteStream
 import com.vasmarfas.networkhelm.ui.kit.HintHost
+import com.vasmarfas.networkhelm.ui.kit.writeText
 import com.vasmarfas.networkhelm.ui.theme.Evangelion
 import com.vasmarfas.networkhelm.ui.theme.EvangelionDarkPalette
 import com.vasmarfas.networkhelm.ui.theme.EvangelionPalette
@@ -43,6 +47,7 @@ import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
 import com.vasmarfas.networkhelm.ui.workspace.Workspace
 import com.vasmarfas.networkhelm.ui.workspace.WorkspaceState
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import javax.imageio.ImageIO
 import kotlin.test.Test
@@ -183,6 +188,23 @@ class TerminalKeyboardTest {
         onRoot().performKeyInput { pressKey(Key.D) }
         assertTrue(first.got("d"), "first: ${first.text}, other: ${other.text}")
         assertTrue("d" !in other.text)
+    }
+
+    @Test
+    fun shiftInsertPastesOnceWithTheShellsBracketedPasteMode() = runDesktopComposeUiTest(800, 360) {
+        val shell = Typed("\u001b[?2004h")
+        val clip = FakeClipboard()
+        runBlocking { clip.writeText("line one\nline two") }
+        setContent {
+            NetworkHelmTheme {
+                CompositionLocalProvider(LocalClipboard provides clip) { BossTerminal(shell, Modifier.fillMaxSize()) }
+            }
+        }
+        waitForIdle()
+        Thread.sleep(1500)
+        onRoot().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Insert) } }
+        assertTrue(shell.got("\u001b[201~"), shell.text.toString())
+        assertEquals("\u001b[200~line one\rline two\u001b[201~", shell.text.toString())
     }
 
     @Test

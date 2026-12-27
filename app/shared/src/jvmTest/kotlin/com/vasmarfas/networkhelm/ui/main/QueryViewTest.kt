@@ -1,6 +1,9 @@
 package com.vasmarfas.networkhelm.ui.main
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SkikoComposeUiTest
 import androidx.compose.ui.test.assertIsDisplayed
@@ -16,8 +19,12 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.test.withKeyDown
+import com.vasmarfas.networkhelm.FakeClipboard
 import com.vasmarfas.networkhelm.FakeRouter
 import com.vasmarfas.networkhelm.app.MemoryStorage
 import com.vasmarfas.networkhelm.model.Argument
@@ -46,6 +53,7 @@ import com.vasmarfas.networkhelm.session.TextStore
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.flow
 import java.io.File
 import java.util.Locale
 import javax.imageio.ImageIO
@@ -277,6 +285,33 @@ class QueryViewTest {
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("10.0.2.33")).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(0, onAllNodes(hasText("10.0.2.31")).fetchSemanticsNodes().size)
         onNodeWithTag("query-count").assertTextEquals("1 item")
+    }
+
+    @Test
+    fun aQueryPassCannotCopyANewHostAtTheSelectedPosition() = runDesktopComposeUiTest(1100, 700) {
+        val clip = FakeClipboard()
+        val next = CompletableDeferred<Unit>()
+        val router = object : DeviceSession by FakeRouter() {
+            override fun run(path: MenuPath, command: String, arguments: Map<String, String>) = flow {
+                emit(Item("*1", mapOf("host" to "192.0.2.1", QUERY_PASS to "1")))
+                emit(Item(QUERY_END, mapOf(QUERY_PASS to "1")))
+                next.await()
+                emit(Item("*1", mapOf("host" to "192.0.2.2", QUERY_PASS to "2")))
+                emit(Item(QUERY_END, mapOf(QUERY_PASS to "2")))
+            }
+        }
+        val tab = WindowTab("Echo", schema.path, pack().paths.getValue(key), prefill = mapOf("address" to "192.0.2.1"), start = true)
+        setContent { NetworkHelmTheme { CompositionLocalProvider(LocalClipboard provides clip) { QueryView(router, tab, schema) {} } } }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("192.0.2.1")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("192.0.2.1").performClick()
+        onNodeWithTag("table").performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.C) } }
+        waitUntil(timeoutMillis = 5_000) { clip.entry != null }
+        clip.entry = null
+        next.complete(Unit)
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("192.0.2.2")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("table").performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.C) } }
+        waitForIdle()
+        assertEquals(null, clip.entry)
     }
 
     @Test

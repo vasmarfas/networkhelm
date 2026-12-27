@@ -24,5 +24,8 @@ class BreatherTest {
         breather.taken { }
         breather.taken { }
         assertEquals(rested, currentTime, "answers that took no time leave no rest")
+        breather.taken { time += 5_000.milliseconds }
+        breather.taken { }
+        assertEquals(500, currentTime - rested, "a slow reply does not stall the next group for seconds")
     }
 }

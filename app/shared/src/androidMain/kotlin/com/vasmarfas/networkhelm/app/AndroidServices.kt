@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
 import java.io.File
 
-fun androidServices(context: Context): Services {
+fun androidServices(context: Context, store: Store? = null, playUpdates: PlayUpdates? = null): Services {
     val schemas = FileSchemaCache(File(context.filesDir, "schema"))
     val storage = FileStorage(context.filesDir)
     return Services(
@@ -34,6 +34,9 @@ fun androidServices(context: Context): Services {
         connectTcp8291 = { host, port, user, pass, encoding, radius, scope -> connectNativeHost(host, port, user, pass, encoding, scope, radius, schemas, storage) },
         connectRomon = { host, port, user, pass, target, encoding, scope -> connectNativeHost(host, port, user, pass, encoding, scope, schemaCache = schemas, via = target) },
         releases = ::fetchReleases,
+        store = store,
+        playUpdates = playUpdates,
+        installer = if (store == null) context.applicationContext as? AppInstaller else null,
         changelog = ::fetchChangelog,
         localNetwork = { localNetworkAllowed(context) },
         syncFolder = { bookmarkedFolder(context, it) },

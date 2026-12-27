@@ -84,6 +84,20 @@ class DemoRoutersTest {
     }
 
     @Test
+    fun lteUsesTheApnAndNameShownInInterfaces() = runTest {
+        val session = router("routeros.demo")
+        val modem = rows(session, "interface/lte").single()
+        val name = assertNotNull(modem["name"])
+        val uplink = rows(session, "interface").single { it["name"] == name }
+        assertEquals(uplink["running"], modem["running"])
+        assertEquals(modem["apn-profiles"], rows(session, "interface/lte/apn").single()["name"])
+        val sample = session.run(MenuPath.parse("interface/lte"), "monitor", mapOf("numbers" to name, "once" to "")).first()
+        assertEquals(name, sample["name"])
+        assertEquals("connected", sample["status"])
+        assertNotNull(sample["rsrp"])
+    }
+
+    @Test
     fun swOsUpdatesAllPortsTogetherAndIdlePortsHaveNoTraffic() = runTest {
         val session = router("swos.demo")
         val ports = rows(session, "interface")

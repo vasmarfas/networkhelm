@@ -55,8 +55,8 @@ import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.SplitState
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.VerticalSplit
-import com.vasmarfas.networkhelm.ui.table.DataTable
 import com.vasmarfas.networkhelm.ui.table.TableColumn
+import com.vasmarfas.networkhelm.ui.table.TableState
 import com.vasmarfas.networkhelm.ui.theme.Theme
 import com.vasmarfas.networkhelm.ui.workspace.VerticalScrollbar
 import kotlinx.coroutines.CoroutineStart
@@ -104,6 +104,8 @@ private fun QueryBody(session: DeviceSession, tab: WindowTab, schema: MenuSchema
     val scope = rememberCoroutineScope()
     val form = remember(tab.path) { FormState().apply { tab.prefill.forEach { (name, value) -> edit(name, value) } } }
     var rows by remember(tab) { mutableStateOf(tab.samples.orEmpty()) }
+    var firstIndex by remember(tab) { mutableIntStateOf(0) }
+    val table = remember(tab) { TableState<Int>() }
     val pending = remember { mutableListOf<Item>() }
     var running by remember { mutableStateOf<Job?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -122,7 +124,9 @@ private fun QueryBody(session: DeviceSession, tab: WindowTab, schema: MenuSchema
     fun start() {
         if (running != null) return
         val arguments = arguments()
+        firstIndex += rows.size
         rows = emptyList()
+        table.clearSelection()
         pending.clear()
         problem = null
         seconds = 0
@@ -132,11 +136,17 @@ private fun QueryBody(session: DeviceSession, tab: WindowTab, schema: MenuSchema
                 session.run(tab.path, START, arguments).collect { item ->
                     when {
                         item.id == QUERY_END -> {
+                            firstIndex += rows.size
+                            table.clearSelection()
                             rows = pending.toList()
                             pending.clear()
                         }
                         item[QUERY_PASS] != null -> pending += item
-                        else -> rows = (rows + item).takeLast(query.limit ?: LOG_ROWS)
+                        else -> {
+                            val next = (rows + item).takeLast(query.limit ?: LOG_ROWS)
+                            firstIndex += rows.size + 1 - next.size
+                            rows = next
+                        }
                     }
                 }
                 if (query.close) onClose()
@@ -245,13 +255,13 @@ private fun QueryBody(session: DeviceSession, tab: WindowTab, schema: MenuSchema
             }
         } else {
             val marks = TableColumn<IndexedValue<Item>>("flags", "", 36.dp) { row -> pack.flags.filter { row.value[it.property] == "true" }.joinToString("") { it.letter } }
-            DataTable(
-                rows = rows.withIndex().toList(),
+            CommandResults(
+                state = table,
+                rows = rows,
+                firstIndex = firstIndex,
                 columns = listOfNotNull(marks.takeIf { pack.flags.isNotEmpty() }) + columns.map { column ->
                     TableColumn<IndexedValue<Item>>(column, tab.labels[column] ?: label(column), null, { cell(pack, column, it) }) { row -> row.value[column].orEmpty() }
                 },
-                key = { it.index },
-                follow = true,
                 modifier = Modifier.fillMaxSize().testTag("query-results"),
             )
         }

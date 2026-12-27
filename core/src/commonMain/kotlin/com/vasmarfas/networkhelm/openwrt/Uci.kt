@@ -124,6 +124,8 @@ class RpcdUci(private val ubus: Ubus, private val open: (suspend () -> String)? 
         call("rollback")
     }
 
+    internal suspend fun sshSession() = open?.let { session(it, null) }
+
     private suspend fun call(method: String, vararg args: Pair<String, JsonElement>): JsonObject {
         val open = open ?: return ubus.call("uci", method, JsonObject(args.toMap()))
         suspend fun send(session: String) = ubus.call("uci", method, JsonObject(args.toMap() + ("ubus_rpc_session" to JsonPrimitive(session))))

@@ -19,6 +19,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 class SshUbusTest {
 
@@ -74,6 +75,26 @@ class SshUbusTest {
         override suspend fun sftp(): SftpClient = error("no sftp")
         override suspend fun forward(host: String, port: Int): ByteStream = error("no forward")
         override fun close() = Unit
+    }
+
+    @Test
+    fun theOriginalUciSessionCanConfirmOnlyOnTheSameBootAndLogin() = runTest {
+        val boot = "root\n0a243b90-3aa2-4c20-98e7-20849980ed03\n\nrd-status 0\n"
+        val ok = "\nrd-status 0\n"
+        fun apply(shell: Shell, session: String): ApplySession {
+            val ubus = SshUbus(Ssh { shell })
+            return ApplySession(ubus, RpcdUci(ubus) { session }, 90.seconds)
+        }
+        val original = apply(Shell(boot, ok), "first")
+        original.enter()
+        assertFalse(apply(Shell(boot.replace("root", "other")), "foreign").active())
+        assertFalse(apply(Shell(boot.replace("ed03", "ed04")), "other").active())
+        val next = Shell(boot, ok)
+        val moved = apply(next, "fresh")
+        assertTrue(moved.active())
+        moved.finish(keep = true)
+        assertTrue("confirm" in next.commands.last() && "first" in next.commands.last())
+        assertFalse(original.active())
     }
 
     @Test
@@ -148,7 +169,19 @@ class SshUbusTest {
         val lists = LiveLists(SshUbus(ssh), ShellUci(ssh), OpenWrtFacts(empty, empty, empty, setOf("system"), emptySet(), emptySet(), true))
         val key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f rd-test"
         lists.add(MenuPath.parse("status/ssh-keys"), mapOf("key" to key))
-        assertEquals("{ (umask 077 && printf '%s' '$key\n' > /etc/dropbear/authorized_keys); } 2>&1; s=$?; echo; echo \"rd-status \$s\"\n", shell.commands[1])
+        assertTrue(shell.commands[1].startsWith("{ (umask 077; "))
+        assertTrue("printf '%s' '$key\n' > \"\$tmp\" && mv \"\$tmp\" /etc/dropbear/authorized_keys)" in shell.commands[1])
+    }
+
+    @Test
+    fun aFailedCronRestartIsNotHiddenByTheSharedShell() = runTest {
+        val shell = Shell("\nrd-status 0\n", "\nrd-status 0\n", "restart failed\n\nrd-status 1\n")
+        val ssh = Ssh { shell }
+        val empty = JsonObject(emptyMap())
+        val lists = LiveLists(SshUbus(ssh), ShellUci(ssh), OpenWrtFacts(empty, empty, empty, setOf("system"), emptySet(), emptySet(), true))
+        val failure = assertFailsWith<DeviceException> { lists.add(MenuPath.parse("status/scheduler"), mapOf("command" to "logger test")) }
+        assertEquals("restart failed", failure.message?.trim())
+        assertTrue(shell.commands[2].startsWith("{ /etc/init.d/cron restart; }"))
     }
 
     @Test

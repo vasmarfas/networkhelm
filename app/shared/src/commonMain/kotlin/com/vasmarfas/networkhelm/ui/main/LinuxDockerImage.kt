@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -171,9 +172,10 @@ internal class Progress {
 @Composable
 private fun ProgressList(progress: Progress, modifier: Modifier) {
     val palette = Theme.palette
+    val layers = progress.layers.toList()
+    val notes = progress.notes.toList()
     LazyColumn(modifier.padding(horizontal = 8.dp)) {
-        items(progress.layers.size) { index ->
-            val layer = progress.layers[index]
+        items(layers, key = { it["id"].orEmpty() }, contentType = { "layer" }) { layer ->
             val current = layer["current"]?.toDoubleOrNull()
             val total = layer["total"]?.toDoubleOrNull()?.takeIf { it > 0 }
             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -183,7 +185,7 @@ private fun ProgressList(progress: Progress, modifier: Modifier) {
                 Text(amount(layer), Modifier.width(160.dp), style = Theme.type.small, color = palette.muted)
             }
         }
-        items(progress.notes.size) { index -> Text(progress.notes[index], Modifier.padding(vertical = 2.dp), style = Theme.type.mono) }
+        items(notes, contentType = { "note" }) { Text(it, Modifier.padding(vertical = 2.dp), style = Theme.type.mono) }
     }
 }
 

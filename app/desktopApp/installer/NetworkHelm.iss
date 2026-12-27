@@ -128,6 +128,10 @@ var
   ModePage: TInputOptionWizardPage;
   Portable: Boolean;
   InstallDir: String;
+  OldConfig: TArrayOfString;
+
+function FileAttributes(Name: String): LongWord;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
 
 function SetEnvironmentVariable(Name: String; Value: String): BOOL;
   external 'SetEnvironmentVariableW@kernel32.dll stdcall';
@@ -182,6 +186,69 @@ begin
       Desktop := True;
   end;
   Result := Main and Desktop;
+end;
+
+function SameJar(Path: String): Boolean;
+var
+  Digest, Suffix: String;
+  I: Integer;
+begin
+  Result := False;
+  if not FileExists(Path) or ((FileAttributes(Path) and $400) <> 0) then
+    Exit;
+  Digest := GetMD5OfFile(Path);
+  if Length(Digest) <> 32 then
+    Exit;
+  Suffix := '-';
+  for I := 0 to 15 do
+  begin
+    if Digest[2*I+1] <> '0' then
+      Suffix := Suffix + Digest[2*I+1];
+    Suffix := Suffix + Digest[2*I+2];
+  end;
+  Suffix := Suffix + '.jar';
+  Result := CompareText(Copy(Path, Length(Path) - Length(Suffix) + 1, Length(Suffix)), Suffix) = 0;
+end;
+
+procedure RetireOldJars;
+var
+  Dir, Name, Prefix: String;
+  Current: TArrayOfString;
+  I, J: Integer;
+  Used: Boolean;
+begin
+  Prefix := 'app.classpath=$APPDIR\';
+  Dir := AddBackslash(ExpandConstant('{app}')) + 'app\';
+  if (GetArrayLength(OldConfig) = 0) or ((FileAttributes(RemoveBackslash(Dir)) and $400) <> 0) then
+    Exit;
+  if not KnownImage(AddBackslash(ExpandConstant('{app}'))) then
+    Exit;
+  if not LoadStringsFromFile(Dir + 'NetworkHelm.cfg', Current) then
+    Exit;
+  for I := 0 to GetArrayLength(OldConfig) - 1 do
+  begin
+    if Pos(Prefix, OldConfig[I]) <> 1 then
+      Continue;
+    Name := Copy(OldConfig[I], Length(Prefix) + 1, Length(OldConfig[I]));
+    if (Name <> ExtractFileName(Name)) or (Pos('/', Name) > 0) or (Pos(':', Name) > 0) or
+       (CompareText(ExtractFileExt(Name), '.jar') <> 0) then
+      Continue;
+    Used := False;
+    for J := 0 to GetArrayLength(Current) - 1 do
+      if CompareText(OldConfig[I], Current[J]) = 0 then
+      begin
+        Used := True;
+        Break;
+      end;
+    if not Used then
+      try
+        if SameJar(Dir + Name) then
+          if not DeleteFile(Dir + Name) then
+            Log('Could not remove old jar ' + Name);
+      except
+        Log(GetExceptionMessage);
+      end;
+  end;
 end;
 
 function ImageFile(Path: String; Expected: Int64): Boolean;
@@ -303,6 +370,8 @@ begin
     Result := CustomMessage('Occupied');
     Exit;
   end;
+  if KnownImage(Dir) then
+    LoadStringsFromFile(Dir + 'app\NetworkHelm.cfg', OldConfig);
   StringChangeEx(Dir, '''', '''''', True);
   Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
     '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$d = ''' + Dir + '''; ' +
@@ -322,5 +391,8 @@ begin
       RaiseException(CustomMessage('StartFailed'));
   end;
   if not Portable and (CurStep = ssPostInstall) then
+  begin
+    RetireOldJars;
     AddAppToPath(ExpandConstant('{app}'));
+  end;
 end;

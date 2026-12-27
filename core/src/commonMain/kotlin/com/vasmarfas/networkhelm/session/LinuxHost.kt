@@ -53,8 +53,6 @@ internal class HostTable(
     val shown: ((EditKind, List<String>, Map<String, String?>, List<Item>) -> String?)? = null,
     // whether a command has anything to do on the host now: a tool that is there is not installed again
     val offers: suspend (String) -> Boolean = { true },
-    // the reads of an open window, for a table that keeps a channel to the host for them
-    val live: (Flow<ListEvent>) -> Flow<ListEvent> = { it },
 )
 
 internal class LinuxHost(private val ssh: SshSession, password: String? = null, login: (suspend () -> Unit)? = null, time: TimeSource = TimeSource.Monotonic) {
@@ -73,7 +71,7 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
         found = null
         toolsChanged.tryEmit(Unit)
     }
-    private val connections = LinuxConnections(ssh, root, ::tools, packages, time)
+    val connections = LinuxConnections(ssh, root, ::tools, packages, time)
     private val storage = LinuxStorage(ssh, root, ::tools)
     private val config = LinuxNetworkConfig(ssh, root, ::tools)
     private val logs = LinuxLogs(ssh, root, ::tools)
@@ -167,7 +165,7 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
 
     private suspend fun interfaces(): List<Item> = if (iproute()) json("ip -j -d -s link show").mapNotNull { it as? JsonObject }.map { link ->
         val flags = link.strings("flags")
-        val kind = (link["linkinfo"] as? JsonObject)?.text("info_kind")
+        val kind = (link["linkinfo"] as? JsonObject)?.text("info_kind")?.takeIf { it.isNotBlank() }
         val stats = link["stats64"] as? JsonObject
         fun counter(direction: String, name: String) = ((stats?.get(direction) as? JsonObject)?.get(name) as? JsonPrimitive)?.longOrNull?.toString().orEmpty()
         val linkType = link.text("link_type")
@@ -382,7 +380,12 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
     }
 
     private suspend fun routeRows(v6: Boolean): List<Map<String, String>> = if (iproute()) {
-        json("ip -j ${if (v6) "-6" else "-4"} route show table all").mapNotNull { it as? JsonObject }.map { route -> route.mapValues { plain(it.value) } }
+        json("ip -j ${if (v6) "-6" else "-4"} route show table all").filterIsInstance<JsonObject>().map { route ->
+            val metrics = (route["metrics"] as? JsonArray)?.singleOrNull() as? JsonObject
+            val mtu = metrics?.takeIf { it.size == 1 }?.get("mtu")?.let(::plain)?.toUIntOrNull()
+            val values = route.mapValues { plain(it.value) }
+            if (mtu == null) values else values + ("mtu" to mtu.toString())
+        }
     } else {
         output("ip ${if (v6) "-6" else "-4"} route show table all").lines().map { it.trim().split(blanks) }.filter { it.isNotEmpty() && it[0].isNotEmpty() }.map { words ->
             val typed = words[0] in routeTypes
@@ -411,6 +414,9 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
                 put("metric", route["metric"].orEmpty())
                 put("routing-table", table)
                 put("pref-src", route["prefsrc"].orEmpty())
+                route["mtu"]?.let { put("mtu", it) }
+                if (route.keys.any { it in complexRouteKeys } || "metrics" in route && "mtu" !in route ||
+                    route["flags"]?.contains("onlink") == true || route["pref"] in setOf("high", "low")) put("complex", "true")
                 put("type", route["type"].orEmpty().ifEmpty { "unicast" })
                 put("active", "true")
                 put("connect", "${(protocol == "kernel" || protocol.isEmpty()) && route["scope"] == "link" && gateway.isEmpty()}")
@@ -420,24 +426,47 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
         }
 
     private suspend fun addRoute(values: Map<String, String>, v6: Boolean): String {
-        root.output(routeCommand(values, v6))
+        changeRoutes(v6, emptyList(), values)
         if (values["persist"] in ValueType.Flag.on) keepRoute(values)
         return values["dst-address"].orEmpty()
     }
 
-    private fun routeCommand(values: Map<String, String>, v6: Boolean, replace: Boolean = false): String {
+    private fun routeCommand(values: Map<String, String>, v6: Boolean, replace: Boolean = false, old: Item? = null): String {
         if (!values["from"].isNullOrEmpty()) throw DeviceException(ErrorCategory.Unsupported, "routes with a source prefix are read-only")
         val destination = values["dst-address"].orEmpty().also { if (it != "default" && !validPrefix(it, v6)) throw DeviceException(ErrorCategory.ArgumentValue, "dst-address: $it is not a network, as 192.0.2.0/24") }
         val gateway = values["gateway"].orEmpty().also { if (it.isNotEmpty() && !validAddress(it, v6)) throw DeviceException(ErrorCategory.ArgumentValue, "gateway: $it is no address") }
         val name = values["interface"].orEmpty().also { if (it.isNotEmpty() && !DEVICE.matches(it)) throw DeviceException(ErrorCategory.ArgumentValue, "interface: $it is no interface") }
         if (gateway.isEmpty() && name.isEmpty()) throw DeviceException(ErrorCategory.ArgumentValue, "a route goes through a gateway or an interface")
         val action = if (replace) "replace" else "add"
-        return "ip ${if (v6) "-6" else "-4"} route $action $destination${routeTail(gateway, name, values["metric"].orEmpty(), values["routing-table"].orEmpty())}"
+        val tail = routeTail(gateway, name, values["metric"].orEmpty(), values["routing-table"].orEmpty())
+        return "ip ${if (v6) "-6" else "-4"} route $action $destination$tail" + (old?.let { routeAttributes(it, v6) } ?: "")
+    }
+
+    private fun routeAttributes(row: Item, v6: Boolean) = buildString {
+        if (row["complex"] == "true") throw DeviceException(ErrorCategory.Unsupported, "this route has attributes that cannot be changed here")
+        val source = row["pref-src"].orEmpty()
+        if (source.isNotEmpty()) {
+            if (!validAddress(source, v6)) throw DeviceException(ErrorCategory.ArgumentValue, "pref-src: $source is no address")
+            append(" src $source")
+        }
+        val protocol = row["protocol"]
+        when {
+            protocol.isNullOrEmpty() -> Unit
+            protocol == "static" || protocol == "boot" || protocol.toUByteOrNull() != null -> append(" proto $protocol")
+            else -> throw DeviceException(ErrorCategory.Unsupported, "this route has attributes that cannot be changed here")
+        }
+        row["mtu"]?.toUIntOrNull()?.let { append(" mtu $it") }
     }
 
     // what setRoute runs: replace under the same key, else the new route and then the old one away
-    private fun routeValues(old: Item, changes: Map<String, String?>): Map<String, String> = ROUTE_ARGUMENTS.associate {
-        it.name to (if (it.name in changes) changes[it.name] else old[it.name]).orEmpty()
+    private fun routeValues(old: Item, changes: Map<String, String?>): Map<String, String> {
+        if (changes["persist"] in ValueType.Flag.on && (old["complex"] == "true" || !old["pref-src"].isNullOrEmpty() ||
+                old["mtu"] != null || old["protocol"] !in setOf("", "boot", "static"))) {
+            throw DeviceException(ErrorCategory.Unsupported, "this route has attributes that cannot be changed here")
+        }
+        return ROUTE_ARGUMENTS.associate {
+            it.name to (if (it.name in changes) changes[it.name] else old[it.name]).orEmpty()
+        }
     }
 
     private fun routeShown(kind: EditKind, values: Map<String, String?>, rows: List<Item>, v6: Boolean): String? = when (kind) {
@@ -446,17 +475,23 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
             val merged = routeValues(old, values)
             when {
                 merged.all { (name, value) -> value == old[name].orEmpty() } -> ""
-                listOf("dst-address", "metric", "routing-table").all { merged[it] == old[it].orEmpty() } -> routeCommand(merged, v6, replace = true)
-                else -> "${routeCommand(merged, v6)} && ${routeRemoval(old, v6)}"
+                listOf("dst-address", "metric", "routing-table").all { merged[it] == old[it].orEmpty() } -> routeCommand(merged, v6, replace = true, old = old)
+                else -> "${routeCommand(merged, v6, old = old)} && ${routeRemoval(old, v6)}"
             }
         }
         else -> null
     }
 
     private fun routeRemoval(route: Item, v6: Boolean): String {
+        if (route["complex"] == "true") throw DeviceException(ErrorCategory.Unsupported, "this route has attributes that cannot be changed here")
         if (route["from"] != null) throw DeviceException(ErrorCategory.Unsupported, "routes with a source prefix are read-only")
-        val type = route["type"].orEmpty().takeIf { it != "unicast" }?.let { "$it " }.orEmpty()
-        return "ip ${if (v6) "-6" else "-4"} route del $type${route["dst-address"]}${routeTail(route["gateway"].orEmpty(), route["interface"].orEmpty(), route["metric"].orEmpty(), route["routing-table"].orEmpty())}"
+        val destination = route["dst-address"].orEmpty()
+        val gateway = route["gateway"].orEmpty()
+        if (route["type"] !in routeTypes || !validPrefix(destination, v6) || gateway.isNotEmpty() && !validAddress(gateway, v6)) {
+            throw DeviceException(ErrorCategory.Unsupported, "this route has attributes that cannot be changed here")
+        }
+        val type = route["type"]?.takeIf { it != "unicast" }?.let { "$it " }.orEmpty()
+        return "ip ${if (v6) "-6" else "-4"} route del $type$destination${routeTail(gateway, route["interface"].orEmpty(), route["metric"].orEmpty(), route["routing-table"].orEmpty())}"
     }
 
     // a route keeps its place in the table under the same destination, metric and table; another key is a new route, and the old one goes after it is in
@@ -466,12 +501,9 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
         if (old["type"] != "unicast") throw DeviceException(ErrorCategory.ArgumentValue, "a ${old["type"]} route is removed and added again")
         val merged = routeValues(old, changes)
         if (merged.any { (name, value) -> value != old[name].orEmpty() }) {
-            if (listOf("dst-address", "metric", "routing-table").all { merged[it] == old[it].orEmpty() }) {
-                root.output(routeCommand(merged, v6, replace = true))
-            } else {
-                addRoute(merged, v6)
-                removeRoutes(listOf(old.id), v6)
-            }
+            val replace = listOf("dst-address", "metric", "routing-table").all { merged[it] == old[it].orEmpty() }
+            changeRoutes(v6, listOf(old), merged, replace)
+            if (!replace && changes["persist"] !in ValueType.Flag.on) alsoKept { forgetRoute(old.values) }
         }
         if (changes["persist"] in ValueType.Flag.on) {
             alsoKept { forgetRoute(old.values) }
@@ -491,9 +523,44 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
 
     private suspend fun removeRoutes(ids: List<String>, v6: Boolean) {
         val rows = routes(v6).associateBy { it.id }
-        val steps = ids.map { id -> routeRemoval(rows[id] ?: throw DeviceException(ErrorCategory.MissingItem, "the host has no route $id"), v6) }
-        root.output(steps.joinToString(" && "))
+        changeRoutes(v6, ids.distinct().map { id -> rows[id] ?: throw DeviceException(ErrorCategory.MissingItem, "the host has no route $id") })
         for (id in ids) rows[id]?.takeIf { it["type"] == "unicast" }?.let { route -> alsoKept { forgetRoute(route.values) } }
+    }
+
+    private suspend fun changeRoutes(v6: Boolean, old: List<Item>, new: Map<String, String>? = null, replace: Boolean = false) {
+        val install = new?.let { routeCommand(it, v6, replace, old.singleOrNull()) }
+        val remove = old.map { routeRemoval(it, v6) }
+        if (install == null && remove.isEmpty()) return
+        val ip = if (v6) "ip -6 route" else "ip -4 route"
+        val binary = old.isNotEmpty() && iproute()
+        val save = if (binary) old.mapIndexed { index, row ->
+            "$ip save table ${quote(row["routing-table"].orEmpty())} exact ${quote(row["dst-address"].orEmpty())} > \"\$B/$index\""
+        }.joinToString(" && ") else ":"
+        // keep the original attributes, including preferred source and protocol, where iproute2 can save them
+        val restore = buildList {
+            if (install != null) {
+                val drop = install.replaceFirst(if (replace) " route replace " else " route add ", " route del ")
+                add("if [ -f \"\$1/added\" ]; then $drop || failed=1; fi")
+            }
+            for ((index, line) in remove.withIndex()) {
+                if (binary) add("$ip restore < \"\$1/$index\" || failed=1")
+                else {
+                    val undo = line.replaceFirst(" route del ", if (replace) " route replace " else " route add ") + routeAttributes(old[index], v6)
+                    val flag = if (replace) "added" else "removed$index"
+                    add("if [ -f \"\$1/$flag\" ]; then $undo || failed=1; fi")
+                }
+            }
+        }
+        val backup = LinuxGuard.Backup("route", save, "failed=0; ${restore.joinToString("; ")}; test \"\$failed\" = 0")
+        guard.guarded(backup) { folder ->
+            val steps = buildList {
+                if (install != null) add("$install && touch ${quote("$folder/added")}")
+                if (!replace) remove.forEachIndexed { index, line ->
+                    add(if (binary) line else "$line && touch ${quote("$folder/removed$index")}")
+                }
+            }
+            root.output(steps.joinToString(" && "))
+        }
     }
 
     private fun routeTail(gateway: String, name: String, metric: String, table: String): String = buildString {
@@ -646,7 +713,8 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
             "who 2>/dev/null || echo $UNAVAILABLE", busiest("pcpu"), busiest("rss"),
             "for z in /sys/class/thermal/thermal_zone*; do [ -r \$z/temp ] && echo \"\$(cat \$z/type) \$(cat \$z/temp)\"; done",
             counted("ss -H -tuln"),
-            "for s in firewalld ufw nftables; do echo \"\$s \$(systemctl is-active \$s)\"; done", "[ -f /var/run/reboot-required ] && echo yes",
+            "for s in firewalld ufw nftables; do echo \"\$s \$(systemctl is-active \$s)\"; done",
+            "if [ -f /var/run/reboot-required ]; then echo yes; elif [ -f /etc/debian_version ]; then echo no; fi",
             "date '+%Y-%m-%d %H:%M:%S'",
         )
         return resource(parts.take(RESOURCE_COMMANDS.size)) + parseHostStatus(parts.drop(RESOURCE_COMMANDS.size))
@@ -764,7 +832,7 @@ internal class LinuxHost(private val ssh: SshSession, password: String? = null, 
             Argument("address", ValueType.Ip4Prefix, description = "192.0.2.5/24"),
             Argument("interface", ValueType.Text()),
         )
-        val ROUTE = listOf("dst-address", "gateway", "interface", "protocol", "metric", "routing-table", "pref-src", "from", "type", "active", "connect", "static", "dynamic")
+        val ROUTE = listOf("dst-address", "gateway", "interface", "protocol", "metric", "routing-table", "pref-src", "mtu", "from", "type", "active", "connect", "static", "dynamic")
         val ROUTE_ARGUMENTS = listOf(
             Argument("dst-address", ValueType.Text(), description = "192.0.2.0/24 or default"),
             Argument("gateway", ValueType.Ip4, optional = true),
@@ -832,7 +900,7 @@ private val RESOURCE_COMMANDS = arrayOf(
 private const val SAMPLE_TICKS = 50
 
 private val HOST_TOOLS = listOf(
-    "ufw", "firewall-cmd", "nft", "iptables-save", "ip6tables-save", "ipset", "conntrack", "apt-get", "dnf", "yum", "zypper", "pacman", "apk", "systemctl", "rc-service", "journalctl",
+    "ufw", "firewall-cmd", "nft", "iptables-save", "ip6tables-save", "ipset", "conntrack", "apt-get", "dnf", "yum", "zypper", "pacman", "checkupdates", "apk", "systemctl", "rc-service", "journalctl",
     "ss", "findmnt", "lsblk", "smartctl", "nmcli", "netplan", "networkctl", "ifup",
 )
 
@@ -851,7 +919,8 @@ private const val SYSFS = $$"""for d in /sys/class/net/*; do n=${d##*/}; s=$d/st
     $$"""$(cat $s/rx_errors)|$(cat $s/tx_errors)|${m##*/}|$t|$(cat $d/ifalias 2>/dev/null)"; done"""
 
 private val routeTypes = setOf("unicast", "unreachable", "blackhole", "prohibit", "local", "broadcast", "anycast", "multicast", "throw", "nat")
-private val routeKeys = mapOf("from" to "from", "via" to "gateway", "dev" to "dev", "proto" to "protocol", "scope" to "scope", "src" to "prefsrc", "metric" to "metric", "table" to "table")
+private val complexRouteKeys = setOf("nexthops", "multipath", "nhid", "encap", "via", "tos", "expires")
+private val routeKeys = mapOf("from" to "from", "via" to "gateway", "dev" to "dev", "proto" to "protocol", "scope" to "scope", "src" to "prefsrc", "metric" to "metric", "table" to "table", "mtu" to "mtu")
 
 private val facilities = listOf("kern", "user", "mail", "daemon", "auth", "syslog", "lpr", "news", "uucp", "cron", "authpriv", "ftp", "ntp", "security", "console", "solaris-cron", "local0", "local1", "local2", "local3", "local4", "local5", "local6", "local7")
 private val levels = listOf("emerg", "alert", "crit", "err", "warning", "notice", "info", "debug")
@@ -918,7 +987,10 @@ internal fun parseHostStatus(parts: List<String>): Map<String, String> {
         if (available(15) && ports.isNotEmpty()) put("listening", (ports.toIntOrNull() ?: ports.lineSequence().count { it.isNotBlank() }).toString())
         val firewall = part(16).lines().map { it.trim().split(blanks) }.filter { it.size == 2 }
         if (firewall.isNotEmpty()) put("firewall", firewall.filter { it[1] == "active" }.joinToString(", ") { it[0] })
-        if (available(17)) put("reboot-required", "${part(17).trim() == "yes"}")
+        when (part(17).trim()) {
+            "yes" -> put("reboot-required", "true")
+            "no" -> put("reboot-required", "false")
+        }
         put("time", part(18).trim())
     }
 }
@@ -926,20 +998,26 @@ internal fun parseHostStatus(parts: List<String>): Map<String, String> {
 private val socketProcess = Regex("""\("([^"]*)",pid=(\d+)""")
 private val socketUid = Regex("""\buid:(\d+)""")
 
+internal fun socketFields(lines: Sequence<String>) = lines.map { it.trim().split(blanks, limit = 7) }
+    .filter { it.size >= 6 && ':' in it[4] && ':' in it[5] }
+
+internal fun socketAddress(value: String) = value.substringBeforeLast(':').removePrefix("[").removeSuffix("]").removePrefix("::ffff:")
+
+internal fun socketOwners(details: String) = socketProcess.findAll(details).map { "${it.groupValues[1]} (${it.groupValues[2]})" }.distinct()
+
 // udp UNCONN 0 0 0.0.0.0:68 0.0.0.0:* users:(("dhclient",pid=94,fd=7)), without root ss names the processes of the login only
 internal fun parseSockets(text: String): List<Item> {
     val seen = HashMap<String, Int>()
-    return text.lineSequence().map { it.trim().split(blanks, limit = 7) }.filter { it.size >= 6 && ':' in it[4] && ':' in it[5] }.map { row ->
-        fun address(value: String) = value.substringBeforeLast(':').removePrefix("[").removeSuffix("]").removePrefix("::ffff:")
-        val process = socketProcess.findAll(row.getOrElse(6) { "" }).map { "${it.groupValues[1]} (${it.groupValues[2]})" }.distinct().joinToString(", ")
+    return socketFields(text.lineSequence()).map { row ->
+        val process = socketOwners(row.getOrElse(6) { "" }).joinToString(", ")
         val key = "${row[0]} ${row[4]} ${row[5]}"
         val count = (seen[key] ?: 0) + 1
         seen[key] = count
         Item(
             if (count == 1) key else "$key#$count",
             linkedMapOf(
-                "protocol" to row[0], "state" to row[1].lowercase(), "local-address" to address(row[4]), "local-port" to row[4].substringAfterLast(':'),
-                "remote-address" to address(row[5]), "remote-port" to row[5].substringAfterLast(':'), "process" to process, "receive-queue" to row[2], "send-queue" to row[3],
+                "protocol" to row[0], "state" to row[1].lowercase(), "local-address" to socketAddress(row[4]), "local-port" to row[4].substringAfterLast(':'),
+                "remote-address" to socketAddress(row[5]), "remote-port" to row[5].substringAfterLast(':'), "process" to process, "receive-queue" to row[2], "send-queue" to row[3],
             ),
         )
     }.toList()

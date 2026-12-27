@@ -185,7 +185,7 @@ private fun RouterName(tab: RouterTab) {
     val device = tab.session.device
     Row(Modifier.layoutId(FLEXIBLE), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(device.identity, style = if (evangelionActive()) Theme.type.mono.copy(color = Theme.palette.accent) else Theme.type.strong, maxLines = 1)
-        Text(listOf(tab.address, device.architecture, device.board, device.version).filter { it.isNotEmpty() }.joinToString(" / "), Modifier.weight(1f), color = Theme.palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(listOf(tab.address, device.architecture, device.board, tab.changedVersion ?: device.version).filter { it.isNotEmpty() }.joinToString(" / "), Modifier.weight(1f), color = Theme.palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

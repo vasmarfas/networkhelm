@@ -12,10 +12,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.vasmarfas.networkhelm.ssh.ShellChannel
+import com.vasmarfas.networkhelm.ui.kit.isShiftInsert
 import com.vasmarfas.networkhelm.ui.theme.Palette
 import com.vasmarfas.networkhelm.ui.theme.evangelionActive
 import kotlinx.coroutines.channels.Channel
@@ -59,6 +63,7 @@ fun AndroidTerminal(shell: ShellChannel, modifier: Modifier) {
     }
     val keys = screen.keys
     val emulator = screen.emulator
+    val paste = terminalPaste(emulator::pasteText)
     val mouse = kept?.modes ?: remember(shell) { TerminalMouse() }
     DisposableEffect(screen) {
         screen.attached = true
@@ -100,12 +105,17 @@ fun AndroidTerminal(shell: ShellChannel, modifier: Modifier) {
     ) {
         Terminal(
             emulator,
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown || !event.isShiftInsert) return@onPreviewKeyEvent false
+                paste()
+                true
+            },
             backgroundColor = palette.surface,
             foregroundColor = palette.text,
             selectionBackgroundColor = if (eva) palette.selection else Color.Unspecified,
             selectionForegroundColor = if (eva) palette.text else Color.Unspecified,
             keyboardEnabled = true,
+            onPasteRequest = paste,
         )
     }
 }

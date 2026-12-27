@@ -22,6 +22,11 @@ interface SyncLocal {
     // a kind the user keeps on this device alone: its records neither leave the device nor come in
     fun leftOut(kind: String): Boolean
 
+    // compatibility with earlier clients belongs to the state on the service, outside the per-field merge
+    fun toState(records: List<Record>): List<Record> = records
+
+    fun fromState(records: List<Record>): List<Record> = records
+
     // the records of the stores now, of their kinds that are not left out, each store matched with its file first
     suspend fun records(): List<Record>
 
@@ -148,7 +153,7 @@ class Synchronizer(
                 val read = readState(keys, id, stored.bytes)
                 seen.check(path, read.header.version, devices[id]?.state)
                 seen = seen.with(path, read.header.version)
-                val (kept, taken) = read.content.records.partition { local.leftOut(it.kind) }
+                val (kept, taken) = local.fromState(read.content.records).partition { local.leftOut(it.kind) }
                 kept.mapTo(leftOut) { it.kind }
                 others += taken.filterNot(::unfounded)
                 listed[path]?.let { tags[path] = it }
@@ -170,12 +175,13 @@ class Synchronizer(
         if (applied) local.apply(stores)
         // a hash under a key of the data: the memory on the disk tells nothing of the values in the state, and a new key writes the state
         // and the file of the device again
-        val hash = hex(Sodium.blake2b(fileJson.encodeToString(ListSerializer(Record.serializer()), merged).encodeToByteArray(), writtenKey(keys.key), Sodium.KEY))
+        val shared = local.toState(merged)
+        val hash = hex(Sodium.blake2b(fileJson.encodeToString(ListSerializer(Record.serializer()), shared).encodeToByteArray(), writtenKey(keys.key), Sodium.KEY))
         var state = remembered.state
         val wrote = hash != remembered.written
         if (wrote) {
             version += 1
-            val sealed = writeState(keys, device, version, merged)
+            val sealed = writeState(keys, device, version, shared)
             service.write(statePath(device), sealed)
             state = Base64.encode(sealed)
         }
@@ -201,7 +207,7 @@ class Synchronizer(
     private suspend fun kept(state: String): List<Record> {
         if (state.isEmpty()) return emptyList()
         return try {
-            readState(keys, device, Base64.decode(state)).content.records
+            local.fromState(readState(keys, device, Base64.decode(state)).content.records)
         } catch (e: DeviceException) {
             emptyList()
         }

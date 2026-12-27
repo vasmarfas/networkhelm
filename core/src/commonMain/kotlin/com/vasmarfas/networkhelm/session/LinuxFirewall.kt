@@ -652,7 +652,10 @@ internal class LinuxFirewall(
         return saveForBoot(
             "s=${family.tool}; if [ -f /etc/alpine-release ]; then f=$alpine; elif [ -f /etc/arch-release ]; then f=$arch; elif [ -d /etc/sysconfig ]; then f=$redHat; " +
                 "else f=$debian; s=netfilter-persistent; [ -e /usr/share/netfilter-persistent/plugins.d/$plugin ] || s=iptables-persistent; fi; " +
-                "mkdir -p \"\${f%/*}\" && ${family.tool}-save > \"\$f.new\" && mv \"\$f.new\" \"\$f\"",
+                "mkdir -p \"\${f%/*}\" && tmp=\$(mktemp \"\$f.XXXXXX\") || exit 1; " +
+                "trap 'rm -f \"\$tmp\"' EXIT; ${family.tool}-save > \"\$tmp\" || exit 1; " +
+                "if grep -Eiq '^:(DOCKER|f2b|fail2ban)(-|[[:space:]])' \"\$tmp\"; then echo 'iptables includes Docker or fail2ban chains, boot rules unchanged' >&2; exit 1; " +
+                "else [ \"\$?\" = 1 ] || exit 1; fi; mv \"\$tmp\" \"\$f\"",
         )
     }
 

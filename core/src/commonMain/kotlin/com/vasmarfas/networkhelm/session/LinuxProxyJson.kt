@@ -70,8 +70,9 @@ internal class LinuxProxyJson(private val ssh: SshSession, private val root: Roo
                 save(kind, text)
             }
             "up" -> {
-                if (kind.sing) refuseExample(kind, full(kind).inboundList())
-                ProxyService(root, tools, kind.id).bring(command)
+                val host = if (kind.sing) full(kind) else null
+                if (host != null) refuseExample(kind, host.inboundList())
+                ProxyService(root, tools, kind.id).bring(command, host?.let { kind.ready(it.json) })
             }
             else -> ProxyService(root, tools, kind.id).bring(command)
         }
@@ -84,11 +85,12 @@ internal class LinuxProxyJson(private val ssh: SshSession, private val root: Roo
     }
 
     suspend fun save(kind: JsonKind, text: String) {
-        refuseExample(kind, configJson(text, "config.json").listed("inbounds"))
+        val config = configJson(text, "config.json")
+        refuseExample(kind, config.listed("inbounds"))
         val host = full(kind)
         val file = host.file()
         val service = ProxyService(root, tools, kind.id)
-        service.rewrite(file, host.text, text, running(host.state), "600", checkLine(kind, file, text)) { service.restart(kind.ready(configJson(text, "config.json"))) }
+        service.rewrite(file, host.text, text, running(host.state), "600", checkLine(kind, file, text)) { service.restart(kind.ready(config)) }
     }
 
     // the example inbound the package of sing-box ships has a password anyone can read, so the service neither starts, nor starts at boot,
@@ -213,7 +215,9 @@ internal class LinuxProxyJson(private val ssh: SshSession, private val root: Roo
         val inbound = if (listen.isEmpty()) made else kind.edited(made, "listen", listen)
         val text = host.with(inbounds + inbound, host.outboundList().ifEmpty { listOf(kind.direct) })
         val service = ProxyService(root, tools, kind.id)
-        service.rewrite(host.path, host.text.ifBlank { "{}" }, text, running(host.state), "600", checkLine(kind, host.path, text), start = true)
+        service.rewrite(host.path, host.text.ifBlank { "{}" }, text, running(host.state), "600", checkLine(kind, host.path, text), start = true) {
+            service.restart(kind.ready(configJson(text, host.path)))
+        }
         service.autostart(true)
         nat.open("${kind.id}-$tag", protocols.map { "$port/$it" })
         return "${inbounds.size + 1}"

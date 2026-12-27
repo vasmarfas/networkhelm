@@ -105,10 +105,11 @@ class SshHostSession(
         when {
             path == FILES -> MenuSchema(path, NodeKind.List, emptyList(), listOf("print", "remove"), FILE_FIELDS.map { Argument(it, ValueType.Text(), readOnly = true) })
             table != null -> {
-                val typed = if (full) table.arguments() else emptyList()
+                val readOnly = path == ConnectionPage.path && "conntrack" !in host.tools()
+                val typed = if (full && !readOnly) table.arguments() else emptyList()
                 MenuSchema(
                     path, if (table.settings) NodeKind.Settings else NodeKind.List, children,
-                    listOf("print") + listOfNotNull("add".takeIf { table.add != null }, "set".takeIf { table.set != null }, "remove".takeIf { table.remove != null }, "move".takeIf { table.move != null }) + table.commands.filter { !full || table.offers(it) } + table.streams.keys,
+                    listOf("print") + listOfNotNull("add".takeIf { table.add != null }, "set".takeIf { table.set != null && !readOnly }, "remove".takeIf { table.remove != null && !readOnly }, "move".takeIf { table.move != null }) + table.commands.filter { !full || table.offers(it) } + table.streams.keys,
                     table.fields.map { field -> typed.firstOrNull { it.name == field } ?: Argument(field, ValueType.Text(), readOnly = true) } + typed.filter { it.name !in table.fields },
                 )
             }
@@ -123,10 +124,13 @@ class SshHostSession(
         // the form of one element of a table that reads an element by itself polls that element alone
         val one = (filter as? Filter.Equals)?.takeIf { it.property == ".id" }?.value
         val item = table?.item
-        val rows = polled(if (table?.slow == true) SLOW else pollInterval, changed) {
+        val page = if (linux && path == ConnectionPage.path) ConnectionPage.from(filter) else null
+        val rows = if (page != null) polledSnapshots(pollInterval, changed) {
+            calls { host.connections.page(page) }
+        } else polled(if (table?.slow == true) SLOW else pollInterval, changed) {
             if (item != null && one != null) calls { listOfNotNull(item(one)) } else calls { read(path) }.filter { filter?.matches(it) != false }
         }
-        emitAll(table?.live?.invoke(rows) ?: rows)
+        emitAll(if (linux && path == ConnectionPage.path) host.connections.followed(page, rows) else rows)
     }.outliving(ssh.status)
 
     override suspend fun get(path: MenuPath, id: String?, properties: List<String>?): Item? = if (linux || path == FILES) calls {
@@ -134,8 +138,12 @@ class SshHostSession(
         if (item != null && id != null) item(id) else read(path).firstOrNull { id == null || it.id == id }
     } else null
 
-    override suspend fun count(path: MenuPath, filter: Filter?): Int =
-        if (linux || path == FILES) calls { read(path).count { filter?.matches(it) != false } } else 0
+    override suspend fun count(path: MenuPath, filter: Filter?): Int {
+        if (linux && path == ConnectionPage.path) {
+            ConnectionPage.from(filter)?.let { page -> return calls { host.connections.count(page) } }
+        }
+        return if (linux || path == FILES) calls { read(path).count { filter?.matches(it) != false } } else 0
+    }
 
     private suspend fun read(path: MenuPath): List<Item> {
         if (path == FILES) return files.read()

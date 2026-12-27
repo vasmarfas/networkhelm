@@ -16,7 +16,10 @@ class LinuxProxyShellTest {
 
     private fun output(command: String, input: String = ""): String {
         assumeTrue("sh or sed is unavailable", runCatching { ProcessBuilder(sh, "-c", "PATH=/usr/bin:/bin; command -v sed >/dev/null").start().waitFor() == 0 }.getOrDefault(false))
-        val process = ProcessBuilder(sh, "-c", "PATH=\"\$PWD:/usr/bin:/bin\"; $command").directory(directory).redirectErrorStream(true).start()
+        val script = Files.createTempFile("nh-proxy-", ".sh").toFile()
+        script.deleteOnExit()
+        script.writeText("PATH=\"\$PWD:/usr/bin:/bin\"\n$command\n")
+        val process = ProcessBuilder(sh, script.invariantSeparatorsPath).directory(directory).redirectErrorStream(true).start()
         process.outputStream.use { it.write(input.encodeToByteArray()) }
         return process.inputStream.bufferedReader().use { it.readText() }.trimEnd().also { process.waitFor() }
     }

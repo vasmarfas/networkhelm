@@ -88,7 +88,9 @@ suspend fun connectRouterOsKnown(
     val mark = native.mark(port) ?: return null
     if (mark.build != saved.build) return null
     val device = DeviceInfo(saved.platform, mark.identity, saved.version, saved.architecture, saved.board, saved.packages, saved.policies, saved.mode, saved.id)
-    return knownRouterOs(ssh, device, saved.dialect, scope, schemaCache, encoding, web, native, consoles)
+    return knownRouterOs(ssh, device, saved.dialect, scope, schemaCache, encoding, web, native, consoles).also {
+        it.forgetLogin = { known.keep(name, "") }
+    }
 }
 
 // the device a login over the console read, for the next login of the same router. The router asks for a new password through
@@ -105,4 +107,5 @@ suspend fun rememberRouterOs(session: RouterOsSession, known: TextStore, name: S
     val dialect = session.dialect ?: return
     val kept = KnownDevice(mark.build, dialect, device.platform, device.version, device.architecture, device.board, device.packages, device.policies, device.deviceMode, device.id, clock.now().toEpochMilliseconds())
     known.keep(name, knownJson.encodeToString(KnownDevice.serializer(), kept))
+    session.forgetLogin = { known.keep(name, "") }
 }

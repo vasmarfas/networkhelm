@@ -15,17 +15,26 @@ internal class LinuxPackages(private val ssh: SshSession, private val root: Root
     val tables: Map<String, HostTable> = mapOf(
         "system/package" to HostTable(
             INSTALLED, ::installed, slow = true, arguments = { listOf(Argument("name", ValueType.Text())) }, add = ::install, remove = ::uninstall,
-            commands = listOf("refresh"), run = ::command, present = { manager() != null }, shown = { kind, ids, values, _ -> shown(kind, ids, values) },
+            commands = listOf("refresh"), run = ::command, present = { manager() != null }, offers = ::offers, shown = { kind, ids, values, _ -> shown(kind, ids, values) },
         ),
-        "system/package/update" to HostTable(UPDATE, ::updates, slow = true, commands = listOf("upgrade", "upgrade-all", "refresh"), run = ::command, present = { manager() != null }),
+        "system/package/update" to HostTable(UPDATE, ::updates, slow = true, commands = listOf("upgrade", "upgrade-all", "refresh"), run = ::command, present = { manager() != null }, offers = ::offers),
     )
 
     private enum class Manager(val tool: String) { Apt("apt-get"), Dnf("dnf"), Yum("yum"), Zypper("zypper"), Pacman("pacman"), Apk("apk") }
 
     // the manager found last, for the form that shows the command before it runs
     private var known: Manager? = null
+    private var archUpdates: String? = null
+
+    private suspend fun offers(command: String) = manager() != Manager.Pacman || command == "upgrade-all" || command == "refresh" && "checkupdates" in tools()
 
     private suspend fun manager(): Manager? = tools().let { present -> Manager.entries.firstOrNull { it.tool in present } }.also { known = it }
+
+    suspend fun conntrackPackage(): String? = when (manager()) {
+        null -> null
+        Manager.Apt -> "conntrack"
+        else -> "conntrack-tools"
+    }
 
     private suspend fun need() = manager() ?: throw DeviceException(ErrorCategory.Unsupported, "the host has none of apt, dnf, yum, zypper, pacman and apk")
 
@@ -49,7 +58,7 @@ internal class LinuxPackages(private val ssh: SshSession, private val root: Root
             Manager.Apt -> parseAptUpgradable(output("LC_ALL=C apt list --upgradable 2>/dev/null"))
             Manager.Dnf, Manager.Yum -> parseDnfUpdates(output("LC_ALL=C ${manager.tool} -q check-update"))
             Manager.Zypper -> parseZypperUpdates(output("zypper -q --no-refresh list-updates"))
-            Manager.Pacman -> parsePacmanUpdates(ssh.exec("pacman -Qu").output)
+            Manager.Pacman -> parsePacmanUpdates(archUpdates ?: ssh.exec("pacman -Qu").output)
             Manager.Apk -> parseApkUpdates(output("apk list -u"))
         }
         if (rows.none { it["version"].isNullOrEmpty() }) return rows
@@ -77,7 +86,8 @@ internal class LinuxPackages(private val ssh: SshSession, private val root: Root
     }
 
     private suspend fun goingWith(command: String) =
-        ssh.exec("LC_ALL=C apt-get -s $command").output.lines().filter { it.startsWith("Remv ") }.map { it.split(' ')[1] }
+        checked(ssh.exec("LC_ALL=C apt-get -s $command")).lineSequence().filter { it.startsWith("Remv ") || it.startsWith("Purg ") }
+            .map { it.substringAfter(' ').substringBefore(' ') }.toList()
 
     private fun named(packages: List<String>) = packages.take(12).joinToString(", ") + if (packages.size > 12) ", ..." else ""
 
@@ -93,19 +103,25 @@ internal class LinuxPackages(private val ssh: SshSession, private val root: Root
     private suspend fun needing(manager: Manager, names: List<String>): List<String> {
         val found = when (manager) {
             Manager.Apt -> goingWith("remove ${names.joined()}")
-            Manager.Dnf, Manager.Yum, Manager.Zypper -> NEEDED.findAll(ssh.exec("LC_ALL=C rpm -e --test ${names.joined()} 2>&1").output).map { it.groupValues[1] }.toList()
+            Manager.Dnf, Manager.Yum, Manager.Zypper -> {
+                val test = ssh.exec("LC_ALL=C rpm -e --test ${names.joined()} 2>&1")
+                val needed = NEEDED.findAll(test.output).map { it.groupValues[1] }.distinct().toList() - names.toSet()
+                if (needed.isEmpty()) checked(test)
+                return needed
+            }
             // apk leaves such a package and calls that a success
-            Manager.Apk -> ssh.exec("apk del -s ${names.joined()}").output.substringAfter("not removed due to:", "").substringBefore("\n\n")
+            Manager.Apk -> checked(ssh.exec("apk del -s ${names.joined()}")).substringAfter("not removed due to:", "").substringBefore("\n\n")
                 .split(' ', '\n').filter { it.isNotEmpty() && !it.endsWith(':') }
             // pacman refuses and names what needs the package
             Manager.Pacman -> emptyList()
         }
         // dpkg-query names the architecture of a library, apt does not
-        return found.map { it.substringBefore(':') }.distinct() - names.map { it.substringBefore(':') }.toSet()
+        val selected = names.map { it.substringBefore(':') }.toSet()
+        return found.distinct().filterNot { if (':' in it) it in names else it in selected }
     }
 
     private fun installing(manager: Manager, names: List<String>) = when (manager) {
-        Manager.Apt -> "$APT install ${names.joined()}"
+        Manager.Apt -> "$APT --no-remove install ${names.joined()}"
         Manager.Dnf -> "dnf -y install ${names.joined()}"
         Manager.Yum -> "yum -y install ${names.joined()}"
         Manager.Zypper -> "zypper --non-interactive install ${names.joined()}"
@@ -115,8 +131,7 @@ internal class LinuxPackages(private val ssh: SshSession, private val root: Root
 
     private fun removing(manager: Manager, names: List<String>) = when (manager) {
         Manager.Apt -> "$APT remove ${names.joined()}"
-        Manager.Dnf -> "dnf -y remove ${names.joined()}"
-        Manager.Yum -> "yum -y remove ${names.joined()}"
+        Manager.Dnf, Manager.Yum -> "${manager.tool} -y remove --setopt=clean_requirements_on_remove=False ${names.joined()}"
         Manager.Zypper -> "zypper --non-interactive remove ${names.joined()}"
         Manager.Pacman -> "pacman --noconfirm -R ${names.joined()}"
         Manager.Apk -> "apk del ${names.joined()}"
@@ -133,28 +148,38 @@ internal class LinuxPackages(private val ssh: SshSession, private val root: Root
 
     private suspend fun command(command: String, arguments: Map<String, String>): List<Item> {
         val manager = need()
+        if (command == "refresh" && !offers(command)) throw DeviceException(ErrorCategory.Unsupported, "on Arch use Upgrade All, refresh needs checkupdates")
         val line = when (command) {
             "refresh" -> when (manager) {
                 Manager.Apt -> "apt-get update"
                 Manager.Dnf, Manager.Yum -> "${manager.tool} -q makecache"
                 Manager.Zypper -> "zypper --non-interactive refresh"
-                Manager.Pacman -> "pacman -Sy"
+                Manager.Pacman -> {
+                    val result = ssh.exec("LC_ALL=C checkupdates")
+                    val updates = when (result.exitStatus) {
+                        0 -> result.output.trim()
+                        2 -> ""
+                        else -> throw DeviceException(ErrorCategory.Api, result.error.trim().ifEmpty { "checkupdates: exit ${result.exitStatus}" })
+                    }
+                    archUpdates = updates
+                    return listOf(Item("", mapOf("output" to updates)))
+                }
                 Manager.Apk -> "apk update"
             }
             "upgrade" -> {
                 val names = names(arguments["numbers"].orEmpty().replace(',', ' ')).joined()
                 if (manager == Manager.Apt) keepOthers("install --only-upgrade $names")
                 when (manager) {
-                    Manager.Apt -> "$APT install --only-upgrade $names"
+                    Manager.Apt -> "$APT --no-remove install --only-upgrade $names"
                     Manager.Dnf -> "dnf -y upgrade $names"
                     Manager.Yum -> "yum -y update $names"
                     Manager.Zypper -> "zypper --non-interactive update $names"
-                    Manager.Pacman -> "pacman --noconfirm -S $names"
+                    Manager.Pacman -> throw DeviceException(ErrorCategory.Unsupported, "on Arch use Upgrade All, refresh needs checkupdates")
                     Manager.Apk -> "apk add -u $names"
                 }
             }
             "upgrade-all" -> when (manager) {
-                Manager.Apt -> "$APT upgrade"
+                Manager.Apt -> "$APT --no-remove upgrade"
                 Manager.Dnf -> "dnf -y upgrade"
                 Manager.Yum -> "yum -y update"
                 Manager.Zypper -> "zypper --non-interactive update"
@@ -170,6 +195,7 @@ internal class LinuxPackages(private val ssh: SshSession, private val root: Root
     // lines it printed; the overview of proxies installs the releases of Xray and sing-box through it
     suspend fun run(line: String): String {
         val result = root.exec("$line 2>&1")
+        archUpdates = null
         changed()
         if (result.exitStatus != 0) throw DeviceException(ErrorCategory.Api, result.output.trim().lines().takeLast(12).joinToString("\n").ifEmpty { result.error.trim() })
         return result.output.trim()

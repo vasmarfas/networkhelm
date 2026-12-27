@@ -38,6 +38,8 @@ class LinuxConnectionsTest {
         var uptime = 1000.0
         var sockets = ""
         var problem = ""
+        var total: Int? = null
+        var login = ExecResult("192.0.2.10 40004 192.0.2.1 22\n", "", 0)
         var cut = false
         var user = "0"
         var kernel = "nf_conntrack_count:3\nnf_conntrack_max:262144\nnf_conntrack_acct:1"
@@ -47,14 +49,15 @@ class LinuxConnectionsTest {
             asked += question
             if (question == PASSWORD) return ""
             val body = if (question == "sockets") sockets else "$uptime 9.9\n$ADDRESSES\n--nh-section--\n${rows.joinToString("\n")}\n"
-            return if (cut) body else "$body--nh-end-- $problem\n"
+            val count = if (question != "sockets" && total != null) "--nh-total-- $total\n" else ""
+            return if (cut) body else "$body$count--nh-end-- $problem\n"
         }
 
         override suspend fun exec(command: String): ExecResult {
             if (command.startsWith("for t in")) return ExecResult(tools, "", 0)
             if (command == "id -u") return ExecResult("$user\n", "", 0)
             if (command == "sudo -n true") return ExecResult("", "sudo: a password is required", 1)
-            if (command == "echo \$SSH_CONNECTION") return ExecResult("192.0.2.10 40004 192.0.2.1 22\n", "", 0)
+            if (command == "echo \$SSH_CONNECTION") return login
             if (command.startsWith("grep -H")) return ExecResult(kernel.lines().joinToString("") { "/proc/sys/net/netfilter/$it\n" } + "--nh-section--\n$STATISTICS", "", 0)
             if (command.startsWith("cat /proc/sys/net/netfilter/nf_conntrack_acct")) return ExecResult(kernel.substringAfter("acct:").take(1), "", 0)
             ran += command
@@ -114,7 +117,7 @@ class LinuxConnectionsTest {
                 "protocol" to "tcp", "timeout" to "4d23h59m57s", "tcp-state" to "established", "src-address" to "192.0.2.10", "dst-address" to "198.51.100.20", "src-port" to "40001", "dst-port" to "80",
                 "orig-packets" to "4", "orig-bytes" to "222", "reply-src-address" to "198.51.100.20", "reply-dst-address" to "198.51.100.1", "reply-src-port" to "80", "reply-dst-port" to "40001",
                 "repl-packets" to "3", "repl-bytes" to "170", "connection-mark" to "0x2a", "age" to "2s", "seen-reply" to "true", "assured" to "true", "fasttrack" to "false", "hw-offload" to "false",
-                "srcnat" to "true", "dstnat" to "false",
+                "srcnat" to "true", "dstnat" to "false", "confirmed" to "true", "use" to "1",
             ),
             out.values,
         )
@@ -133,12 +136,16 @@ class LinuxConnectionsTest {
                 "src=2001:0db8:0002:0000:0000:0000:0000:0020 dst=2001:0db8:0001:0000:0000:0000:0000:0010 type=129 code=0 id=34650 mark=0 zone=0 use=2",
         )
         val tool = read("ipv6     10 icmpv6   58 29 src=2001:db8:1::10 dst=2001:db8:2::20 type=128 code=0 id=34650 src=2001:db8:2::20 dst=2001:db8:1::10 type=129 code=0 id=34650 mark=0 use=1")
-        assertEquals(tool, proc)
+        assertEquals("2" to "1", proc["use"] to tool["use"])
+        assertEquals(tool.values - "use", proc.values - "use")
+        assertEquals(tool.id, proc.id)
         assertEquals("icmpv6 src=2001:db8:1::10 dst=2001:db8:2::20 type=128 code=0 id=34650", tool.id)
+        assertEquals(listOf("129", "0", "34650"), listOf("reply-icmp-type", "reply-icmp-code", "reply-icmp-id").map { tool[it] })
         assertEquals("false" to "false", tool["srcnat"] to tool["dstnat"])
         val tunnel = read("ipv4     2 gre      47 29 timeout=30, stream_timeout=180 src=192.0.2.10 dst=198.51.100.20 srckey=0x0 dstkey=0x9 [UNREPLIED] src=198.51.100.20 dst=192.0.2.10 srckey=0x9 dstkey=0x0 mark=0 zone=0 use=2")
         assertEquals("gre src=192.0.2.10 dst=198.51.100.20 srckey=0x0 dstkey=0x9", tunnel.id)
         assertEquals(listOf("29s", "0x0", "0x9", null), listOf("timeout", "src-key", "dst-key", "tcp-state").map { tunnel[it] })
+        assertEquals("0x9" to "0x0", tunnel["reply-src-key"] to tunnel["reply-dst-key"])
     }
 
     // the flow table keeps neither the timeout nor the state of what it took over
@@ -146,11 +153,25 @@ class LinuxConnectionsTest {
     fun anOffloadedConnectionAndAProtocolWithoutANameAreReadToo() {
         val flow = read("ipv4     2 tcp      6 src=192.0.2.10 dst=198.51.100.20 sport=40001 dport=80 packets=14 bytes=772 src=198.51.100.20 dst=198.51.100.1 sport=80 dport=40001 packets=8 bytes=460 [OFFLOAD] mark=0 use=2")
         assertEquals(listOf("true", "false", null, null, "772"), listOf("fasttrack", "hw-offload", "timeout", "tcp-state", "orig-bytes").map { flow[it] })
+        assertNull(flow["assured"])
         val esp = read("ipv4     2 unknown  50 599 src=192.0.2.10 dst=198.51.100.20 [UNREPLIED] src=198.51.100.20 dst=192.0.2.10 mark=0 use=1")
         assertEquals("50 src=192.0.2.10 dst=198.51.100.20" to "esp", esp.id to esp["protocol"])
         assertEquals("253", read("ipv4     2 unknown  253 599 src=192.0.2.10 dst=198.51.100.20 [UNREPLIED] src=198.51.100.20 dst=192.0.2.10 mark=0 use=1")["protocol"])
         assertNull(parseConnection("conntrack v1.4.8 (conntrack-tools): 7 flow entries have been shown."))
         assertNull(parseConnection(""))
+    }
+
+    @Test
+    fun labelsAndSecurityContextsCannotSetFlagsOrChangeTheConnectionKey() {
+        val pair = "ipv4 2 tcp 6 src=192.0.2.10 dst=198.51.100.20 sport=40001 dport=80 src=198.51.100.20 dst=192.0.2.10 sport=80 dport=40001"
+        val hardware = read("$pair [HW_OFFLOAD] mark=42 use=1")
+        val flags = listOf("seen-reply", "assured", "confirmed", "fasttrack", "hw-offload")
+        assertEquals(listOf("true", null, "true", "true", "true"), flags.map { hardware[it] })
+        val names = "Office users,Guest wifi [HW_OFFLOAD] [UNREPLIED] [ASSURED] mark=45 zone=2"
+        val labelled = read("$pair mark=42 secmark=13 secctx=test:[OFFLOAD] use=1 labels=$names ")
+        assertEquals(listOf("true", "false", "true", "false", "false"), flags.map { labelled[it] })
+        assertEquals(hardware.id, labelled.id)
+        assertEquals(listOf("0x2a", "13", "test:[OFFLOAD]", names), listOf("connection-mark", "secmark", "security-context", "labels").map { labelled[it] })
     }
 
     @Test
@@ -160,7 +181,7 @@ class LinuxConnectionsTest {
         val one = read("ipv4     2 udp      17 29 src=192.0.2.10 dst=198.51.100.20 sport=41002 dport=54 zone-orig=7 [UNREPLIED] src=198.51.100.20 dst=192.0.2.10 sport=54 dport=41002 mark=0 use=1")
         assertEquals("udp src=192.0.2.10 dst=198.51.100.20 sport=41002 dport=54 zone-orig=7" to "7", one.id to one["orig-zone"])
         val back = read("ipv4     2 udp      17 29 src=192.0.2.10 dst=198.51.100.20 sport=41003 dport=54 src=198.51.100.20 dst=192.0.2.10 sport=54 dport=41003 zone-reply=3 mark=0 helper=sip use=1 labels=rd-guest,rd-voip")
-        assertEquals("udp src=192.0.2.10 dst=198.51.100.20 sport=41003 dport=54", back.id)
+        assertEquals("udp src=192.0.2.10 dst=198.51.100.20 sport=41003 dport=54 zone-reply=3", back.id)
         assertEquals(listOf("3", "sip", "rd-guest,rd-voip"), listOf("reply-zone", "connection-type", "labels").map { back[it] })
     }
 
@@ -260,15 +281,118 @@ class LinuxConnectionsTest {
     }
 
     @Test
+    fun largeTablesAndSearchUseOnePagePerRequest() = runTest {
+        val host = Host("nft", listOf(WEB))
+        val session = session(host)
+        host.total = 190469
+        val page = session.watch(table, ConnectionPage(46).filter()).first() as ListEvent.Snapshot
+        assertEquals(190469, page.total)
+        assertEquals(read(WEB).id, page.items.single().id)
+        assertEquals("page 188416", host.asked.single().trimEnd())
+        host.rows = emptyList()
+        host.total = 0
+        val empty = session.watch(table, ConnectionPage(search = "src=192.0.2.50").filter()).first() as ListEvent.Snapshot
+        assertEquals(0, empty.total)
+        assertTrue(empty.items.isEmpty())
+        assertEquals("page 0 src=192.0.2.50", host.asked.last())
+        for (invalid in listOf(ConnectionPage(-1), ConnectionPage(Int.MAX_VALUE), ConnectionPage(search = "a\nsockets"), ConnectionPage(search = "a".repeat(161)))) {
+            assertFailsWith<DeviceException> { session.watch(table, invalid.filter()).first() }
+        }
+        assertEquals(2, host.asked.size)
+    }
+
+    @Test
+    fun countDoesNotReadTheFirstPageOrItsSockets() = runTest {
+        val host = Host(rows = listOf(SSH)).apply { total = 190469 }
+        val session = session(host)
+        assertEquals(190469, session.count(table))
+        assertEquals("count 0", host.asked.single())
+        val page = ConnectionPage(index = 1, search = "sport=40004")
+        val window = launch { session.watch(table, page.filter()).collect {} }
+        advanceTimeBy(1000)
+        assertEquals(190469, session.count(table, page.filter()))
+        assertEquals(listOf("count 0", "page 4096 sport=40004", "sockets"), host.asked)
+        window.cancel()
+    }
+
+    @Test
+    fun openPagesKeepSeparateSamplesAndDoNotCountOldTrafficOfANewlyVisibleRow() = runTest {
+        val host = Host(rows = listOf(WEB)).apply { total = 190469 }
+        val session = session(host)
+        val seen = mutableListOf<List<Item>>()
+        val first = launch { session.watch(table).collect { seen += (it as ListEvent.Snapshot).items } }
+        advanceTimeBy(500)
+        val second = launch { session.watch(table, ConnectionPage(1).filter()).collect {} }
+        advanceTimeBy(500)
+        host.rows = listOf(WEB.replace("bytes=222", "bytes=322"), NAME)
+        host.uptime += 2
+        advanceTimeBy(3000)
+        assertEquals(listOf("400", null), seen.last().map { it["orig-rate"] })
+        assertEquals(1, host.channels.size)
+        first.cancel()
+        testScheduler.runCurrent()
+        assertNull(session.rows().first()["orig-rate"])
+        second.cancel()
+        testScheduler.runCurrent()
+        assertTrue(host.channels.single().closed)
+    }
+
+    @Test
+    fun processLookupIsLimitedAndCatchesUpWhenTheTableChanges() = runTest {
+        val host = Host(rows = listOf(SSH))
+        val session = session(host)
+        val seen = mutableListOf<Item>()
+        val window = launch { session.watch(table).collect { seen += (it as ListEvent.Snapshot).items.single() } }
+        advanceTimeBy(1000)
+        host.rows = listOf(SSH.replace("40004", "40005"))
+        host.sockets = "tcp ESTAB 0 0 192.0.2.1:22 192.0.2.10:40005 users:((\"sshd\",pid=812,fd=4))\n"
+        advanceTimeBy(13000)
+        assertEquals(1, host.asked.count { it == "sockets" })
+        assertNull(seen.last()["process"])
+        advanceTimeBy(3000)
+        assertEquals(2, host.asked.count { it == "sockets" })
+        assertEquals("sshd (812)", seen.last()["process"])
+        window.cancel()
+    }
+
+    @Test
+    fun addressesAreSearchedInTheNotationOfTheHost() = runTest {
+        val host = Host("nft", listOf(WEB))
+        val session = session(host)
+        session.watch(table, ConnectionPage(search = "src=2001:db8::1").filter()).first()
+        assertEquals("page 0 src=2001:0db8:0000:0000:0000:0000:0000:0001", host.asked.single())
+        val other = Host(rows = listOf(WEB))
+        session(other).watch(table, ConnectionPage(search = "2001:0db8:0000:0000:0000:0000:0000:0001").filter()).first()
+        assertEquals("page 0 2001:db8::1", other.asked.single())
+        assertEquals(read(WEB), session.get(table, read(WEB).id))
+        assertEquals("lookup 0 src=192.0.2.10 dst=198.51.100.20 sport=40001 dport=80", host.asked.last())
+    }
+
+    @Test
+    fun removingTcpRequiresAnIdentifiableLoginAndChecksTheTranslatedReply() = runTest {
+        val translated = SSH.replaceFirst("dst=192.0.2.1 sport=40004 dport=22", "dst=198.51.100.40 sport=40004 dport=2222")
+        val host = Host(rows = listOf(translated))
+        val session = session(host)
+        suspend fun refused(row: String) = assertFailsWith<DeviceException> { session.remove(table, listOf(read(row).id)) }
+        assertEquals(ErrorCategory.ArgumentValue, refused(translated).category)
+        assertEquals("guard 40004 22", host.asked.single())
+        host.login = ExecResult("::ffff:192.0.2.10 40004 ::ffff:192.0.2.1 22", "", 0)
+        assertEquals(ErrorCategory.ArgumentValue, refused(SSH).category)
+        host.login = ExecResult("192.0.2.10 40004 192.0.2.1 22", "", 1)
+        assertEquals(ErrorCategory.Unsupported, refused(WEB).category)
+        host.login = ExecResult("", "", 0)
+        assertEquals(ErrorCategory.Unsupported, refused(WEB).category)
+        assertTrue(host.ran.isEmpty())
+    }
+
+    @Test
     fun aListTheHostCannotGiveSaysWhy() = runTest {
         val host = Host()
         val session = session(host)
         suspend fun said() = assertFailsWith<DeviceException> { session.rows() }.message
         assertEquals("the kernel of this host tracks no connections, as no rule of a firewall or of NAT asks for them", said())
-        host.problem = "--nh-many-- 41200"
-        assertEquals("the host tracks 41200 connections, more than the 30000 this table shows", said())
         host.problem = "--nh-hidden--"
-        assertEquals("this needs conntrack, which the host lacks: the button Install conntrack adds it", said())
+        assertEquals("The host does not expose /proc/net/nf_conntrack. Install the Netfilter utility conntrack on this Linux host to read connections.", said())
         host.problem = "conntrack v1.4.8 (conntrack-tools): Operation failed: such conntrack doesn't exist"
         assertEquals(host.problem, said())
         // an answer that breaks off closes its channel, and the next question opens another
@@ -279,6 +403,21 @@ class LinuxConnectionsTest {
         assertTrue(host.channels.all { it.closed })
         host.cut = false
         assertEquals(1, session.rows().size)
+    }
+
+    @Test
+    fun aReplyZoneKeepsIdenticalTuplesApartForReadingAndRemoval() = runTest {
+        val row = "ipv4 2 udp 17 29 src=192.0.2.10 dst=198.51.100.20 sport=41003 dport=54 src=198.51.100.20 dst=192.0.2.10 sport=54 dport=41003"
+        val host = Host(rows = listOf("$row mark=0 use=1", "$row zone-reply=3 mark=0 use=1"))
+        val session = session(host)
+        val rows = session.rows()
+        assertEquals(2, rows.size)
+        val id = rows.single { it["reply-zone"] == "3" }.id
+        assertEquals("3", session.get(table, id)?.get("reply-zone"))
+        assertEquals(ErrorCategory.Unsupported, assertFailsWith<DeviceException> { session.set(table, id, mapOf("connection-mark" to "1")) }.category)
+        assertNull(session.hostCommand(table, EditKind.Set, listOf(id), mapOf("connection-mark" to "1")))
+        session.remove(table, listOf(id))
+        assertEquals("drop -f ipv4 -p udp -s 192.0.2.10 -d 198.51.100.20 --sport 41003 --dport 54 --reply-zone 3", host.ran.single().lines().last())
     }
 
     @Test
@@ -351,12 +490,16 @@ class LinuxConnectionsTest {
         host.tools = "nft\napt-get"
         host.kernel = host.kernel.replace("acct:1", "acct:0")
         val session = session(host)
-        assertEquals(listOf("install", "count-traffic"), session.describe(table).commands.drop(3))
-        assertEquals(listOf("connection-mark"), session.describe(table).arguments.filter { !it.readOnly }.map { it.name })
+        assertEquals(listOf("print", "install", "count-traffic"), session.describe(table).commands)
+        assertTrue(session.describe(table).arguments.all { it.readOnly })
         session.run(table, "count-traffic", emptyMap()).toList()
         assertEquals("sysctl -q -w net.netfilter.nf_conntrack_acct=1 2>&1 || :", host.ran.single())
         session.run(table, "install", emptyMap()).toList()
         assertTrue("install 'conntrack'" in host.ran.last(), host.ran.last())
+        host.tools = "nft\ndnf"
+        assertEquals(listOf("print", "install-tools", "count-traffic"), session(host).describe(table).commands)
+        host.tools = "nft"
+        assertEquals(listOf("print", "count-traffic"), session(host).describe(table).commands)
         host.tools = "ip"
         assertEquals(ErrorCategory.MissingItem, assertFailsWith<DeviceException> { session(host).describe(table) }.category)
     }

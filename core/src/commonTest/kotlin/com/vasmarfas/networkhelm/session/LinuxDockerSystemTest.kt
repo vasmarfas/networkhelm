@@ -70,12 +70,12 @@ class LinuxDockerSystemTest {
     fun installPutsInWhatTheRowsChosenNameAndStartsADockerThatWasNotThere() = runTest {
         // a host without an engine: Docker and Compose v2 in one run of apt, then Docker started and enabled
         val fresh = host(
-            commands = listOf("[ ! -f /etc/os-release ]" to ok("--nh-os-- ubuntu debian\n"), "DEBIAN_FRONTEND=" to ok("apt said\n"), "if command -v systemctl " to ok("systemctl said\n")),
+            commands = listOf("[ ! -f /etc/os-release ]" to ok("--nh-os-- ubuntu debian\n"), "LC_ALL=C apt-get -s install" to ok(), "DEBIAN_FRONTEND=" to ok("apt said\n"), "if command -v systemctl " to ok("systemctl said\n")),
         )
         val install = assertNotNull(docker(fresh, setOf("apt-get", "systemctl")).tables.getValue("container-engine").run)
         assertEquals("apt said\nsystemctl said", install("install", mapOf("numbers" to "docker,compose")).single()["output"])
         assertEquals(
-            listOf("DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold install 'docker.io' 'docker-compose-v2' 2>&1"),
+            listOf("DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold --no-remove install 'docker.io' 'docker-compose-v2' 2>&1"),
             fresh.ran.filter { it.startsWith("DEBIAN_FRONTEND=") },
         )
         assertTrue(fresh.ran.last().startsWith("if command -v systemctl >/dev/null 2>&1; then systemctl enable --now docker; else rc-update add docker default"))
@@ -87,7 +87,7 @@ class LinuxDockerSystemTest {
         assertEquals("rc-update add cgroups default && rc-service cgroups start 2>&1", alpine.ran.last())
 
         // Docker that is there already is left as it runs; the rows of Compose v1 and of podman-docker have nothing to install
-        val vps = host(commands = listOf("[ ! -f /etc/os-release ]" to ok(UBUNTU_COMPOSE_V1), "DEBIAN_FRONTEND=" to ok("apt said\n")))
+        val vps = host(commands = listOf("[ ! -f /etc/os-release ]" to ok(UBUNTU_COMPOSE_V1), "LC_ALL=C apt-get -s install" to ok(), "DEBIAN_FRONTEND=" to ok("apt said\n")))
         val again = assertNotNull(docker(vps, setOf("apt-get", "docker")).tables.getValue("container-engine").run)
         assertEquals("apt said", again("install", mapOf("numbers" to "docker,compose")).single()["output"])
         assertTrue(vps.ran.single { it.startsWith("DEBIAN_FRONTEND=") }.endsWith(" install 'docker.io' 'docker-compose-v2' 2>&1"))

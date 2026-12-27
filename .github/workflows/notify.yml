@@ -1,7 +1,5 @@
 name: Failure notice
 
-# A failed run of any workflow is sent to the owner in a private chat with the bot of the announcements. The build workflows,
-# App Store Connect and the scan run inside Release, so a failure of theirs fails the Release run
 on:
   workflow_run:
     workflows: [CI, Release, Announce, VirusTotal, Mark stale issues and pull requests]
@@ -11,9 +9,41 @@ permissions:
   actions: read
 
 jobs:
+  retry:
+    name: Retry unassigned jobs
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 7 &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow.name == 'CI' || github.event.workflow.name == 'Release')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      checks: read
+    outputs:
+      retried: ${{ steps.retry.outputs.retried }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: tools/release
+      - name: Check runner assignment
+        id: retry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: python3 tools/release/retry_runner.py "$RUN" "$ATTEMPT" --retry
+
   telegram:
     name: Telegram
-    if: ${{ contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion) }}
+    needs: retry
+    if: >-
+      ${{ !cancelled() && needs.retry.outputs.retried != 'true' &&
+      contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -36,7 +66,7 @@ jobs:
             exit 0
           fi
           failed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?filter=latest&per_page=100" \
-            --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .name] | join(", ")' || true)
+            --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .name] | join(", ")' || true)
           {
             printf '%s не прошёл: %s\n' "$NAME" "$TITLE"
             printf '%s, %s, попытка %s\n' "$BRANCH" "${SHA:0:7}" "$ATTEMPT"

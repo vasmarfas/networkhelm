@@ -282,8 +282,16 @@ jobs:
     needs: prepare
     if: ${{ inputs.require_ci }}
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 200
+    permissions:
+      actions: write
+      contents: read
+      checks: read
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/release
       - name: Wait for CI
         env:
           GH_TOKEN: ${{ github.token }}
@@ -292,14 +300,29 @@ jobs:
           set -eu
           started=$(date +%s)
           dispatched=false
+          retrying=
+          deadline=4200
           while :; do
             run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$COMMIT" \
-              --jq '.workflow_runs[0] // {} | "\(.status // "") \(.conclusion // "")"')
+              --jq '.workflow_runs[0] // {} | "\(.id // 0) \(.run_attempt // 1) \(.status // "missing") \(.conclusion // "")"')
+            read -r id attempt status result <<< "$run"
             waited=$(( $(date +%s) - started ))
-            case "$run" in
+            case "$status $result" in
               'completed success') break ;;
-              completed*) echo "::error::CI ended with '${run#completed }' on $COMMIT"; exit 1 ;;
-              ' ')
+              'completed failure')
+                if [ "$retrying" != "$id/$attempt" ]; then
+                  if [ "$(python3 tools/release/retry_runner.py "$id" "$attempt")" != wait ]; then
+                    echo "::error::CI failed on $COMMIT"
+                    exit 1
+                  fi
+                  retrying="$id/$attempt"
+                  retry_until=$((waited + 300))
+                elif [ "$waited" -ge "$retry_until" ]; then
+                  echo "::error::CI retry did not start on $COMMIT"
+                  exit 1
+                fi ;;
+              completed*) echo "::error::CI ended with '$result' on $COMMIT"; exit 1 ;;
+              'missing ')
                 # a change of .md files alone does not start CI
                 if [ "$dispatched" = false ] && [ "$waited" -ge 60 ]; then
                   head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
@@ -312,12 +335,12 @@ jobs:
                   dispatched=true
                 fi ;;
             esac
-            if [ "$waited" -ge 4200 ]; then
-              echo "::error::CI is still not done on $COMMIT after 70 minutes"
+            if [ "$attempt" -gt 1 ] && [ "$attempt" -le 7 ]; then deadline=$((4200 + (attempt - 1) * 1200)); fi
+            if [ "$waited" -ge "$deadline" ]; then
+              echo "::error::CI is still not done on $COMMIT after $waited seconds"
               exit 1
             fi
-            state=${run% }
-            echo "CI on $COMMIT: ${state:-not started yet}, waited ${waited} s"
+            echo "CI on $COMMIT: $status $result, attempt $attempt, waited ${waited} s"
             sleep 30
           done
 
@@ -428,6 +451,7 @@ jobs:
       run: ${{ steps.check.outputs.run }}
       windows_digest: ${{ needs.verify_windows.outputs.digest }}
       apk_digest: ${{ steps.android.outputs.apk }}
+      rustore_digest: ${{ steps.android.outputs.rustore }}
       bundle_digest: ${{ steps.android.outputs.bundle }}
     steps:
       - name: Check the builds and their files
@@ -480,11 +504,23 @@ jobs:
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           PLAY: ${{ needs.prepare.outputs.google_play }}
+          RUSTORE: ${{ needs.prepare.outputs.rustore }}
         run: |
           set -euo pipefail
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
           "$signer" verify "android/NetworkHelm-$VERSION.apk"
           echo "apk=$(sha256sum "android/NetworkHelm-$VERSION.apk" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          if [ "$RUSTORE" = true ]; then
+            apk="android/rustore/NetworkHelm-$VERSION.apk"
+            if [ ! -f "$apk" ]; then apk="android/NetworkHelm-$VERSION.apk"; fi
+            "$signer" verify "$apk"
+            if "$(dirname "$signer")/aapt" dump permissions "$apk" > permissions.txt && ! grep -Eq 'REQUEST_INSTALL_PACKAGES|UPDATE_PACKAGES_WITHOUT_USER_ACTION' permissions.txt; then
+              echo "rustore=$(sha256sum "$apk" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+            else
+              echo "::error::Cannot verify a store APK without installer permissions"
+              exit 1
+            fi
+          fi
           if [ "$PLAY" = true ]; then
             # Android upload certificates can be self-signed (4). Unsigned entries also set bit 16.
             status=0
@@ -699,6 +735,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/release
+
       - name: Download the build
         uses: actions/download-artifact@v8
         with:
@@ -709,7 +750,8 @@ jobs:
 
       - name: Upload to RuStore
         env:
-          APK_DIGEST: ${{ needs.gate.outputs.apk_digest }}
+          CURL_CA_BUNDLE: ${{ github.workspace }}/tools/release/russian_trusted_root_ca.pem
+          APK_DIGEST: ${{ needs.gate.outputs.rustore_digest }}
           RUSTORE_KEY_ID: ${{ secrets.RUSTORE_KEY_ID }}
           RUSTORE_PRIVATE_KEY: ${{ secrets.RUSTORE_PRIVATE_KEY }}
           PACKAGE_NAME: com.vasmarfas.networkhelm
@@ -720,7 +762,8 @@ jobs:
           NOTES: ${{ needs.prepare.outputs.notes_rustore }}
         run: |
           set -euo pipefail
-          apk="out/NetworkHelm-$VERSION.apk"
+          apk="out/rustore/NetworkHelm-$VERSION.apk"
+          if [ ! -f "$apk" ]; then apk="out/NetworkHelm-$VERSION.apk"; fi
           echo "$APK_DIGEST  $apk" | sha256sum -c -
           api="https://public-api-m.rustore.ru"
           raw="$RUNNER_TEMP/rustore.raw"

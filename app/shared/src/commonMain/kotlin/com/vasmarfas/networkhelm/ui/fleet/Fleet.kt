@@ -51,7 +51,7 @@ private val readingFields = listOf(
 )
 
 internal enum class FleetPage { Dashboard, Saved, Devices, Map, Events, History, Copies }
-internal enum class Result { Waiting, Reading, Ready, Failed, Manual, Timeout, Missing, Changed, Stopped, Unsupported, Saved, Applied, Unverified, Same, Disconnected, Denied }
+internal enum class Result { Waiting, Reading, Ready, Failed, Manual, Timeout, Missing, Changed, Stopped, Unsupported, Saved, Applied, Unverified, Same, Disconnected, Denied, Incomplete }
 internal enum class Alarm { Offline, Cpu, Memory, Disk, Access, Recovered }
 internal data class Reading(val values: Item, val elapsed: Long, val at: Instant) {
     val cpu = percent("cpu-load")

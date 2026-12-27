@@ -55,7 +55,7 @@ class LinuxHostTest {
 
     private val links = """[{"ifindex":1,"ifname":"lo","flags":["LOOPBACK","UP","LOWER_UP"],"mtu":65536,"operstate":"UNKNOWN","link_type":"loopback","address":"00:00:00:00:00:00",""" +
         """"stats64":{"rx":{"bytes":2880246,"packets":38635,"errors":0,"dropped":0},"tx":{"bytes":2880246,"packets":38635,"errors":0,"dropped":0}}},""" +
-        """{"ifindex":2,"ifname":"eth0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"operstate":"UP","link_type":"ether","address":"00:00:5e:00:53:02","ifalias":"rd-test lan",""" +
+        """{"ifindex":2,"ifname":"eth0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"operstate":"UP","link_type":"ether","linkinfo":{"info_slave_kind":"bridge"},"master":"br0","address":"00:00:5e:00:53:02","ifalias":"rd-test lan",""" +
         """"stats64":{"rx":{"bytes":220,"packets":2,"errors":0,"dropped":0},"tx":{"bytes":30530,"packets":225,"errors":0,"dropped":0}}},""" +
         """{"ifindex":5,"ifname":"wg0","flags":["POINTOPOINT","NOARP"],"mtu":1420,"operstate":"DOWN","link_type":"none","linkinfo":{"info_kind":"wireguard"}}]"""
 
@@ -267,9 +267,13 @@ class LinuxHostTest {
     @Test
     fun theFilesComeOverSftpFromTheRootWithTheHomeFolderMarked() = runTest {
         val removed = mutableListOf<String>()
+        var denyRoot = false
         val sftp = object : SftpClient {
             override suspend fun list(path: String) = when (path) {
-                "/" -> listOf(RemoteFile("bin", 7, true, 1_800_000_000), RemoteFile("home", 4096, true, 1_800_000_000), RemoteFile("tmp", 4096, true, 1_800_000_000), RemoteFile("vmlinuz", 12, false, 1_800_000_000))
+                "/" -> {
+                    if (denyRoot) throw DeviceException(ErrorCategory.PermissionDenied, "permission denied")
+                    listOf(RemoteFile("bin", 7, true, 1_800_000_000), RemoteFile("home", 4096, true, 1_800_000_000), RemoteFile("tmp", 4096, true, 1_800_000_000), RemoteFile("vmlinuz", 12, false, 1_800_000_000))
+                }
                 else -> error("no $path")
             }
             override suspend fun read(path: String) = ByteArray(0)
@@ -289,6 +293,8 @@ class LinuxHostTest {
         assertEquals(listOf("directory", "home"), listOf(files[0]["type"], files[0]["place"]))
         assertEquals(listOf("file", "12", "2027-01-15 11:00:00"), listOf("type", "size", "last-modified").map { files[4][it] })
         assertEquals(listOf("directory", null), listOf(files[1]["type"], files[1]["place"]))
+        denyRoot = true
+        assertEquals(listOf(files.first()), session.rows("file"))
 
         session.remove(MenuPath.parse("file"), listOf("tmp/rd-test.bin"))
         assertEquals(listOf("/tmp/rd-test.bin"), removed)

@@ -71,8 +71,11 @@ import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.ssh.TerminalSession
 import com.vasmarfas.networkhelm.ui.kit.Button
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
+import com.vasmarfas.networkhelm.ui.kit.LocalCopyNotice
 import com.vasmarfas.networkhelm.ui.kit.TextField
 import com.vasmarfas.networkhelm.ui.kit.ToolbarButton
+import com.vasmarfas.networkhelm.ui.kit.copyClipboard
+import com.vasmarfas.networkhelm.ui.kit.readText
 import com.vasmarfas.networkhelm.ui.main.ActionsMenu
 import com.vasmarfas.networkhelm.ui.main.deviceMessage
 import com.vasmarfas.networkhelm.ui.theme.Palette
@@ -92,10 +95,12 @@ import kotlin.time.TimeSource
 import networkhelm.app.shared.generated.resources.snippets_panel_left
 import networkhelm.app.shared.generated.resources.snippets_panel_right
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
 import networkhelm.app.shared.generated.resources.link_closed
 import networkhelm.app.shared.generated.resources.link_lost
+import networkhelm.app.shared.generated.resources.list_paste_failed
 import networkhelm.app.shared.generated.resources.snippets_edit
 import networkhelm.app.shared.generated.resources.snippets_panel
 import networkhelm.app.shared.generated.resources.snippets_title
@@ -119,6 +124,26 @@ import networkhelm.app.shared.generated.resources.terminal_root
 val LocalTerminal = staticCompositionLocalOf<(@Composable (ShellChannel, Modifier) -> Unit)?> { null }
 
 internal expect val terminalScrollback: Boolean
+
+@Composable
+internal fun terminalPaste(send: (String) -> Unit): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val clipboard = copyClipboard()
+    val notice = LocalCopyNotice.current
+    return {
+        scope.launch {
+            val text = try {
+                clipboard.readText()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notice?.show(getString(Res.string.list_paste_failed))
+                return@launch
+            }
+            if (!text.isNullOrEmpty()) send(text)
+        }
+    }
+}
 
 @Composable
 internal fun terminalPalette(): Palette {

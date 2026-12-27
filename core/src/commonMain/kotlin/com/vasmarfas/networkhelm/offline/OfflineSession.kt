@@ -25,7 +25,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 
-class Config(val menus: Map<MenuPath, ConfigMenu>, val facts: Map<String, String> = emptyMap())
+class Config(val menus: Map<MenuPath, ConfigMenu>, val facts: Map<String, String> = emptyMap(), val complete: Boolean = true) {
+    val comparable get() = complete && menus.isNotEmpty()
+}
 
 class ConfigMenu(val kind: NodeKind, val items: List<Item>)
 

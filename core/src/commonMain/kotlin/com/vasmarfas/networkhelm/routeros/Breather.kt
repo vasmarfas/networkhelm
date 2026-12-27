@@ -3,6 +3,7 @@ package com.vasmarfas.networkhelm.routeros
 import kotlinx.coroutines.delay
 import kotlin.concurrent.Volatile
 import kotlin.time.ComparableTimeMark
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
 // questions to the console of a router taken in turns: after answers that took a while the console rests the given times as long, and the
@@ -16,7 +17,7 @@ internal class Breather(private val rest: Int, private val time: TimeSource.With
         if (left.isPositive()) delay(left)
         val began = time.markNow()
         return block().also {
-            val until = time.markNow() + began.elapsedNow() * rest
+            val until = time.markNow() + minOf(began.elapsedNow() * rest, 500.milliseconds)
             if (until > rested) rested = until
         }
     }

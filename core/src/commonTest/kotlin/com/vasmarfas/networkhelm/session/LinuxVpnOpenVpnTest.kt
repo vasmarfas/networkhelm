@@ -135,7 +135,7 @@ class LinuxVpnOpenVpnTest {
             host.ran.single { it.startsWith("systemctl restart") },
         )
         val restore = host.ran.last()
-        assertTrue(restore.startsWith("kill 4242; [ ! -e '/tmp/networkhelm-vpn.Ab12Cd/armed' ] || sh -c '") && "cp -p \"\$1/conf\"" in restore && "systemctl start" in restore, restore)
+        assertTrue(restore.startsWith("kill 4242; sh -c '") && "cp -p \"\$1/conf\"" in restore && "systemctl start" in restore, restore)
     }
 
     @Test

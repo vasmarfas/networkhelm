@@ -18,6 +18,7 @@ import com.vasmarfas.networkhelm.transport.TrustPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -46,7 +47,7 @@ class NativeSurveyLabTest {
         withTimeout(40_000) {
             val menu = MenuPath.parse(path)
             when (session.describe(menu).kind) {
-                NodeKind.List, NodeKind.Settings -> (session.watch(menu).first() as ListEvent.Snapshot).items
+                NodeKind.List, NodeKind.Settings -> session.watch(menu).filterIsInstance<ListEvent.Snapshot>().first().items
                 else -> null
             }
         }

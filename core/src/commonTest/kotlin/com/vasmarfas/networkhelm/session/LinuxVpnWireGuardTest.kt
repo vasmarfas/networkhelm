@@ -200,7 +200,7 @@ class LinuxVpnWireGuardTest {
         val host = VpnHost(
             listOf(
                 "for t in" to ok("wg\nwg-quick\n"), "id -u" to ok("0\n"), "echo \"--nh-now--" to ok(serverState()), "cat '/etc/wireguard/wg0.conf'" to ok(serverFile),
-                "umask 077" to ExecResult("", "Key is not the correct length or format: `$serverPrivate'", 1), "if [ -e" to ok(),
+                "umask 077" to ExecResult("networkhelm-written\n", "Key is not the correct length or format: `$serverPrivate'", 1), "if [ -e" to ok(),
             ),
         )
         val session = SshHostSession(host, device, linux = true)
@@ -252,7 +252,7 @@ class LinuxVpnWireGuardTest {
             "if systemctl cat wg-quick@'wg0' >/dev/null 2>&1 && ! systemctl is-active -q wg-quick@'wg0'; then systemctl start wg-quick@'wg0'; else wg-quick up 'wg0'; fi",
             host.ran[host.ran.indexOf(guard) + 1],
         )
-        assertTrue(host.ran.last().startsWith("kill 4242; [ ! -e '/tmp/networkhelm-vpn.Ab12Cd/armed' ] || sh -c '") && "wg-quick down" in host.ran.last(), host.ran.last())
+        assertTrue(host.ran.last().startsWith("kill 4242; sh -c '") && "wg-quick down" in host.ran.last(), host.ran.last())
     }
 
     @Test

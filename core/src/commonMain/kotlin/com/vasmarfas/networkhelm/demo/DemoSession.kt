@@ -21,6 +21,7 @@ import com.vasmarfas.networkhelm.packs.bundledPacks
 import com.vasmarfas.networkhelm.packs.packName
 import com.vasmarfas.networkhelm.routeros.RouterOsVersion
 import com.vasmarfas.networkhelm.routeros.knownArguments
+import com.vasmarfas.networkhelm.session.ConnectionPage
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.SafeMode
 import com.vasmarfas.networkhelm.ssh.SshSession
@@ -253,8 +254,11 @@ class DemoSession internal constructor(
     }
 
     // the buttons of a RouterOS or Linux pack are shown; a command the demo does not define does nothing
-    private fun actions(path: MenuPath): List<String> =
-        if (device.platform == Platform.RouterOs || device.platform == Platform.Ssh) shown[path]?.first?.actions.orEmpty().map { it.command } else emptyList()
+    private fun actions(path: MenuPath): List<String> = when {
+        device.platform == Platform.Ssh && path == ConnectionPage.path -> emptyList()
+        device.platform == Platform.RouterOs || device.platform == Platform.Ssh -> shown[path]?.first?.actions.orEmpty().map { it.command }
+        else -> emptyList()
+    }
 
     private fun own(menu: DemoMenu): List<String> = when (menu.kind) {
         NodeKind.List -> listOf("print") + if (menu.writable) listOf("add", "set", "remove") + listOfNotNull("move".takeIf { menu.ordered }) else emptyList()

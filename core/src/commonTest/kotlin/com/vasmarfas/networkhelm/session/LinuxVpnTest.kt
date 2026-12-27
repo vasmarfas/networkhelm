@@ -28,9 +28,9 @@ class LinuxVpnTest {
 
     @Test
     fun theRowsChosenGoToTheManagerOfTheHostAndItsOutputComesBack() = runTest {
-        val host = VpnHost(listOf("for t in" to ok("apt-get\nsystemctl\n"), "id -u" to ok("0\n"), "DEBIAN_FRONTEND=noninteractive apt-get" to ok("Setting up rd-test (1.0) ...\n")))
+        val host = VpnHost(listOf("for t in" to ok("apt-get\nsystemctl\n"), "id -u" to ok("0\n"), "LC_ALL=C apt-get -s install" to ok(), "DEBIAN_FRONTEND=noninteractive apt-get" to ok("Setting up rd-test (1.0) ...\n")))
         assertEquals("Setting up rd-test (1.0) ...", install(host, "openvpn,wireguard").single()["output"])
-        assertEquals("DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold install 'wireguard-tools' 'openvpn' 'easy-rsa' 'socat' 2>&1", host.ran.last())
+        assertEquals("DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold --no-remove install 'wireguard-tools' 'openvpn' 'easy-rsa' 'socat' 2>&1", host.ran.last())
 
         val rows = SshHostSession(VpnHost(listOf("for t in" to ok("apk\nawg\n"), "id -u" to ok("0\n"))), device, linux = true).rows("vpn/overview")
         val amnezia = rows.single { it.id == "amneziawg" }
@@ -40,7 +40,7 @@ class LinuxVpnTest {
     // sstp-client of Debian 13 recommends its plugin of NetworkManager, 161 packages with the desktop, ModemManager and wpasupplicant
     @Test
     fun theSstpClientComesWithoutNetworkManager() = runTest {
-        val host = VpnHost(listOf("for t in" to ok("apt-get\nsystemctl\n"), "id -u" to ok("0\n"), "DEBIAN_FRONTEND=noninteractive apt-get" to ok()))
+        val host = VpnHost(listOf("for t in" to ok("apt-get\nsystemctl\n"), "id -u" to ok("0\n"), "LC_ALL=C apt-get -s install" to ok(), "DEBIAN_FRONTEND=noninteractive apt-get" to ok()))
         install(host, "sstp")
         assertTrue(host.ran.last().endsWith(" install 'sstp-client' 'network-manager-sstp-' 'network-manager-sstp-gnome-' 2>&1"), host.ran.last())
         val fedora = VpnHost(listOf("for t in" to ok("dnf\n"), "id -u" to ok("0\n"), "dnf -y install" to ok()))
@@ -54,13 +54,13 @@ class LinuxVpnTest {
     fun amneziaWgIsBuiltByAScriptOfItsOwnAfterThePackagesOfTheOtherKinds() = runTest {
         val host = VpnHost(
             listOf(
-                "for t in" to ok("apt-get\nsystemctl\n"), "id -u" to ok("0\n"), "DEBIAN_FRONTEND=noninteractive apt-get" to ok("Setting up openvpn (2.6.3-1+deb12u3) ...\n"),
+                "for t in" to ok("apt-get\nsystemctl\n"), "id -u" to ok("0\n"), "LC_ALL=C apt-get -s install" to ok(), "DEBIAN_FRONTEND=noninteractive apt-get" to ok("Setting up openvpn (2.6.3-1+deb12u3) ...\n"),
                 "{\nset -e" to ok("amneziawg-tools v3.1.20260812\ngo1.27.4.linux-amd64.tar.gz\n/var/tmp/networkhelm-awg.Ab12Cd/go.tar.gz: OK\n"),
             ),
         )
         val output = install(host, "openvpn,amneziawg").single()["output"].orEmpty()
         assertTrue(output.startsWith("Setting up openvpn (2.6.3-1+deb12u3) ...\n\namneziawg-tools v3.1.20260812"), output)
-        assertEquals("DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold install 'openvpn' 'easy-rsa' 'socat' 2>&1", host.ran[host.ran.size - 2])
+        assertEquals("DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold --no-remove install 'openvpn' 'easy-rsa' 'socat' 2>&1", host.ran[host.ran.size - 2])
         assertEquals("$AWG_INSTALL 2>&1", host.ran.last())
         assertTrue("add-apt-repository -y ppa:amnezia/ppa" in AWG_INSTALL && "sha256sum -c -" in AWG_INSTALL && "amneziawg-go/v3@latest" in AWG_INSTALL, AWG_INSTALL)
     }
@@ -94,7 +94,7 @@ class LinuxVpnTest {
         val debian = VpnHost(
             listOf(
                 "for t in" to ok("apt-get\n"), "id -u" to ok("0\n"),
-                "DEBIAN_FRONTEND" to ExecResult(
+                "LC_ALL=C apt-get -s install" to ok(), "DEBIAN_FRONTEND" to ExecResult(
                     "Reading package lists...\nBuilding dependency tree...\nReading state information...\nE: Unable to locate package tailscale\nE: Unable to locate package amneziawg\n", "", 100,
                 ),
             ),
@@ -107,7 +107,7 @@ class LinuxVpnTest {
         val locked = VpnHost(
             listOf(
                 "for t in" to ok("apt-get\n"), "id -u" to ok("0\n"),
-                "DEBIAN_FRONTEND" to ExecResult("E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 812 (apt-get)\n", "", 100),
+                "LC_ALL=C apt-get -s install" to ok(), "DEBIAN_FRONTEND" to ExecResult("E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 812 (apt-get)\n", "", 100),
             ),
         )
         assertEquals("E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 812 (apt-get)", assertFailsWith<DeviceException> { install(locked, "zerotier") }.message)

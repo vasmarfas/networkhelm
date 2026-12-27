@@ -203,6 +203,7 @@ import networkhelm.app.shared.generated.resources.renew_repeat
 import networkhelm.app.shared.generated.resources.renew_skip
 import networkhelm.app.shared.generated.resources.scan_done
 import networkhelm.app.shared.generated.resources.scan_hint
+import networkhelm.app.shared.generated.resources.update_app
 import networkhelm.app.shared.generated.resources.scan_ports
 import networkhelm.app.shared.generated.resources.scan_running
 import networkhelm.app.shared.generated.resources.scan_start
@@ -378,6 +379,8 @@ fun ConnectScreen(
     onLogin: ((String, Long) -> Unit)? = null,
     onAssistant: (() -> Unit)? = null,
     active: Boolean = true,
+    updateVersion: String? = null,
+    onUpdate: () -> Unit = {},
     onConnected: (DeviceSession, String, RouterOsLogin?) -> Unit,
 ) {
     val state = remember { ConnectState(services, saved, scope, questions) }
@@ -485,7 +488,7 @@ fun ConnectScreen(
             beside -> Row(Modifier.fillMaxSize().padding(margin), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val scrolled = rememberScrollState()
                 Column(Modifier.width(FORM_WIDTH).fillMaxHeight().then(card)) {
-                    Header(onAbout, onSettings, onTools, onFleet, onAssistant, Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), icons = true)
+                    Header(onAbout, onSettings, onTools, onFleet, onAssistant, updateVersion, onUpdate, Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), icons = true)
                     Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
                     Box(Modifier.weight(1f)) {
                         form(Modifier.verticalScroll(scrolled).padding(12.dp), true)
@@ -498,7 +501,7 @@ fun ConnectScreen(
             compact -> {
                 val scrolled = rememberScrollState()
                 Column(Modifier.fillMaxSize().verticalScroll(scrolled).padding(margin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Header(onAbout, onSettings, onTools, onFleet, onAssistant)
+                    Header(onAbout, onSettings, onTools, onFleet, onAssistant, updateVersion, onUpdate)
                     form(card.padding(12.dp), true)
                     lists(Modifier.fillMaxWidth().height(420.dp))
                 }
@@ -507,7 +510,7 @@ fun ConnectScreen(
             // the form and the lists scroll apart, and the part of the form keeps the height of its first look,
             // so a form that grows as a router fills it never moves a row from under the pointer
             else -> Column(Modifier.widthIn(max = 760.dp).fillMaxSize().padding(margin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Header(onAbout, onSettings, onTools, onFleet, onAssistant)
+                Header(onAbout, onSettings, onTools, onFleet, onAssistant, updateVersion, onUpdate)
                 VerticalSplit(split, Modifier.weight(1f), least = 120.dp, first = {
                     val scrolled = rememberScrollState()
                     Box(Modifier.fillMaxSize()) {
@@ -909,7 +912,17 @@ private fun RomonFound(state: ConnectState, onFind: () -> Unit) {
 }
 
 @Composable
-private fun Header(onAbout: () -> Unit, onSettings: () -> Unit, onTools: () -> Unit, onFleet: (() -> Unit)?, onAssistant: (() -> Unit)?, modifier: Modifier = Modifier, icons: Boolean = false) {
+private fun Header(
+    onAbout: () -> Unit,
+    onSettings: () -> Unit,
+    onTools: () -> Unit,
+    onFleet: (() -> Unit)?,
+    onAssistant: (() -> Unit)?,
+    updateVersion: String?,
+    onUpdate: () -> Unit,
+    modifier: Modifier = Modifier,
+    icons: Boolean = false,
+) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val phone = LocalCompact.current
         val compact = icons || phone || maxWidth < 660.dp
@@ -931,6 +944,9 @@ private fun Header(onAbout: () -> Unit, onSettings: () -> Unit, onTools: () -> U
                 Column {
                     Text("NetworkHelm", style = Theme.type.strong, maxLines = 1)
                     Text(appVersion, color = Theme.palette.muted, style = Theme.type.small, maxLines = 1)
+                }
+                if (updateVersion != null) {
+                    IconButton(Lucide.Download, stringResource(Res.string.update_app, updateVersion), onUpdate, action.testTag("connect-update"))
                 }
                 SyncMark()
             }
@@ -1126,15 +1142,17 @@ private fun SavedTable(
     val removable = selected?.takeIf { it in visible }
     val layout = tables[SAVED_TABLE]
     val grouped = layout?.categories == true
+    val table = remember { FocusRequester() }
     var shut by remember(text) { mutableStateOf(emptySet<String>()) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SavedFilter(state.savedFilter, stringResource(Res.string.connect_saved_filter), Modifier.weight(1f).focusRequester(find).testTag("saved-filter"))
+            SavedFilter(state.savedFilter, stringResource(Res.string.connect_saved_filter), table.takeIf { visible.isNotEmpty() }, Modifier.weight(1f).focusRequester(find).testTag("saved-filter"))
             if (text.isNotEmpty()) Text("${visible.size} / ${routers.size}", color = Theme.palette.muted, style = Theme.type.small)
         }
         if (compact) removable?.let { RemoveRow(it, onRemove) }
         DataTable(
             rows = visible,
+            focus = table,
             highlight = text,
             empty = if (text.isNotEmpty()) stringResource(Res.string.connect_tree_nothing) else null,
             columns = listOf(

@@ -77,12 +77,23 @@
         },
         "ip/firewall/connection": {
             "columns": ["src-address", "src-port", "dst-address", "dst-port", "protocol", "connection-type", "timeout", "tcp-state", "orig-rate", "repl-rate", "orig-packets", "repl-packets", "orig-bytes", "repl-bytes"],
+            "flags": [
+                { "property": "expected", "letter": "E" },
+                { "property": "seen-reply", "letter": "S" },
+                { "property": "assured", "letter": "A" },
+                { "property": "confirmed", "letter": "C" },
+                { "property": "dying", "letter": "D" },
+                { "property": "fasttrack", "letter": "F" },
+                { "property": "hw-offload", "letter": "H" },
+                { "property": "srcnat", "letter": "s" },
+                { "property": "dstnat", "letter": "d" }
+            ],
             "bits": ["orig-rate", "repl-rate"],
             "readonly": [
                 "src-address", "src-port", "dst-address", "dst-port", "protocol", "connection-type", "timeout", "tcp-state",
                 "orig-rate", "repl-rate", "orig-packets", "repl-packets", "orig-bytes", "repl-bytes",
                 "reply-src-address", "reply-src-port", "reply-dst-address", "reply-dst-port",
-                "assured", "confirmed", "dying", "fasttrack", "seen-reply", "srcnat", "dstnat"
+                "connection-mark", "expected", "assured", "confirmed", "dying", "fasttrack", "hw-offload", "seen-reply", "srcnat", "dstnat"
             ]
         },
         "ip/firewall/address-list": {

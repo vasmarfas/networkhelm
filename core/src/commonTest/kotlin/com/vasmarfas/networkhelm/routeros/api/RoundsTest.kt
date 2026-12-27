@@ -2,6 +2,8 @@ package com.vasmarfas.networkhelm.routeros.api
 
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
+import com.vasmarfas.networkhelm.session.QUERY_END
+import com.vasmarfas.networkhelm.session.QUERY_PASS
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.take
@@ -99,11 +101,49 @@ class RoundsTest {
     }
 
     @Test
+    fun anEmptyScanClearsThePreviousPassOnceAndKeepsScanning() = runTest {
+        val replies = checkNotNull(drive("/tool/ip-scan") {
+            if (it in 1..2) emptyList() else listOf(mapOf("address" to "192.0.2.${it + 1}"))
+        }).take(3).toList().map { it.attributes }
+        assertEquals(mapOf("address" to "192.0.2.1", ".section" to "0"), replies.first())
+        assertEquals(mapOf(".id" to QUERY_END, QUERY_PASS to "1"), replies[1])
+        assertEquals(mapOf("address" to "192.0.2.4", ".section" to "3"), replies.last())
+    }
+
+    @Test
     fun aDurationGivenBoundsTheRoundsAndOneThatIsNoTimeIsLeftToTheRouter() = runTest {
         val replies = checkNotNull(drive("/tool/torch", "=interface=ether1", "=duration=3s") { listOf(mapOf("tx" to "1")) }).toList()
         assertEquals(2, replies.size)
-        assertEquals(List(2) { listOf("/tool/torch", "=interface=ether1", "=duration=2") }, asked)
+        assertEquals(listOf(2, 1).map { listOf("/tool/torch", "=interface=ether1", "=duration=$it") }, asked)
         assertNull(drive("/tool/torch", "=duration=soon") { emptyList() })
+    }
+
+    @Test
+    fun aShortDurationEndsAfterOneRound() = runTest {
+        val replies = checkNotNull(drive("/tool/sniffer/quick", "=duration=500ms") { listOf(mapOf("size" to "54")) }).take(2).toList()
+        assertEquals(1, replies.size)
+        assertEquals(listOf(listOf("/tool/sniffer/quick", "=duration=500ms")), asked)
+    }
+
+    @Test
+    fun aLastRoundTakesOnlyTheTimeLeft() = runTest {
+        for ((tool, seconds) in listOf("profile" to 3, "torch" to 2, "sniffer/quick" to 3, "ping-speed" to 3, "bandwidth-test" to 5)) {
+            val path = "/tool/$tool"
+            val replies = checkNotNull(drive(path, "=duration=$seconds.500001s") { listOf(emptyMap()) }).take(3).toList()
+            assertEquals(listOf("0", "1"), replies.map { it.attributes[".section"] })
+            assertEquals(listOf(listOf(path, "=duration=$seconds"), listOf(path, "=duration=500ms1us")), asked)
+            asked.clear()
+        }
+    }
+
+    @Test
+    fun aWholeNumberOfRoundsNeedsNoExtraCallAndZeroRemainsContinuous() = runTest {
+        val path = "/tool/profile"
+        val replies = checkNotNull(drive(path, "=duration=00:00:06") { listOf(emptyMap()) }).take(3).toList()
+        assertEquals(2, replies.size)
+        assertEquals(List(2) { listOf(path, "=duration=3") }, asked)
+        val continuous = checkNotNull(drive(path, "=duration=0s") { listOf(emptyMap()) }).take(3).toList()
+        assertEquals(3, continuous.size)
     }
 
     @Test

@@ -120,6 +120,16 @@ class ConsoleReplyTest {
     }
 
     @Test
+    fun datesAndLiteralTextKeepTheirValueEvenWhereTheyLookLikeDurationsOrAddresses() {
+        val row = rows("""{"invalid-before":"1998-09-01 12:00:00","last-logged-out":"1970-01-01 00:00:00","comment":"1970-01-08 00:00:00","name":"::ffff:192.0.2.5","uptime":"1970-01-08 00:00:00"}""").single()
+        assertEquals("1998-09-01 12:00:00", row["invalid-before"])
+        assertEquals("1970-01-01 00:00:00", row["last-logged-out"])
+        assertEquals("1970-01-08 00:00:00", row["comment"])
+        assertEquals("::ffff:192.0.2.5", row["name"])
+        assertEquals("1w", row["uptime"])
+    }
+
+    @Test
     fun anArrayPutAsTextIsSplitWhereAKeyComesAgain() {
         val replies = pairs(".id=*0;host=127.0.0.1;seq=0;time=00:00:00.000069;.id=*1;host=127.0.0.1;seq=1;status=timeout\n")
         assertEquals(

@@ -113,6 +113,30 @@ class OpenWrtSessionTest {
         assertEquals(ErrorCategory.Api, failure.category)
     }
 
+    @Test
+    fun aListRecoversAfterATimeoutOrACutReplyButAnEditIsSentOnce() = runTest {
+        var reads = 0
+        var writes = 0
+        val router = Router { call ->
+            if (call == "uci add") {
+                writes++
+                throw DeviceException(ErrorCategory.ConnectionLost, "lost")
+            }
+            when (++reads) {
+                1 -> throw UbusException(UbusStatus.TIMEOUT)
+                2 -> throw DeviceException(ErrorCategory.ConnectionLost, "cut")
+            }
+            """{"values":{"lan":{".anonymous":false,".type":"interface",".name":"lan"}}}"""
+        }
+        val session = session(router)
+        val interfaces = MenuPath.parse("network/interface")
+        val snapshot = session.watch(interfaces).first() as ListEvent.Snapshot
+        assertEquals("lan", snapshot.items.single().id)
+        assertEquals(3, reads)
+        assertFailsWith<DeviceException> { session.add(interfaces, mapOf("proto" to "none")) }
+        assertEquals(1, writes)
+    }
+
     private class Ssh(override val status: Flow<LinkState>) : SshSession {
         override suspend fun exec(command: String): ExecResult = error("no exec")
         override suspend fun process(command: String): ByteStream = error("no process")

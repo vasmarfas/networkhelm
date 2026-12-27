@@ -15,6 +15,7 @@ import kotlin.test.assertFalse
 class MixomoTest {
 
     private class Router(private val missing: Set<String> = emptySet()) : Ubus {
+        val updates = mutableListOf<JsonObject>()
         private val answers = mapOf(
             "mihomo-profiles list" to """{"active":"default","profiles":[{"name":"default","url":"","interval":"","updated":"","active":1}],"rules":[{"name":"ads.yaml","url":"https://example.org/ads.yaml","interval":"24","updated":"1792273538"}],"ok":true}""",
             "mihomo-schedule list" to """{"default":"","time":[{"name":"night","enabled":true,"profile":"default"}],"trigger":[{"name":"fallback","enabled":false,"profile":"default"}],"ok":true}""",
@@ -27,6 +28,10 @@ class MixomoTest {
         override suspend fun call(obj: String, method: String, args: JsonObject): JsonObject {
             val key = "$obj $method"
             if (obj in missing) throw UbusException(UbusStatus.NOT_FOUND)
+            if (key == "mihomo-routing update") {
+                updates += args
+                return JsonObject(mapOf("ok" to JsonPrimitive(true)))
+            }
             if (key == "file read") {
                 val data = when (args.getValue("path").jsonPrimitive.content) {
                     "/etc/mixomo/versions/magitrickle" -> "mod\n"
@@ -54,6 +59,16 @@ class MixomoTest {
     }
 
     private suspend fun mixomo(router: Router = Router()) = Mixomo(router, router.objects()) { "t$it" }
+
+    @Test
+    fun clearingTheBackendAndLeavingItAloneAreDifferent() = runTest {
+        val router = Router()
+        val edit = requireNotNull(mixomo(router).lists.getValue("mixomo/clients").set)
+        edit("1", mapOf("name" to "screen"))
+        edit("1", mapOf("connection-type" to null))
+        assertEquals(listOf("redir-tproxy", ""), router.updates.map { it.getValue("backend").jsonPrimitive.content })
+        assertEquals("192.0.2.5", router.updates.last().getValue("source").jsonPrimitive.content)
+    }
 
     @Test
     fun theOverviewSaysWhatRunsAndHowManyThereAre() = runTest {

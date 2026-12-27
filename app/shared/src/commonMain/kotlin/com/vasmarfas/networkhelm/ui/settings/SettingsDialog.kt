@@ -227,7 +227,7 @@ fun SettingsDialog(
             ScrollArea(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Labeled(stringResource(Res.string.settings_language)) {
                     if (canSetLanguage) {
-                        Select(current.language, listOf(null) + Languages.keys, { tag -> tag?.let(Languages::getValue) ?: stringResource(Res.string.settings_look_system) }, { picked ->
+                        Select(current.language, listOf(null) + Languages.keys, { tag -> tag?.let { Languages[it] ?: it } ?: stringResource(Res.string.settings_look_system) }, { picked ->
                             act { settings.change { it.copy(language = picked) } }
                         }, Modifier.width(240.dp).testTag("language"))
                     } else {
@@ -383,8 +383,8 @@ fun SettingsDialog(
                                     }
                                 }
                                 val arrow = touchTarget?.let { Modifier.size(it + 4.dp, it) } ?: Modifier
-                                IconButton(Lucide.ChevronUp, stringResource(Res.string.settings_bar_up), { act { settings.change { it.copy(barOrder = it.barOrder.swapped(index, index - 1)) } } }, arrow.testTag("bar-up-${item.name}"), enabled = index > 0)
-                                IconButton(Lucide.ChevronDown, stringResource(Res.string.settings_bar_down), { act { settings.change { it.copy(barOrder = it.barOrder.swapped(index, index + 1)) } } }, arrow.testTag("bar-down-${item.name}"), enabled = index < current.barOrder.lastIndex)
+                                IconButton(Lucide.ChevronUp, stringResource(Res.string.settings_bar_up), { act { settings.change { it.copy(barOrder = it.barOrder.moved(item, -1)) } } }, arrow.testTag("bar-up-${item.name}"), enabled = index > 0)
+                                IconButton(Lucide.ChevronDown, stringResource(Res.string.settings_bar_down), { act { settings.change { it.copy(barOrder = it.barOrder.moved(item, 1)) } } }, arrow.testTag("bar-down-${item.name}"), enabled = index < current.barOrder.lastIndex)
                             }
                         }
                         Labeled(stringResource(Res.string.settings_bar_interface)) {
@@ -455,9 +455,14 @@ private fun barLabel(item: BarItem) = stringResource(
     },
 )
 
-private fun <T> List<T>.swapped(index: Int, other: Int) = toMutableList().also {
-    it[index] = this[other]
-    it[other] = this[index]
+private fun List<BarItem>.moved(item: BarItem, step: Int): List<BarItem> {
+    val index = indexOf(item)
+    val other = index + step
+    if (index < 0 || other !in indices) return this
+    return toMutableList().also {
+        it[index] = this[other]
+        it[other] = item
+    }
 }
 
 // each swatch shows the accent as the chosen look draws it, not the colour the palette is built from

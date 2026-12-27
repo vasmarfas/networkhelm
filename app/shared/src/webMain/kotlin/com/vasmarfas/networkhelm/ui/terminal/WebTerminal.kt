@@ -37,6 +37,7 @@ import com.vasmarfas.networkhelm.app.LocalSettings
 import com.vasmarfas.networkhelm.ssh.ShellChannel
 import com.vasmarfas.networkhelm.ui.theme.Theme
 import com.vasmarfas.networkhelm.ui.theme.evangelionActive
+import com.vasmarfas.networkhelm.ui.workspace.LocalWindowFrame
 import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
@@ -75,6 +76,14 @@ fun WebTerminal(shell: ShellChannel, modifier: Modifier) {
         return
     }
     val xterm = screen.xterm
+    val frame = LocalWindowFrame.current
+    DisposableEffect(frame, xterm) {
+        frame?.pressed = { xterm?.keepFocus() }
+        onDispose {
+            frame?.pressed = null
+            xterm?.cancelPress()
+        }
+    }
     LaunchedEffect(screen) {
         if (screen.xterm != null) return@LaunchedEffect
         val modules = try {
@@ -173,6 +182,10 @@ private external interface Xterm : JsAny {
 
     fun focus()
 
+    fun keepFocus()
+
+    fun cancelPress()
+
     fun scroll(lines: Int)
 
     fun style(foreground: String, background: String, selection: String, cursor: String, size: Double, lines: Int)
@@ -193,7 +206,11 @@ private fun openXterm(modules: JsAny, host: HTMLElement, typed: (String) -> Unit
     var term = new modules[0].Terminal({ cols: 120, rows: 40, cursorBlink: true, fontFamily: '"JetBrains Mono", Consolas, "DejaVu Sans Mono", Menlo, monospace' });
     var fit = new modules[1].FitAddon();
     term.loadAddon(fit);
-    term.attachCustomKeyEventHandler(e => !(e.type === 'keydown' && (e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyV' || e.code === 'KeyC' && term.hasSelection())));
+    term.attachCustomKeyEventHandler(e => {
+        if (e.type !== 'keydown' || e.altKey) return true;
+        if (e.ctrlKey || e.metaKey) return !(e.code === 'KeyV' || e.code === 'KeyC' && term.hasSelection());
+        return !(e.shiftKey && e.key === 'Insert');
+    });
     term.onData(typed);
     term.onBinary(binary);
     term.onResize(size => resized(size.cols, size.rows));
@@ -202,17 +219,47 @@ private fun openXterm(modules: JsAny, host: HTMLElement, typed: (String) -> Unit
     var refit = () => { if (host.isConnected && host.clientWidth > 0 && host.clientHeight > 0) fit.fit(); };
     var observer = new ResizeObserver(refit);
     observer.observe(host);
-    host.addEventListener('focusin', () => { if (host.parentElement) host.parentElement.style.zIndex = ''; });
-    host.addEventListener('focusout', e => {
+    var press = null;
+    var enter = () => { if (host.parentElement) host.parentElement.style.zIndex = ''; };
+    var leave = e => {
         if (host.contains(e.relatedTarget)) return;
         if (host.parentElement) host.parentElement.style.zIndex = '-1';
+        if (!press) left();
+    };
+    // The canvas takes the pointer before Compose knows which window received the press.
+    var outside = e => {
+        if (!e.isPrimary || host.contains(e.target) || !host.contains(document.activeElement)) return;
+        press = { down: e, keep: false };
+        document.activeElement.blur();
+    };
+    var finish = e => {
+        if (!press || press.down.pointerId !== e.pointerId) return;
+        var saved = press;
+        press = null;
+        if (saved.keep && host.isConnected && document.hasFocus() &&
+            (document.activeElement === saved.down.target || document.activeElement === document.body)) term.focus();
+        else if (!host.contains(document.activeElement)) left();
+    };
+    var cancel = () => {
+        if (!press) return;
+        press = null;
         left();
-    });
-    var outside = e => { if (!host.contains(e.target) && host.contains(document.activeElement)) document.activeElement.blur(); };
+    };
+    host.addEventListener('focusin', enter);
+    host.addEventListener('focusout', leave);
     document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('pointerup', finish, true);
+    document.addEventListener('pointercancel', cancel, true);
+    window.addEventListener('blur', cancel);
     return {
         write: text => term.write(Uint8Array.from(text, c => c.charCodeAt(0))),
         focus: () => term.focus(),
+        keepFocus: () => {
+            if (!press) return;
+            press.keep = true;
+            if (press.down.cancelable) press.down.preventDefault();
+        },
+        cancelPress: () => { press = null; },
         scroll: lines => term.scrollLines(lines),
         style: (foreground, background, selection, cursor, size, lines) => {
             term.options.theme = { foreground: foreground, background: background, cursor: cursor, cursorAccent: background, selectionBackground: selection };
@@ -222,7 +269,13 @@ private fun openXterm(modules: JsAny, host: HTMLElement, typed: (String) -> Unit
             refit();
         },
         dispose: () => {
+            press = null;
+            host.removeEventListener('focusin', enter);
+            host.removeEventListener('focusout', leave);
             document.removeEventListener('pointerdown', outside, true);
+            document.removeEventListener('pointerup', finish, true);
+            document.removeEventListener('pointercancel', cancel, true);
+            window.removeEventListener('blur', cancel);
             observer.disconnect();
             term.dispose();
         }

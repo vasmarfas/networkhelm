@@ -56,6 +56,10 @@ class AddressesTest {
     fun aBrokenIpv6AddressIsRefused() {
         assertNull(Ipv6Address.parse("2001::db8::1"))
         assertNull(Ipv6Address.parse("12345::1"))
+        assertNull(Ipv6Address.parse("::-1"))
+        assertNull(Ipv6Address.parse("::+1"))
+        assertNull(Ipv6Address.parse("192.0.2.1::"))
+        assertNull(Ipv6Address.parse("192.0.2.1::192.0.2.1"))
         assertNull(Ipv6Address.parse("1:2:3:4:5:6:7:8:9"))
         assertNull(Ipv6Address.parseWithPrefix("2001:db8::/129"))
     }

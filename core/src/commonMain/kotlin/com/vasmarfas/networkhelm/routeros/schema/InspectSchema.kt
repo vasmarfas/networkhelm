@@ -10,6 +10,7 @@ import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.model.naturalOrder
 import com.vasmarfas.networkhelm.routeros.api.RouterOsLink
 import com.vasmarfas.networkhelm.routeros.api.call
+import com.vasmarfas.networkhelm.uidefs.UiMembers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -171,6 +172,11 @@ class InspectSchema(
         }
     }
 
+    internal suspend fun members(path: MenuPath): UiMembers {
+        val shape = shape(path)
+        return if (shape.command) UiMembers(emptyList(), emptyList()) else UiMembers(shape.submenus, shape.commands)
+    }
+
     // known: arguments the descriptions of the window already typed, which go without a question to the console
     suspend fun describe(path: MenuPath, known: Map<String, Argument> = emptyMap()): MenuSchema = coroutineScope {
         val shape = shape(path)
@@ -193,8 +199,21 @@ class InspectSchema(
                 // a flag the console can take away may be one written without a value, as blackhole of a route, which only the console tells
                 val arguments = fields.map { (command, name) ->
                     async {
-                        known[name]?.takeIf { (name !in optional || it.type != ValueType.YesNo) && !shaped(path.segments, name) }?.let { if (name in optional) it.copy(optional = true) else it }
-                            ?: argument(path.segments + command, name, name in optional)
+                        val field = known[name]
+                        val unset = name in optional
+                        when {
+                            field == null || unset && field.type == ValueType.YesNo || shaped(path.segments, name) ->
+                                argument(path.segments + command, name, unset)
+                            unset -> field.copy(optional = true)
+                            // a reference cleared with none instead of unset, as the option set of a DHCP lease
+                            field.optional -> {
+                                val none = "none" !in field.choices && completion(path.segments + command + name).any {
+                                    it["show"] == "true" && it["style"] != "syntax-meta" && it["completion"]?.removeSurrounding("\"") == "none"
+                                }
+                                field.copy(optional = false, choices = if (none) field.choices + "none" else field.choices)
+                            }
+                            else -> field
+                        }
                     }
                 }.awaitAll()
                     .sortedBy { leading.indexOf(it.name).takeIf { at -> at >= 0 } ?: if (it.optional) leading.size + 1 else leading.size }
@@ -205,10 +224,12 @@ class InspectSchema(
 
     private class Shape(val command: Boolean, val commands: List<String>, val submenus: List<String>, val arguments: List<String>)
 
-    private suspend fun shape(path: MenuPath): Shape {
+    private suspend fun shape(path: MenuPath): Shape = shapeOrNull(path)
+        ?: throw DeviceException(ErrorCategory.MissingItem, "no menu or command at /$path")
+
+    private suspend fun shapeOrNull(path: MenuPath): Shape? {
         val nodes = cached("child", path.segments)
-        val self = nodes.firstOrNull { it["type"] == "self" }?.get("node-type")
-            ?: throw DeviceException(ErrorCategory.MissingItem, "no menu or command at /$path")
+        val self = nodes.firstOrNull { it["type"] == "self" }?.get("node-type") ?: return null
         val named = nodes.filter { it["type"] == "child" }
         fun names(vararg types: String) = named.filter { it["node-type"] in types }.mapNotNull { it["name"] }
         return Shape(self == "cmd", names("cmd"), names("dir", "path"), names("arg"))
@@ -227,7 +248,8 @@ class InspectSchema(
     }
 
     suspend fun properties(path: MenuPath): List<String> {
-        if ("get" !in shape(path).commands) return emptyList()
+        // a sibling listed by the parent can be absent when matching the fields of a window
+        if ("get" !in shapeOrNull(path)?.commands.orEmpty()) return emptyList()
         return cached("completion", path.segments + "get" + "value-name")
             .filter { it["show"] == "true" && it["style"] != "syntax-meta" }
             .mapNotNull { it["completion"] }

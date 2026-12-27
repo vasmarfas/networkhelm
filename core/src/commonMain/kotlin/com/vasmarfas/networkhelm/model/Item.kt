@@ -24,7 +24,7 @@ fun duration(seconds: Long): String {
 sealed interface ListEvent {
     @Serializable
     @SerialName("snapshot")
-    data class Snapshot(val items: List<Item>) : ListEvent
+    data class Snapshot(val items: List<Item>, val total: Int? = null) : ListEvent
 
     @Serializable
     @SerialName("upsert")

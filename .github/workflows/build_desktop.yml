@@ -114,7 +114,7 @@ jobs:
           GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
         run: sh tools/release/gradle.sh -x :app:webApp:webAppBundle ${{ matrix.parameters }} :app:desktopApp:appCds :app:desktopApp:verifyLegacyWin7
 
-      - name: Sign the launcher
+      - name: Sign the launcher and WebView2 host
         if: env.SIGN_WINDOWS == 'true'
         shell: pwsh
         env:
@@ -148,6 +148,14 @@ jobs:
           cp "$binaries/inno/NetworkHelm-$VERSION$FLAVOR-setup.exe" "out/NetworkHelm-$VERSION-windows$FLAVOR-setup.exe"
           cp "$binaries/portable/NetworkHelm-$VERSION$FLAVOR-portable.zip" "out/NetworkHelm-$VERSION-windows$FLAVOR-portable.zip"
           if [ -z "$FLAVOR" ]; then cp "$binaries"/msi/*.msi "out/NetworkHelm-$VERSION-windows.msi"; fi
+
+      - name: Verify Windows binaries in the portable archive
+        shell: pwsh
+        env:
+          BUILD: ${{ matrix.build }}
+          FLAVOR: ${{ matrix.flavor }}
+          VERSION: ${{ inputs.version_name }}
+        run: ./tools/release/check_windows.ps1 -Build "app/desktopApp/$env:BUILD" -Archive "out/NetworkHelm-$env:VERSION-windows$env:FLAVOR-portable.zip" -Legacy:($env:FLAVOR -eq '-legacy') -Signed:($env:SIGN_WINDOWS -eq 'true')
 
       - name: Check portable and sign installers
         if: env.SIGN_WINDOWS == 'true'
@@ -188,6 +196,7 @@ jobs:
           $pri.Save($config)
           & "$kit\makepri.exe" new /pr $root /cf $config /mn $manifest /of (Join-Path $root 'resources.pri') /o
           Copy-Item app/desktopApp/build/compose/binaries/main/app/NetworkHelm/* $root -Recurse
+          Set-Content -LiteralPath (Join-Path $root 'app/microsoft-store') -Value '9N9L8MS1M008' -Encoding ascii
           $package = "out/NetworkHelm-$env:VERSION-windows$env:FLAVOR.msix"
           & "$kit\makeappx.exe" pack /d $root /p $package /o
           $cert = New-SelfSignedCertificate -Type Custom -Subject $xml.Package.Identity.Publisher -KeyUsage DigitalSignature `

@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 class LinuxGuardTest {
 
     // a host whose session may end with the change, as one that sends its answers into a new tunnel does
-    private class Cut(private val end: ExecResult = ExecResult("", "", 0)) : SshSession {
+    private class Cut(private val end: ExecResult = ExecResult("", "", 0), private val result: ExecResult = ExecResult("", "", 0)) : SshSession {
         val ran = mutableListOf<String>()
         var alive = true
 
@@ -26,7 +26,8 @@ class LinuxGuardTest {
             ran += command
             return when {
                 command == "id -u" -> ExecResult("0\n", "", 0)
-                command.startsWith("B=") -> ExecResult("4242 /tmp/networkhelm-vpn.Ab12Cd\n", "", 0)
+                command.startsWith("B=\$(mktemp") -> ExecResult("4242 /tmp/networkhelm-vpn.Ab12Cd\n", "", 0)
+                command.startsWith("B=") -> result
                 command.startsWith("kill") -> end
                 else -> ExecResult("", "", 0)
             }
@@ -50,7 +51,7 @@ class LinuxGuardTest {
             }
         }
         assertEquals(ErrorCategory.ConnectionLost, failed.category)
-        assertEquals("the host stopped answering after the change: what it had comes back in 60 s", failed.message)
+        assertEquals("the host stopped answering. Check the rollback after 60 s", failed.message)
         assertTrue(host.ran.none { it.startsWith("kill") }, "${host.ran}")
     }
 
@@ -78,8 +79,19 @@ class LinuxGuardTest {
 
     @Test
     fun aChangeTheHostTookBackUnderWayIsNoSuccess() = runTest {
-        val host = Cut(ExecResult("", "rm: cannot remove '/tmp/networkhelm-vpn.Ab12Cd/armed'\n", 1))
+        val host = Cut(ExecResult("", "rm: cannot remove '/tmp/networkhelm-vpn.Ab12Cd/armed'\n", 1), ExecResult("restored\n", "", 0))
         val failed = assertFailsWith<DeviceException> { LinuxGuard(host, Root(host, null), null).guarded(LinuxGuard.Backup("vpn", "true", "tailscale down"), 90) { } }
         assertEquals("the change took longer than 90 s, and the host put back what it had", failed.message)
+    }
+
+    @Test
+    fun aMissingMarkerDoesNotConfirmTheRollback() = runTest {
+        val host = Cut(ExecResult("", "", 75))
+        val failed = assertFailsWith<DeviceException> {
+            LinuxGuard(host, Root(host, null), null).guarded(LinuxGuard.Backup("vpn", "true", "tailscale down")) {
+                throw DeviceException(ErrorCategory.ConnectionLost, LINK_LOST)
+            }
+        }
+        assertEquals("rollback not confirmed. Check /tmp/networkhelm-vpn.Ab12Cd on the host", failed.message)
     }
 }

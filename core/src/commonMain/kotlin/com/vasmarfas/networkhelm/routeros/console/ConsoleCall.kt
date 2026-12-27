@@ -184,6 +184,11 @@ internal fun classicCall(
             val cleared = call.arguments.first { it.first == "value-name" }.second
             ConsoleCall(":put [$menu set${call.numbers} ${emptied(cleared, cleared in bare)}]", Reply.Nothing, changes = true)
         }
+        call.command == "/interface/lte/info" || call.command == "/interface/lte/monitor" -> {
+            val target = named.firstOrNull { it.first == "number" || it.first == "numbers" }?.second
+                ?: throw ApiTrapException(1, "missing LTE interface")
+            ConsoleCall(recordLine("$menu $verb ${quoted(target, encoding)} once as-value"), Reply.Records)
+        }
         verb == "monitor-traffic" -> {
             val names = call.arguments.firstOrNull { it.first == "interface" }?.second?.split(',')?.filter { it.isNotEmpty() }
                 ?: throw ApiTrapException(1, "missing value(s) of argument(s) interface")

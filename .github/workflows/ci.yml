@@ -22,6 +22,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Check runner retry rules
+        run: python3 tools/release/test_retry_runner.py
+
       - uses: ./.github/actions/setup-build
 
       # the tests against the lab routers need lab.properties, which CI has not, and are skipped
@@ -31,7 +34,9 @@ jobs:
           ./gradlew --stacktrace :core:jvmTest :miknative:jvmTest :app:shared:jvmTest :server:test :app:desktopApp:checkWin7Compatibility
 
       - name: Build Android, desktop, web and the gateway
-        run: sh tools/release/gradle.sh --stacktrace :app:androidApp:assembleDebug :app:desktopApp:compileKotlin :app:webApp:compileKotlinWasmJs :app:webApp:compileKotlinJs :server:compileKotlin
+        run: |
+          sh tools/release/gradle.sh --stacktrace :app:androidApp:assembleDebug :app:androidApp:compileDirectKotlin :app:androidApp:compileRustoreKotlin :app:androidApp:compileReleaseKotlin :app:androidApp:lintVitalRelease
+          sh tools/release/gradle.sh --stacktrace :app:desktopApp:compileKotlin :app:webApp:compileKotlinWasmJs :app:webApp:compileKotlinJs :server:compileKotlin
 
       - name: Upload test reports
         if: failure()
@@ -44,6 +49,9 @@ jobs:
             app/shared/build/reports/tests
             server/build/reports/tests
           if-no-files-found: ignore
+
+      - name: Check VirusTotal reports
+        run: python3 tools/release/test_virustotal.py
 
   openwrt:
     name: OpenWrt package

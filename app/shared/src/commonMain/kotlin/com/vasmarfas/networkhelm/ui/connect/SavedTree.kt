@@ -176,11 +176,13 @@ internal class SavedFolders(routers: List<SavedRouter>, order: SavedOrder, words
 private fun lineOf(folder: String): List<String> = if (folder.isEmpty()) emptyList() else folder.split('/').runningReduce { path, name -> "$path/$name" }
 
 @Composable
-internal fun SavedFilter(query: TextFieldState, placeholder: String, modifier: Modifier) {
+internal fun SavedFilter(query: TextFieldState, placeholder: String, results: FocusRequester?, modifier: Modifier) {
     TextField(
         query,
         modifier.onPreviewKeyEvent { event ->
-            val clear = event.type == KeyEventType.KeyDown && event.key == Key.Escape && query.text.isNotEmpty()
+            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            if (event.key == Key.DirectionDown) return@onPreviewKeyEvent results?.requestFocus() == true
+            val clear = event.key == Key.Escape && query.text.isNotEmpty()
             if (clear) query.clearText()
             clear
         },
@@ -268,7 +270,7 @@ internal fun SavedTree(
     }
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            SavedFilter(query, stringResource(Res.string.connect_tree_filter), filterModifier.weight(1f).testTag("tree-filter"))
+            SavedFilter(query, stringResource(Res.string.connect_tree_filter), focus.takeIf { rows.isNotEmpty() }, filterModifier.weight(1f).testTag("tree-filter"))
             val orders = mapOf(
                 SavedOrder.Address to stringResource(Res.string.connect_address),
                 SavedOrder.Comment to stringResource(Res.string.connect_comment),

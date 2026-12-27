@@ -7,13 +7,14 @@ import com.vasmarfas.networkhelm.transport.MemoryTrustStore
 
 internal val Services.viaGateway get() = storage is GatewayDocuments
 
-fun gatewayServices(gateway: GatewayClient): Services {
+fun gatewayServices(gateway: GatewayClient, releases: (suspend () -> String?)? = null): Services {
     val offers = gateway.offers
     return Services(
         GatewayDocuments(gateway),
         MemoryTrustStore(),
         neighbors = if (offers.neighbors) gateway.neighbors() else null,
         secrets = GatewaySecrets(gateway),
+        releases = releases,
         refreshNeighbors = if (offers.neighbors) gateway::refreshNeighbors else null,
         scan = if (offers.scan) gateway::scan else null,
         connectOpenWrt = { login, trust -> gateway.connect(login, trust) },

@@ -55,8 +55,7 @@ fun recordsFile(file: String) = file.removeSuffix(".json") + ".records.json"
 // only lost fields counts as read
 @OptIn(ExperimentalSerializationApi::class)
 fun readable(serializer: KSerializer<*>, data: JsonObject): Boolean = try {
-    recordJson.decodeFromJsonElement(serializer, data)
-    true
+    recordJson.decodeFromJsonElement(serializer, data).let { true }
 } catch (e: MissingFieldException) {
     true
 } catch (e: IllegalArgumentException) {
@@ -65,7 +64,13 @@ fun readable(serializer: KSerializer<*>, data: JsonObject): Boolean = try {
 
 // an entry that is new or changed since the records were matched last takes the stamp, each changed field with it, and an entry that is
 // gone a tombstone; an entry back after its tombstone starts above it
-internal fun List<Record>.matched(kind: String, entries: Map<String, JsonObject>, stamp: Hlc, added: Hlc = stamp): List<Record> {
+internal fun List<Record>.matched(
+    kind: String,
+    entries: Map<String, JsonObject>,
+    stamp: Hlc,
+    added: Hlc = stamp,
+    replaced: (JsonObject, JsonObject) -> Boolean = { _, _ -> false },
+): List<Record> {
     val known = mapTo(HashSet()) { it.id }
     return map { record ->
         val entry = entries[record.id]
@@ -73,6 +78,7 @@ internal fun List<Record>.matched(kind: String, entries: Map<String, JsonObject>
             entry == null -> if (record.deleted) record else Record(kind, record.id, stamp, deleted = true)
             record.deleted -> Record(kind, record.id, stamp, data = entry, floor = record.hlc)
             entry.all { (key, value) -> record.data[key] == value } -> record
+            replaced(record.data, entry) -> Record(kind, record.id, stamp, data = JsonObject(record.data + entry), floor = record.hlc)
             else -> {
                 val kept = record.data.keys.filter { entry[it] == null || entry[it] == record.data[it] }
                 record.copy(hlc = stamp, data = JsonObject(record.data + entry), stamps = kept.associateWith(record::stamp))
@@ -91,6 +97,7 @@ class FileRecords(
     private val kind: String,
     private val clock: HlcClock,
     private val lasting: Boolean = false,
+    private val replaced: (JsonObject, JsonObject) -> Boolean = { _, _ -> false },
 ) {
     private val name = recordsFile(file)
 
@@ -120,9 +127,9 @@ class FileRecords(
         // what the file held before its records were kept is older than any edit a device has stamped
         val old = Hlc(0, 0, clock.device)
         val stamp = if (kept == null) old else clock.now()
-        val matched = kept.orEmpty().matched(kind, entries, stamp, if (lasting) old else stamp)
+        val matched = kept.orEmpty().matched(kind, entries, stamp, if (lasting) old else stamp, replaced)
         if (matched != kept) stamps++
-        if (matched != kept || unread != list?.unread.orEmpty()) write(matched)
+        if (matched != kept || unread != list.unread.orEmpty()) write(matched)
         all = matched
     }
 

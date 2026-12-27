@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.Density
 import com.vasmarfas.networkhelm.app.LocalSettings
 import com.vasmarfas.networkhelm.app.applicationDirectory
 import com.vasmarfas.networkhelm.ssh.ShellChannel
+import com.vasmarfas.networkhelm.ui.kit.isShiftInsert
 import com.vasmarfas.networkhelm.ui.theme.EvangelionDarkPalette
 import com.vasmarfas.networkhelm.ui.theme.EvangelionPalette
 import com.vasmarfas.networkhelm.ui.theme.evangelionActive
@@ -116,6 +117,8 @@ fun BossTerminal(shell: ShellChannel, modifier: Modifier) {
     LaunchedEffect(kept, connected) { if ((opened || kept?.keyboard == true) && connected) focus.requestFocus() }
     val scope = rememberCoroutineScope()
     var focused by remember { mutableStateOf(false) }
+    var terminalFocused by remember { mutableStateOf(false) }
+    val paste = terminalPaste(state::paste)
     val modes = kept?.modes
     // the console takes the press: left to the workspace behind, it would take the keyboard back on release
     Box(
@@ -123,6 +126,7 @@ fun BossTerminal(shell: ShellChannel, modifier: Modifier) {
             // the console a layout drops loses the keyboard without a choice of the person, and its scope ends before the next frame
             .onFocusChanged { change ->
                 focused = change.hasFocus
+                terminalFocused = change.isFocused
                 if (kept != null) scope.launch {
                     withFrameNanos { }
                     kept.keyboard = focused
@@ -137,6 +141,10 @@ fun BossTerminal(shell: ShellChannel, modifier: Modifier) {
             // BossTerm turns its cursor keys back to ESC [ A on ESC >, which mc 4.8 sends after ESC [ ? 1 h as it starts, and mc
             // takes them only as ESC O A then. The keys without modifiers follow the mode the console read
             .onPreviewKeyEvent { event ->
+                if (terminalFocused && event.type == KeyEventType.KeyDown && event.isShiftInsert) {
+                    paste()
+                    return@onPreviewKeyEvent true
+                }
                 val final = CURSOR_KEYS[event.key]
                 val plain = !event.isCtrlPressed && !event.isAltPressed && !event.isShiftPressed && !event.isMetaPressed
                 if (modes == null || final == null || !plain || !modes.cursorKeys || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false

@@ -35,12 +35,11 @@ tasks.withType<KotlinWebpack>().configureEach {
     if (name.endsWith("ProductionWebpack")) sourceMaps = false
 }
 
-// Binaryen 133 on Windows can crash with the default optimization passes on the full application
+// The default passes depend on whether the wasm file already exists at configuration time.
 if (System.getProperty("os.name").startsWith("Windows")) {
     tasks.withType<BinaryenExec>().configureEach {
-        val flags = binaryenArguments.get()
-        val firstPass = flags.indexOf("--type-ssa")
-        if (firstPass >= 0) binaryenArguments.set(flags.take(firstPass) + listOf("-O2", "-Oz"))
+        val common = binaryenArguments.get().takeWhile { it != "--closed-world" && !it.startsWith("-O") }
+        binaryenArguments.set(common + listOf("--closed-world", "-O2", "-Oz"))
     }
 }
 

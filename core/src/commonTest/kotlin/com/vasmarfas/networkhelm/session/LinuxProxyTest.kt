@@ -76,7 +76,7 @@ class LinuxProxyTest {
 
     @Test
     fun installNowPutsThePackagesOfTheChosenRowsOnTheHostAtOnceAndAnswersWithWhatTheManagerPrinted() = runTest {
-        val host = host("DEBIAN_FRONTEND=noninteractive apt-get" to ok("Setting up squid (5.7-2+deb12u2) ...\nSetting up dante-server (1.4.2+dfsg-7+b8) ...\n"))
+        val host = host("LC_ALL=C apt-get -s install" to ok(), "DEBIAN_FRONTEND=noninteractive apt-get" to ok("Setting up squid (5.7-2+deb12u2) ...\nSetting up dante-server (1.4.2+dfsg-7+b8) ...\n"))
         val output = SshHostSession(host, device, linux = true).run(MenuPath.parse("proxy/overview"), "install", mapOf("numbers" to "squid,dante")).toList().single()["output"]
         assertEquals("Setting up squid (5.7-2+deb12u2) ...\nSetting up dante-server (1.4.2+dfsg-7+b8) ...", output)
         val installs = host.ran.filter { it.startsWith("DEBIAN_FRONTEND=noninteractive apt-get") }
@@ -85,10 +85,21 @@ class LinuxProxyTest {
     }
 
     @Test
+    fun anExistingReleaseIsNotOverwrittenByInstall() = runTest {
+        val host = host("for t in" to ok("xray\napt-get\n"))
+        val session = SshHostSession(host, device, linux = true)
+        val problem = assertFailsWith<DeviceException> {
+            session.run(MenuPath.parse("proxy/overview"), "install", mapOf("numbers" to "squid,xray")).toList()
+        }
+        assertTrue("already installed" in problem.message.orEmpty())
+        assertTrue(host.ran.none { "apt-get " in it && !it.startsWith("for t in") || "releases/latest" in it })
+    }
+
+    @Test
     fun xrayComesFromTheReleaseOfXtlsForTheMachineAfterTheUnzipTheHostLacks() = runTest {
         val release = "https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-arm64-v8a.zip\n/tmp/tmp.Yq2/xray.zip: OK\nXray 26.11.9 (Xray, Penetrates Everything.) 1a2b3c4 (go1.26.3 linux/arm64)\n"
         val host = host(
-            "uname -m" to ok("aarch64\n"), "command -v curl" to ok("unzip\n"), "DEBIAN_FRONTEND=noninteractive apt-get" to ok("Setting up unzip (6.0-28) ...\n"), "{\nset -e" to ok(release),
+            "uname -m" to ok("aarch64\n"), "command -v curl" to ok("unzip\n"), "LC_ALL=C apt-get -s install" to ok(), "DEBIAN_FRONTEND=noninteractive apt-get" to ok("Setting up unzip (6.0-28) ...\n"), "{\nset -e" to ok(release),
         )
         val output = SshHostSession(host, device, linux = true).run(MenuPath.parse("proxy/overview"), "install", mapOf("numbers" to "xray")).toList().single()["output"].orEmpty()
         assertTrue(output.startsWith("Setting up unzip (6.0-28) ...") && output.endsWith("Xray 26.11.9 (Xray, Penetrates Everything.) 1a2b3c4 (go1.26.3 linux/arm64)"), output)

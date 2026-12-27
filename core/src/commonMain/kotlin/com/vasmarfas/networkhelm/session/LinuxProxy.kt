@@ -67,6 +67,7 @@ internal class LinuxProxy(
         val chosen = numbers.split(',').filter { it.isNotEmpty() }.map { id -> KINDS.firstOrNull { it.first == id } ?: throw DeviceException(ErrorCategory.MissingItem, "proxy/overview has no $id") }
         val (packaged, released) = chosen.partition { names(it.second) != null }
         released.firstOrNull { it.second.release == null }?.let { throw DeviceException(ErrorCategory.Unsupported, "the repositories of the host have no package of ${it.second.title}") }
+        if (released.any { (_, kind) -> kind.tools.any { it in present } }) throw DeviceException(ErrorCategory.Unsupported, EXISTING_PROXY)
         val installed = packaged.flatMap { names(it.second).orEmpty().split(' ') }.takeIf { it.isNotEmpty() }?.let { packages.install(it) }
         val output = (listOfNotNull(installed) + released.map { (id, kind) -> release(id, kind.title) }).joinToString("\n\n")
         if (chosen.any { it.first == "sing-box" }) json.dropExample()
@@ -131,12 +132,19 @@ private val SING_BOX_BUILDS = mapOf(
 
 private const val LACKING = "command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || echo curl"
 
+private const val EXISTING_PROXY = "the proxy or its service is already installed, its files have not been replaced"
+
+private fun freshProxy(name: String) = $$"""for f in /usr/local/bin/$$name /etc/systemd/system/$$name.service /usr/lib/systemd/system/$$name.service /lib/systemd/system/$$name.service /etc/init.d/$$name; do
+    if [ -e "$f" ] || [ -L "$f" ]; then echo '$$EXISTING_PROXY' >&2; exit 1; fi
+done"""
+
 private const val FETCH = $$"""g() { if command -v curl >/dev/null 2>&1; then curl -fsSL -o "$2" "$1"; else wget -q -O "$2" "$1"; fi; }
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT"""
 
 private fun xrayRelease(build: String) = $$"""{
 set -e
+$${freshProxy("xray")}
 $$FETCH
 u=https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-$$build.zip
 echo "$u"
@@ -144,6 +152,7 @@ g "$u" "$t/xray.zip"
 g "$u.dgst" "$t/xray.dgst"
 echo "$(sed -n 's/^SHA2-256= *//p' "$t/xray.dgst")  $t/xray.zip" | sha256sum -c -
 unzip -q "$t/xray.zip" -d "$t/xray"
+$${freshProxy("xray")}
 install -d /usr/local/bin /usr/local/share/xray /usr/local/etc/xray
 install -m 755 "$t/xray/xray" /usr/local/bin/xray
 install -m 644 "$t/xray/geoip.dat" "$t/xray/geosite.dat" /usr/local/share/xray/
@@ -155,6 +164,7 @@ $${serviceUnit("xray", "/usr/local/bin/xray", "run -config /usr/local/etc/xray/c
 // the version is in the names of the archives of sing-box, so it comes from the API of GitHub first
 private fun singBoxRelease(build: String) = $$"""{
 set -e
+$${freshProxy("sing-box")}
 $$FETCH
 g https://api.github.com/repos/SagerNet/sing-box/releases/latest "$t/latest.json"
 v=$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$t/latest.json" | head -n 1)
@@ -162,6 +172,7 @@ u=https://github.com/SagerNet/sing-box/releases/download/v$v/sing-box-$v-linux-$
 echo "$u"
 g "$u" "$t/sing-box.tar.gz"
 tar -xzf "$t/sing-box.tar.gz" -C "$t"
+$${freshProxy("sing-box")}
 install -d /usr/local/bin /etc/sing-box /var/lib/sing-box
 install -m 755 "$(find "$t" -type f -name sing-box | head -n 1)" /usr/local/bin/sing-box
 [ -e /etc/sing-box/config.json ] || (umask 077; echo '{}' > /etc/sing-box/config.json)
@@ -218,7 +229,7 @@ internal class ProxyService(private val root: Root, private val tools: suspend (
     // stopped one too when asked to start, and when it does not come up the old file comes back and the service starts again with it or
     // stays stopped
     suspend fun rewrite(path: String, before: String, after: String, running: Boolean, mode: String, check: String = "true", start: Boolean = false, take: suspend () -> Unit = ::restart) {
-        root.write(path, after, check, mode = mode)
+        root.write(path, after, check, mode = mode, restrictOthers = name == "sing-box")
         if (!running && !start) return
         try {
             take()

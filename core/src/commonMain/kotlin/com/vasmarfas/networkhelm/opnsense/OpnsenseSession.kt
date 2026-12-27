@@ -23,6 +23,7 @@ import com.vasmarfas.networkhelm.session.SafeMode
 import com.vasmarfas.networkhelm.session.Stage
 import com.vasmarfas.networkhelm.session.polled
 import com.vasmarfas.networkhelm.session.present
+import com.vasmarfas.networkhelm.session.retryHttpReads
 import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.TrustPolicy
@@ -39,6 +40,8 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -174,6 +177,7 @@ class OpnsenseSession(
     override val ssh: SshSession? = null
 
     private val unapplied = MutableStateFlow(emptyMap<String, Int>())
+    private val writing = Mutex()
     // the savepoint is taken before the first edit since the last apply, as OPNsense writes each edit at once,
     // so one taken at the apply would hold the edits and the rollback would bring them back; the rules and the source NAT are one
     // model of OPNsense, which goes back whole, so one savepoint serves both
@@ -224,7 +228,7 @@ class OpnsenseSession(
                 if (one != null) listOfNotNull(existing(path, one)) else calls { rows(grid) }.filter { filter?.matches(it) != false }
             },
         )
-    }
+    }.retryHttpReads()
 
     override suspend fun get(path: MenuPath, id: String?, properties: List<String>?): Item? = calls {
         if (path in SETTINGS) return@calls Item("", settings(path))
@@ -246,7 +250,7 @@ class OpnsenseSession(
 
     override suspend fun count(path: MenuPath, filter: Filter?): Int = calls { rows(grid(path)).count { filter?.matches(it) != false } }
 
-    override suspend fun add(path: MenuPath, values: Map<String, String>): String = calls {
+    override suspend fun add(path: MenuPath, values: Map<String, String>): String = changing {
         val grid = model(path)
         before(grid)
         val answer = api.call("POST", grid.action("add"), body(grid, values))
@@ -256,7 +260,7 @@ class OpnsenseSession(
     }
 
     override suspend fun set(path: MenuPath, id: String?, changes: Map<String, String?>) {
-        calls {
+        changing {
             val grid = model(path)
             val element = id ?: throw DeviceException(ErrorCategory.MissingItem, "$path holds elements, not settings")
             before(grid)
@@ -266,22 +270,20 @@ class OpnsenseSession(
     }
 
     override suspend fun remove(path: MenuPath, ids: List<String>) {
-        calls {
+        changing {
             val grid = model(path)
-            before(grid)
-            for (id in ids) {
+            batch(grid, ids.distinct()) { id ->
                 val answer = api.call("POST", "${grid.action("del")}/$id", JsonObject(emptyMap()))
                 if ((answer as? JsonObject)?.get("result")?.jsonPrimitive?.contentOrNull != "deleted") throw DeviceException(ErrorCategory.MissingItem, "OPNsense did not remove $id: $answer")
             }
-            edited(grid)
         }
     }
 
     override suspend fun move(path: MenuPath, ids: List<String>, before: String?) {
-        calls {
+        changing {
             val grid = model(path).takeIf { it.ordered } ?: throw DeviceException(ErrorCategory.Unsupported, "$path of OPNsense keeps no order")
             val rules = rows(grid)
-            val moving = ids.map { id -> rules.firstOrNull { it.id == id } ?: throw DeviceException(ErrorCategory.MissingItem, "OPNsense has no rule $id") }
+            val moving = ids.distinct().map { id -> rules.firstOrNull { it.id == id } ?: throw DeviceException(ErrorCategory.MissingItem, "OPNsense has no rule $id") }
             val rest = rules.filter { it.id !in ids }
             val at = if (before == null) rest.size else rest.indexOfFirst { it.id == before }.takeIf { it >= 0 } ?: throw DeviceException(ErrorCategory.MissingItem, "OPNsense has no rule $before")
             val low = rest.getOrNull(at - 1)?.let(::sequence) ?: 0
@@ -292,11 +294,9 @@ class OpnsenseSession(
             } else {
                 (moving + rest.drop(at)).mapIndexed { i, rule -> rule to low + 10 * (i + 1) }
             }
-            before(grid)
-            for ((rule, number) in numbers) {
-                if (number != sequence(rule)) saved(api.call("POST", "${grid.action("set")}/${rule.id}", body(grid, mapOf("sequence" to "$number"))))
+            batch(grid, numbers.filter { (rule, number) -> number != sequence(rule) }) { (rule, number) ->
+                saved(api.call("POST", "${grid.action("set")}/${rule.id}", body(grid, mapOf("sequence" to "$number"))))
             }
-            edited(grid)
         }
     }
 
@@ -447,6 +447,22 @@ class OpnsenseSession(
         edits.tryEmit(Unit)
     }
 
+    private suspend fun <T> batch(grid: Grid, rows: List<T>, change: suspend (T) -> Unit) {
+        if (rows.isEmpty()) return
+        before(grid)
+        var changed = false
+        try {
+            for (row in rows) {
+                change(row)
+                changed = true
+            }
+        } finally {
+            if (changed) edited(grid)
+        }
+    }
+
+    private suspend fun <T> changing(block: suspend () -> T) = writing.withLock { calls(block) }
+
     private suspend fun <T> calls(block: suspend () -> T): T = try {
         block()
     } catch (e: CancellationException) {
@@ -473,45 +489,59 @@ class OpnsenseSession(
 
         override val actions: Flow<Int> = unapplied.map { it.values.sum() }
 
-        override suspend fun enter(): Boolean = calls {
+        private suspend fun request(path: String) {
+            val reply = api.call("POST", path, JsonObject(emptyMap())) as? JsonObject ?: return
+            for (field in listOf("status", "result")) {
+                when ((reply[field] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase()) {
+                    "error", "failed", "failure", "nok", "false" -> throw DeviceException(ErrorCategory.Api, "OPNsense rejected $path: $reply")
+                }
+            }
+        }
+
+        override suspend fun enter(): Boolean = changing {
             expire()
-            // OPNsense counts its minute from the request, not from the answer
-            val started = time.markNow()
             try {
                 for (apply in unapplied.value.keys) {
                     val taken = point?.takeIf { firewall(apply) }
                     // one timer runs at a time, and it goes back past every edit since its savepoint
                     val revision = taken?.revision?.takeIf { held == null }
-                    api.call("POST", listOfNotNull(apply, revision).joinToString("/"), JsonObject(emptyMap()))
-                    if (revision != null) held = taken
+                    // OPNsense counts its minute from the request, not from the answer
+                    val started = revision?.let { time.markNow() }
+                    request(listOfNotNull(apply, revision).joinToString("/"))
+                    if (revision != null) {
+                        held = taken
+                        applied = started
+                    }
                     if (taken != null) point = null
                     unapplied.update { it - apply }
                 }
             } finally {
-                // the firewall waits to be kept, though an apply after it failed
-                if (held != null && applied == null) applied = started
                 edits.tryEmit(Unit)
             }
             true
         }
 
         override suspend fun commit() {
-            calls { held?.let { api.call("POST", "${it.controller}/cancel_rollback/${it.revision}", JsonObject(emptyMap())) } }
-            held = null
-            applied = null
+            changing {
+                expire()
+                held?.let { request("${it.controller}/cancel_rollback/${it.revision}") }
+                held = null
+                applied = null
+            }
         }
 
         override suspend fun rollback() {
-            val back = held ?: return
-            calls {
+            changing {
+                expire()
+                val back = held ?: return@changing
                 val answer = api.call("POST", "${back.controller}/revert/${back.revision}", JsonObject(emptyMap()))
                 val status = (answer as? JsonObject)?.get("status")?.jsonPrimitive?.contentOrNull
                 if (status != "ok") throw DeviceException(ErrorCategory.Api, "OPNsense did not go back to ${back.revision} of ${back.controller}: ${status ?: answer}")
                 // the timer of the apply would go back once more within the minute, over what was done meanwhile
-                api.call("POST", "${back.controller}/cancel_rollback/${back.revision}", JsonObject(emptyMap()))
+                request("${back.controller}/cancel_rollback/${back.revision}")
+                forget()
+                edits.tryEmit(Unit)
             }
-            forget()
-            edits.tryEmit(Unit)
         }
 
         // an apply nobody kept within its minute went back by the timer of OPNsense

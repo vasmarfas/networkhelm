@@ -81,6 +81,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -108,6 +109,7 @@ private const val RECALL_LIMIT = 20_000
 private val LARGE_AGE = 10.seconds
 
 class Recall(private val time: TimeSource = TimeSource.Monotonic) {
+    internal var revision by mutableIntStateOf(0)
     val schemas = HashMap<MenuPath, MenuSchema>()
     val rows = linkedMapOf<String, List<Item>>()
     private val savedAt = HashMap<String, TimeMark>()
@@ -1053,13 +1055,28 @@ class RouterTab(
 
     private var loaded = false
     private var cut = false
+    private var reading: Job? = null
+    private val reloading = Mutex()
+    internal var changedVersion by mutableStateOf<String?>(null)
+        private set
 
     // the menu is read once for a tab, so a return from the tab of another router finds the windows as they were left
     // and asks the router nothing; a read cut short by the link, or by the tab let go meanwhile, is made again. The warming goes
     // after the menu and the windows, and a return to the tab goes on with it from the cache
     suspend fun openMenu() {
+        if (changedVersion != null || reloading.isLocked) return
         if (!loaded) readAnew()
-        if (loaded) warm()
+        if (loaded) menuWork { warm() }
+    }
+
+    private suspend fun menuWork(block: suspend () -> Unit) = coroutineScope {
+        val job = currentCoroutineContext()[Job]
+        reading = job
+        try {
+            block()
+        } finally {
+            if (reading == job) reading = null
+        }
     }
 
     private suspend fun readAnew() {
@@ -1089,7 +1106,7 @@ class RouterTab(
             stage = next
         }
         try {
-            withContext(Stages(::enter)) { readMenu() }
+            menuWork { withContext(Stages(::enter)) { readMenu() } }
         } finally {
             enter(Stage.Menu)
             recall.menuMs = start.elapsedNow().inWholeMilliseconds
@@ -1252,9 +1269,33 @@ class RouterTab(
     }
 
     suspend fun reloadStructure() {
-        base.forgetStructure()
-        sectionsFile?.let { storage.keep(it, "") }
-        readAnew()
+        if (!reloading.tryLock()) return
+        try {
+            reading?.cancelAndJoin()
+            loaded = false
+            cut = false
+            base.forgetStructure()
+            sectionsFile?.let { storage.keep(it, "") }
+            specs.values.forEach { it.stopReading() }
+            recall.clear()
+            recall.revision++
+            checkVersion()
+            if (changedVersion != null) return
+            readAnew()
+        } finally {
+            reloading.unlock()
+        }
+    }
+
+    internal suspend fun checkVersion() {
+        if (base.device.platform != Platform.RouterOs || base.capabilities.offline || running == null) return
+        val version = try {
+            base.get(MenuPath.parse("system/resource"), null, listOf("version"))?.get("version")
+        } catch (e: DeviceException) {
+            return
+        } ?: return
+        val current = RouterOsVersion.parse(version) ?: return
+        changedVersion = version.takeIf { current != running }
     }
 
     var routerUpdate by mutableStateOf<String?>(null)
@@ -1276,8 +1317,10 @@ class RouterTab(
         } catch (e: DeviceException) {
             return
         } ?: return
+        val installed = state["installed-version"] ?: return
+        val version = RouterOsVersion.parse(installed) ?: return
+        if (running != null && version != running) checkVersion()
         val latest = state["latest-version"] ?: return
-        val installed = state["installed-version"]?.takeIf { RouterOsVersion.parse(it) != null } ?: return
         routerInstalled = installed
         routerUpdate = RouterOsVersion.newer(installed, latest)
     }

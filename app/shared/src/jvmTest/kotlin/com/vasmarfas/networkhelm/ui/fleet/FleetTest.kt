@@ -1,11 +1,15 @@
 package com.vasmarfas.networkhelm.ui.fleet
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SkikoComposeUiTest
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import com.vasmarfas.networkhelm.FakeRouter
@@ -295,6 +299,26 @@ class FleetTest {
             waitForIdle()
             onNodeWithTag("fleet-mode").performClick()
         }
+    }
+
+    @Test
+    fun allChangesRemainVisibleAfterTheFirstFifty() = runDesktopComposeUiTest(1200, 850) {
+        val shell = Shell(services, TestScope())
+        for (host in listOf("west", "east")) {
+            val router = object : DeviceSession by FakeRouter() {
+                override suspend fun export(path: MenuPath) = buildString {
+                    appendLine("/ip pool")
+                    repeat(60) { appendLine("add name=pool$it comment=$host") }
+                }
+            }
+            shell.add(router, host)
+        }
+        shell.fleet.detailed = true
+        setContent { ShellTheme(shell) { Column { Copies(shell, shell.routers) } } }
+        waitForIdle()
+        onNodeWithTag("fleet-compare").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("fleet-differences").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("fleet-differences").performScrollToNode(hasText("*60  comment"))
     }
 
     @Test

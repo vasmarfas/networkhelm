@@ -119,6 +119,15 @@ class LinuxProxyJsonTest {
     }
 
     @Test
+    fun startingSingBoxWaitsForItsRemoteRuleSets() = runTest {
+        val path = "/etc/sing-box/config.json"
+        val config = """{"inbounds":[{"type":"mixed","listen_port":1080}],"route":{"rule_set":[{"type":"remote"}]}}"""
+        val host = host(state(path) to read("inactive disabled", path, "sing-box version 1.14.4", config))
+        SshHostSession(host, device, linux = true).run(MenuPath.parse("proxy/sing-box"), "up", emptyMap()).toList()
+        assertTrue(host.ran.any { it.startsWith("systemctl start sing-box") && ":1080 " in it })
+    }
+
+    @Test
     fun theLinkOfVlessWithRealityTakesThePublicKeyOfItsPrivateKeyWithoutTheHost() = runTest {
         val host = host()
         val link = SshHostSession(host, device, linux = true).run(MenuPath.parse("proxy/sing-box/user"), "client-link", mapOf("number" to "2/1")).toList().single()["conf"]

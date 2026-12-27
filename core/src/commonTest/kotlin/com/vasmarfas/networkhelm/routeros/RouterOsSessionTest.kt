@@ -120,6 +120,27 @@ class RouterOsSessionTest {
     }
 
     @Test
+    fun routingFlagsWithNoValueAreSetOnlyWhenPresent() = runTest {
+        for ((path, flag) in listOf("routing/bgp/session" to "ebgp", "routing/table" to "fib")) {
+            val router = FakeRouterStream()
+            val events = Channel<ListEvent>(Channel.UNLIMITED)
+            backgroundScope.launch { session(router, backgroundScope).watch(MenuPath.parse(path)).collect { events.send(it) } }
+            val listen = router.expect("/$path/listen")
+            val print = router.expect("/$path/print")
+            router.reply("!re", "=.id=*1", "=$flag=", "=comment=", ".tag=$print")
+            router.reply("!re", "=.id=*2", "=$flag=false", ".tag=$print")
+            router.reply("!re", "=.id=*3", ".tag=$print")
+            router.reply("!done", ".tag=$print")
+            assertEquals(
+                ListEvent.Snapshot(listOf(Item("*1", mapOf(flag to "true", "comment" to "")), Item("*2", mapOf(flag to "false")), Item("*3", emptyMap()))),
+                events.receive(),
+            )
+            router.reply("!re", "=.id=*2", "=$flag", ".tag=$listen")
+            assertEquals(ListEvent.Upsert(Item("*2", mapOf(flag to "true"))), events.receive())
+        }
+    }
+
+    @Test
     fun menuWithoutListenIsPolled() = runTest {
         val router = FakeRouterStream()
         val events = Channel<ListEvent>(Channel.UNLIMITED)

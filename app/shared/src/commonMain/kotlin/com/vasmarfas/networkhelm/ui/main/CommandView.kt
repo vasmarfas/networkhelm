@@ -44,6 +44,8 @@ import com.vasmarfas.networkhelm.packs.hides
 import com.vasmarfas.networkhelm.routeros.RouterOsVersion
 import com.vasmarfas.networkhelm.routeros.schema.label
 import com.vasmarfas.networkhelm.session.DeviceSession
+import com.vasmarfas.networkhelm.session.QUERY_END
+import com.vasmarfas.networkhelm.session.QUERY_PASS
 import com.vasmarfas.networkhelm.ui.chart.Chart
 import com.vasmarfas.networkhelm.ui.chart.Legend
 import com.vasmarfas.networkhelm.ui.chart.Ring
@@ -56,9 +58,9 @@ import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.SplitState
 import com.vasmarfas.networkhelm.ui.kit.TabStrip
 import com.vasmarfas.networkhelm.ui.kit.VerticalSplit
-import com.vasmarfas.networkhelm.ui.table.DataTable
 import com.vasmarfas.networkhelm.ui.table.RowTone
 import com.vasmarfas.networkhelm.ui.table.TableColumn
+import com.vasmarfas.networkhelm.ui.table.TableState
 import com.vasmarfas.networkhelm.ui.theme.Palette
 import com.vasmarfas.networkhelm.ui.theme.Theme
 import com.vasmarfas.networkhelm.ui.workspace.VerticalScrollbar
@@ -115,6 +117,8 @@ internal fun ConsoleCommandView(session: DeviceSession, tab: WindowTab, schema: 
         }
     }
     var rows by remember(tab) { mutableStateOf(tab.samples.orEmpty()) }
+    var firstIndex by remember(tab) { mutableIntStateOf(0) }
+    val table = remember(tab) { TableState<Int>() }
     var running by remember { mutableStateOf<Job?>(null) }
     var runWith by remember { mutableStateOf(emptyMap<String, String>()) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -153,15 +157,29 @@ internal fun ConsoleCommandView(session: DeviceSession, tab: WindowTab, schema: 
     fun start() {
         val arguments = arguments()
         runWith = arguments
+        firstIndex += rows.size
         rows = emptyList()
+        table.clearSelection()
         traffic.clear()
         history.clear()
         problem = null
         finished = false
         val job = scope.launch(start = CoroutineStart.LAZY) {
             suspend fun execute(given: Map<String, String>) = session.run(tab.path.parent ?: MenuPath.Root, tab.path.segments.last(), given).collect { reply ->
+                if (reply.id == QUERY_END && reply[QUERY_PASS] != null) {
+                    firstIndex += rows.size
+                    rows = emptyList()
+                    table.clearSelection()
+                    return@collect
+                }
                 val item = pack?.history?.let { withHistory(rows, reply, it, history) } ?: reply
-                rows = collected(rows, item, pack?.flows.orEmpty())
+                val flows = pack?.flows.orEmpty()
+                val next = collected(rows, item, flows)
+                if (flows.isEmpty()) {
+                    if (item[".section"] != null && rows.lastOrNull()?.get(".section") != item[".section"]) table.clearSelection()
+                    firstIndex += rows.size + 1 - next.size
+                }
+                rows = next
                 sample(reply)
             }
             // a field left empty that the router needs, as the old password of a user without one, goes as an empty value: the console names all such
@@ -267,20 +285,20 @@ internal fun ConsoleCommandView(session: DeviceSession, tab: WindowTab, schema: 
                         Legend(traffic, ::bits)
                     }
                 }
-                val number = TableColumn<IndexedValue<Item>>("#", pack?.columnLabels?.get("#") ?: "#", 40.dp) { "${it.index + 1}" }
+                val number = TableColumn<IndexedValue<Item>>("#", pack?.columnLabels?.get("#") ?: "#", 40.dp) { "${it.index - firstIndex + 1}" }
                 if (columns.isEmpty()) {
                     Box(Modifier.weight(1f).fillMaxWidth())
-                } else DataTable(
-                    rows = visible.withIndex().toList(),
+                } else CommandResults(
+                    state = table,
+                    rows = visible,
+                    firstIndex = firstIndex,
                     columns = listOfNotNull(number.takeIf { pack?.numbered == true }) + columns.map { column ->
                         val width = 180.dp.takeIf { column == "history" && pack?.history != null }
                         TableColumn<IndexedValue<Item>>(column, title(column), width, { cell(pack, column, it) }) { row ->
                             if (lingering(row.value) && column !in flows) "" else row.value[column].orEmpty()
                         }
                     },
-                    key = { it.index },
                     tone = { if (lingering(it.value)) RowTone.Faded else RowTone.Normal },
-                    follow = true,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
                 val totals = pack?.totals.orEmpty().mapNotNull { property -> total(visible.filterNot(::lingering), property)?.let { property to it } }

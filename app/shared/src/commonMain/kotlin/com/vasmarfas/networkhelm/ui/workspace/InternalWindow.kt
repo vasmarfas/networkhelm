@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -80,6 +81,20 @@ import networkhelm.app.shared.generated.resources.main_window_copy
 internal val ResizeGrip = 6.dp
 private const val REVEAL_MILLIS = 150L
 
+internal val LocalWindowFrame = staticCompositionLocalOf<WindowFrame?> { null }
+
+internal class WindowFrame {
+    var pressed: (() -> Unit)? = null
+
+    // a press on the frame starts no selection of text, even when a title button took it
+    val press = Modifier.pointerInput(this) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false).consume()
+            pressed?.invoke()
+        }
+    }
+}
+
 @Composable
 internal fun InternalWindow(
     window: WindowState,
@@ -101,6 +116,7 @@ internal fun InternalWindow(
     val inactiveTitle = palette.inactiveTitle
     val titleColor = if ((!material || palette.title == null) && (active || inactiveTitle != null)) palette.onAccent else palette.text
     val size = if (window.maximized) viewport else window.size
+    val frame = remember(window) { WindowFrame() }
     var holding by remember { mutableStateOf(false) }
     // a router that answers slowly shows the window as it is filled in after a while
     LaunchedEffect(window) {
@@ -139,7 +155,7 @@ internal fun InternalWindow(
                         .fillMaxWidth()
                         .height(Theme.metrics.title)
                         .background(if (active) palette.title ?: palette.accent else inactiveTitle ?: palette.raised, RoundedCornerShape(topStart = radius, topEnd = radius))
-                        .then(FramePress)
+                        .then(frame.press)
                         .pointerInput(window) {
                             detectTapGestures(onDoubleTap = { window.maximized = !window.maximized })
                         }
@@ -201,27 +217,25 @@ internal fun InternalWindow(
                     TitleButton(Lucide.X, titleColor, onClose)
                 }
             }
-            Box(Modifier.fillMaxWidth().weight(1f)) { Selectable { content(window) } }
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                CompositionLocalProvider(LocalWindowFrame provides frame) { Selectable { content(window) } }
+            }
         }
         if (!window.maximized) {
-            ResizeHandle(Modifier.align(Alignment.CenterStart).width(ResizeGrip).fillMaxHeight(), window, x = -1, y = 0)
-            ResizeHandle(Modifier.align(Alignment.CenterEnd).width(ResizeGrip).fillMaxHeight(), window, x = 1, y = 0)
-            ResizeHandle(Modifier.align(Alignment.BottomCenter).height(ResizeGrip).fillMaxWidth(), window, x = 0, y = 1)
-            ResizeHandle(Modifier.align(Alignment.BottomStart).size(ResizeGrip * 2), window, x = -1, y = 1)
-            ResizeHandle(Modifier.align(Alignment.BottomEnd).size(ResizeGrip * 2), window, x = 1, y = 1)
+            ResizeHandle(frame.press.align(Alignment.CenterStart).width(ResizeGrip).fillMaxHeight(), window, x = -1, y = 0)
+            ResizeHandle(frame.press.align(Alignment.CenterEnd).width(ResizeGrip).fillMaxHeight(), window, x = 1, y = 0)
+            ResizeHandle(frame.press.align(Alignment.BottomCenter).height(ResizeGrip).fillMaxWidth(), window, x = 0, y = 1)
+            ResizeHandle(frame.press.align(Alignment.BottomStart).size(ResizeGrip * 2), window, x = -1, y = 1)
+            ResizeHandle(frame.press.align(Alignment.BottomEnd).size(ResizeGrip * 2), window, x = 1, y = 1)
             // the top edge is a strip above the title, which is dragged below it
-            ResizeHandle(Modifier.align(Alignment.TopCenter).height(ResizeGrip).fillMaxWidth(), window, x = 0, y = -1)
-            ResizeHandle(Modifier.align(Alignment.TopStart).size(ResizeGrip * 2), window, x = -1, y = -1)
-            ResizeHandle(Modifier.align(Alignment.TopEnd).size(ResizeGrip * 2), window, x = 1, y = -1)
+            ResizeHandle(frame.press.align(Alignment.TopCenter).height(ResizeGrip).fillMaxWidth(), window, x = 0, y = -1)
+            ResizeHandle(frame.press.align(Alignment.TopStart).size(ResizeGrip * 2), window, x = -1, y = -1)
+            ResizeHandle(frame.press.align(Alignment.TopEnd).size(ResizeGrip * 2), window, x = 1, y = -1)
         }
     }
 }
 
 internal expect fun resizeIcon(x: Int, y: Int): PointerIcon
-
-// a press on the frame starts no selection of text: the SelectionContainer of the program starts one from a press nothing took,
-// and the console of the window loses the keyboard to it. The gestures of the frame after it in the chain see the press first
-private val FramePress = Modifier.pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } }
 
 @Composable
 private fun TitleButton(icon: ImageVector, tint: Color, onClick: () -> Unit, description: String? = null) {
@@ -235,7 +249,7 @@ private fun ResizeHandle(modifier: Modifier, window: WindowState, x: Int, y: Int
     val density = LocalDensity.current
     FrameGestures {
         Spacer(
-            modifier.pointerHoverIcon(resizeIcon(x, y)).then(FramePress).pointerInput(window) {
+            modifier.pointerHoverIcon(resizeIcon(x, y)).pointerInput(window) {
                 detectDragGestures { change, drag ->
                     change.consume()
                     with(density) { window.resize(x, y, drag.x.toDp(), drag.y.toDp()) }

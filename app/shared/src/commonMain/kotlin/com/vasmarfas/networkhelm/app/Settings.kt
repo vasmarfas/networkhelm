@@ -93,6 +93,7 @@ data class Settings(
     val snippetPanelWidth: Float? = null,
     val hidePasswords: Boolean = true,
     val checkUpdates: Boolean = true,
+    val testingUpdates: Boolean? = null,
     val softwareRendering: Boolean = false,
     // the menu and the windows of RouterOS over TCP 8291 only from the descriptions of the router, read and written over that port, as WinBox shows them
     val winBoxMode: Boolean = false,
@@ -305,7 +306,7 @@ class AppSettings(private val storage: Storage, clock: HlcClock = HlcClock()) {
             "assistantWindow", "fleetWindow", "assistantWidth", "fleetWidth",
             "assistantAccess", "assistantConfig", "assistantDocs", "assistantMcp", "assistantTools",
             "barOrder", "barHidden", "barInterface", "terminalLines", "snippetPanel", "snippetPanelLeft", "snippetPanelWidth", "softwareRendering",
-            "backgroundTabs", "backgroundMemory",
+            "backgroundTabs", "backgroundMemory", "testingUpdates",
         )
 
         val json = Json {

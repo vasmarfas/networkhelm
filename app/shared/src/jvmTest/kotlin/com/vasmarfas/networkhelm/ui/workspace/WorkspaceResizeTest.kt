@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.ui.workspace
 
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +85,27 @@ class WorkspaceResizeTest {
         drag(Offset(200f, 115f), Offset(60f, 40f))
         assertTrue(window.position.x > 100.dp && window.position.y > 100.dp, "the window stayed at ${window.position}")
         assertEquals(DpSize(300.dp, 200.dp), window.size)
+    }
+
+    @Test
+    fun onlyThePressedFrameAsksItsTerminalToKeepFocus() = runDesktopComposeUiTest(900, 600) {
+        val workspace = WorkspaceState()
+        val left = workspace.open("left", DpOffset(100.dp, 100.dp), DpSize(300.dp, 200.dp))
+        val right = workspace.open("right", DpOffset(500.dp, 100.dp), DpSize(300.dp, 200.dp))
+        val presses = mutableListOf<Long>()
+        setContent {
+            NetworkHelmTheme {
+                Workspace(workspace) { window ->
+                    val frame = requireNotNull(LocalWindowFrame.current)
+                    SideEffect { frame.pressed = { presses.add(window.id) } }
+                }
+            }
+        }
+        waitForIdle()
+        drag(Offset(200f, 115f), Offset(40f, 20f))
+        drag(Offset(650f, 102f), Offset(0f, -40f))
+        drag(Offset(650f, 200f), Offset(10f, 10f))
+        assertEquals(listOf(left.id, right.id), presses)
     }
 
     @Test

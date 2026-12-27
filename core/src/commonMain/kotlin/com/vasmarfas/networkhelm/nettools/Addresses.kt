@@ -184,13 +184,14 @@ class Ipv6Address(val groups: IntArray) {
                         out.add(((v4 shr 16) and 0xFFFF).toInt())
                         out.add((v4 and 0xFFFF).toInt())
                     } else {
-                        if (item.isEmpty() || item.length > 4) return null
-                        out.add(item.toIntOrNull(16) ?: return null)
+                        if (item.length !in 1..4 || item.any { it !in '0'..'9' && it !in 'a'..'f' }) return null
+                        out.add(item.toInt(16))
                     }
                 }
                 return out
             }
             val groups: List<Int> = if (doubleColon >= 0) {
+                if (t.indexOf('.') in 0 until doubleColon) return null
                 val head = parseGroups(t.substring(0, doubleColon)) ?: return null
                 val tail = parseGroups(t.substring(doubleColon + 2)) ?: return null
                 if (head.size + tail.size > 7) return null

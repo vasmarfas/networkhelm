@@ -32,6 +32,7 @@ import com.vasmarfas.networkhelm.session.emptied
 import com.vasmarfas.networkhelm.session.keep
 import com.vasmarfas.networkhelm.session.outliving
 import com.vasmarfas.networkhelm.session.polled
+import com.vasmarfas.networkhelm.session.retryHttpReads
 import com.vasmarfas.networkhelm.session.stage
 import com.vasmarfas.networkhelm.ssh.KeptSsh
 import com.vasmarfas.networkhelm.ssh.LazySsh
@@ -169,7 +170,7 @@ class KeeneticSession(
     // the windows read on the same beats, and their reads go to the router as one request
     override fun watch(path: MenuPath, filter: Filter?, properties: List<String>?): Flow<ListEvent> = flow {
         emitAll(polled(pollInterval, edits, beats) { calls { node(path).read() }.filter { filter?.matches(it) != false } })
-    }.outliving(ssh?.status)
+    }.outliving(ssh?.status).retryHttpReads()
 
     override suspend fun get(path: MenuPath, id: String?, properties: List<String>?): Item? = calls { node(path).read().firstOrNull { id == null || it.id == id } }
 

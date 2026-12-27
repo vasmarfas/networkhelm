@@ -4,10 +4,13 @@ import com.vasmarfas.networkhelm.journal.EditKind
 import com.vasmarfas.networkhelm.model.Argument
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
+import com.vasmarfas.networkhelm.model.Filter
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.ListEvent
+import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.model.duration
+import com.vasmarfas.networkhelm.nettools.Ipv4
 import com.vasmarfas.networkhelm.nettools.Ipv6Address
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.BufferedStream
@@ -22,6 +25,28 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
+data class ConnectionPage(val index: Int = 0, val search: String = "") {
+    fun filter() = Filter.Equals(PAGE, "$index $search")
+
+    companion object {
+        const val SIZE = 4096
+        const val SEARCH_LENGTH = 160
+        val path = MenuPath.parse("firewall/connection")
+        private const val PAGE = ".connection-page"
+
+        internal fun from(filter: Filter?): ConnectionPage? {
+            if (filter == null) return ConnectionPage()
+            if (filter !is Filter.Equals || filter.property != PAGE) return null
+            val index = filter.value.substringBefore(' ').toIntOrNull()
+            val search = filter.value.substringAfter(' ', "")
+            if (index == null || index !in 0..Int.MAX_VALUE / SIZE || search.length > SEARCH_LENGTH || search.any { it.isISOControl() }) {
+                throw DeviceException(ErrorCategory.ArgumentValue, "invalid connection page")
+            }
+            return ConnectionPage(index, search)
+        }
+    }
+}
+
 // the connections the kernel tracks for NAT and for the rules that ask for their state, as conntrack or /proc print them, with what the
 // host knows of each besides: which way it goes and the process that holds it. A table of them is asked for every few seconds, so while
 // a window is open the questions go over one command of root, which sudo logs once with all it runs, and which ends with the last window
@@ -34,8 +59,9 @@ internal class LinuxConnections(
 ) {
     val tables: Map<String, HostTable> = mapOf(
         "firewall/connection" to HostTable(
-            CONNECTION, ::connections, arguments = { listOf(MARK) }, set = ::setMark, remove = ::remove, commands = listOf("install", "count-traffic"), run = { command, _ -> run(command) },
-            present = ::present, offers = ::offers, live = ::followed,
+            CONNECTION, { page(ConnectionPage()).items }, item = ::connection, arguments = { listOf(MARK) }, set = ::setMark, remove = ::remove,
+            commands = listOf("install", "install-tools", "count-traffic"), run = { command, _ -> run(command) },
+            present = ::present, offers = ::offers,
             shown = { kind, ids, changes, _ -> ids.singleOrNull()?.takeIf { kind == EditKind.Set }?.let { id -> markOf(changes)?.let { marking(id, it) } } },
         ),
         "firewall/connection/tracking" to HostTable(
@@ -46,91 +72,111 @@ internal class LinuxConnections(
 
     private class Channel(val stream: BufferedStream, val script: String)
 
-    // what a row was at the last read: its bytes each way with the uptime they were read at, and its process, which a connection that
-    // waits for its last packets has no more
-    private class Known(val process: String?, val bytes: List<Long>?, val at: Double, val rates: List<Long>?)
+    private class Page {
+        var readers = 0
+        var last: ListEvent.Snapshot? = null
+        var readAt: TimeMark? = null
+        var uptime = 0.0
+        var socketsAt: TimeMark? = null
+        var needSockets = false
+
+        fun recent() = last?.takeIf { readAt?.let { it.elapsedNow() < SHARED } == true }
+    }
 
     private val lock = Mutex()
     private var windows = 0
     private var channel: Channel? = null
-    private var known = emptyMap<String, Known>()
-    private var before: Double? = null
-    private var last: Pair<List<Item>, TimeMark>? = null
+    private val pages = mutableMapOf<ConnectionPage, Page>()
 
     private suspend fun present() = tools().any { it in FIREWALL_TOOLS }
 
-    private fun followed(rows: Flow<ListEvent>): Flow<ListEvent> = flow {
-        lock.withLock { windows++ }
+    fun followed(request: ConnectionPage?, rows: Flow<ListEvent>): Flow<ListEvent> = flow {
+        lock.withLock {
+            windows++
+            if (request != null) pages.getOrPut(request) { Page() }.readers++
+        }
         try {
             emitAll(rows)
         } finally {
             withContext(NonCancellable) {
                 lock.withLock {
-                    if (--windows == 0) {
-                        close()
-                        known = emptyMap()
-                        before = null
-                        last = null
-                    }
+                    if (request != null && --pages.getValue(request).readers == 0) pages.remove(request)
+                    if (--windows == 0) close()
                 }
             }
         }
     }
 
-    // the table and the forms of its rows ask each for themselves, and share what was read a moment ago
-    private suspend fun connections(): List<Item> = lock.withLock {
-        last?.takeIf { it.second.elapsedNow() < SHARED }?.let { return@withLock it.first }
-        val answer = ask("connections")
-        val split = answer.indexOf(SECTION).coerceAtLeast(0)
-        val uptime = answer.first().substringBefore(' ').toDoubleOrNull() ?: 0.0
-        val host = Addresses(answer.subList(1, split.coerceAtLeast(1)))
-        val read = answer.subList(split + 1, answer.size).mapNotNull(::parseConnection).associateBy { it.id }
-        // the session of the app is a connection too, so an empty list is one the kernel does not keep
-        if (read.isEmpty()) throw untracked()
-        // the kernel lists them by the buckets of its hash: a row stays where it was, and the new ones come at the end
-        val rows = known.keys.mapNotNull(read::get) + read.values.filter { it.id !in known }
-        val ways = rows.map { host.way(it) }
-        val unnamed = rows.indices.any { ways[it] != null && ways[it] != FORWARD && rows[it]["protocol"] in SOCKETS && rows[it].id !in known }
-        val holders = if (unnamed && "ss" in tools()) holders(parseSockets(ask("sockets").joinToString("\n"))) else null
-        val now = LinkedHashMap<String, Known>()
-        val items = rows.mapIndexed { index, row ->
-            val was = known[row.id]
-            val one = counted(row, was, was?.process ?: holders?.let { process(row, ways[index], it) }, uptime)
-            now[row.id] = one
-            Item(row.id, buildMap {
-                putAll(row.values)
-                ways[index]?.let { put("direction", it) }
-                one.process?.let { put("process", it) }
-                one.rates?.let { (sent, answered) ->
-                    put("orig-rate", "$sent")
-                    put("repl-rate", "$answered")
-                }
-            })
-        }
-        if (windows > 0) {
-            known = now
-            before = uptime
-            last = items to time.markNow()
-        }
-        items
+    private fun search(text: String, proc: Boolean): String {
+        if (':' !in text) return text
+        val address = Ipv6Address.parse(text.substringAfter('=')) ?: return text
+        val prefix = if ('=' in text) text.substringBefore('=') + "=" else ""
+        return prefix + if (proc) address.expanded() else address.compressed()
     }
 
-    // bits a second since the last read; a connection the table did not have then has sent all its bytes since
-    private fun counted(row: Item, was: Known?, process: String?, uptime: Double): Known {
-        val bytes = listOfNotNull(row["orig-bytes"]?.toLongOrNull(), row["repl-bytes"]?.toLongOrNull()).takeIf { it.size == 2 }
-        val since = was?.at ?: before
-        if (bytes == null || since == null) return Known(process, bytes, uptime, null)
-        val passed = uptime - since
-        if (passed < 1) return Known(process, was?.bytes ?: bytes, was?.at ?: uptime, was?.rates)
-        val rates = bytes.mapIndexed { side, count ->
-            val then = was?.bytes?.get(side) ?: 0
-            ((if (count < then) count else count - then) * 8 / passed).toLong()
+    suspend fun count(request: ConnectionPage): Int = lock.withLock {
+        pages[request]?.recent()?.total?.let { return@withLock it }
+        val answer = ask("count 0 " + search(request.search, CONNTRACK !in tools()))
+        answer.lastOrNull()?.removePrefix(TOTAL)?.toIntOrNull() ?: throw DeviceException(ErrorCategory.Api, "incomplete connection list")
+    }
+
+    suspend fun page(request: ConnectionPage): ListEvent.Snapshot = lock.withLock {
+        val page = pages[request] ?: Page()
+        page.recent()?.let { return@withLock it }
+        val query = search(request.search, CONNTRACK !in tools())
+        val answer = ask(if (request.index == 0 && query.isEmpty()) "connections" else "page ${request.index * ConnectionPage.SIZE} $query")
+        val split = answer.indexOf(SECTION)
+        if (split < 1) throw DeviceException(ErrorCategory.Api, "incomplete connection list")
+        val uptime = answer.first().substringBefore(' ').toDoubleOrNull() ?: 0.0
+        val host = Addresses(answer.subList(1, split))
+        val durations = HashMap<Long, String>()
+        val previous = page.last
+        val known = previous?.items?.associateBy { it.id }.orEmpty()
+        val reported = answer.last().removePrefix(TOTAL).toIntOrNull()
+        val complete = request.index == 0 && query.isEmpty() && (reported ?: (answer.size - split - 1)) <= ConnectionPage.SIZE &&
+            previous != null && (previous.total ?: previous.items.size) <= ConnectionPage.SIZE
+        val read = LinkedHashMap<String, Item>(answer.size - split)
+        val unnamed = ArrayList<String>()
+        for (i in split + 1 until answer.size) {
+            val item = connectionRow(answer[i], durations) { id ->
+                val old = known[id]
+                val way = host.way(this)
+                if (way != null) put("direction", way)
+                if (way != null && way != FORWARD && get("protocol") in SOCKETS) {
+                    val process = old?.get("process")
+                    if (process != null) put("process", process) else unnamed += id
+                    if (old == null) page.needSockets = true
+                }
+                if (old != null || complete) rates(old, uptime - page.uptime)
+            } ?: continue
+            read[item.id] = item
         }
-        return Known(process, bytes, uptime, rates)
+        if (read.isEmpty() && request.index == 0 && query.isEmpty()) throw untracked()
+        if (page.needSockets && unnamed.isNotEmpty() && page.socketsAt?.let { it.elapsedNow() < SOCKET_INTERVAL } != true && "ss" in tools()) {
+            val holders = holders(ask("sockets"))
+            for (id in unnamed) {
+                val row = read.getValue(id)
+                val process = process(row, row["direction"], holders) ?: continue
+                read[id] = Item(id, buildMap(row.values.size + 1) {
+                    putAll(row.values)
+                    put("process", process)
+                })
+            }
+            page.needSockets = false
+            page.socketsAt = time.markNow()
+        }
+        val rows = ArrayList<Item>(read.size)
+        for (id in known.keys) read.remove(id)?.let(rows::add)
+        rows.addAll(read.values)
+        val result = ListEvent.Snapshot(rows, reported ?: rows.size)
+        page.last = result
+        page.uptime = uptime
+        page.readAt = time.markNow()
+        result
     }
 
     private suspend fun ask(question: String): List<String> {
-        val script = script(CONNTRACK in tools())
+        val script = connectionScript(CONNTRACK in tools())
         if (windows == 0) {
             val result = root.exec(script, "$question\n")
             if (END !in result.output) throw DeviceException(ErrorCategory.Api, result.error.trim().ifEmpty { "exit ${result.exitStatus}" })
@@ -156,8 +202,7 @@ internal class LinuxConnections(
         val problem = lines[end].removePrefix(END).trim()
         when {
             problem.isEmpty() -> return lines.subList(0, end)
-            problem == HIDDEN -> throw lacking()
-            problem.startsWith(MANY) -> throw DeviceException(ErrorCategory.Unsupported, "the host tracks ${problem.substringAfter(' ')} connections, more than the $LIMIT this table shows")
+            problem == HIDDEN -> throw DeviceException(ErrorCategory.Unsupported, "The host does not expose /proc/net/nf_conntrack. Install the Netfilter utility conntrack on this Linux host to read connections.")
             else -> throw DeviceException(ErrorCategory.Api, problem)
         }
     }
@@ -167,21 +212,54 @@ internal class LinuxConnections(
         channel = null
     }
 
-    private fun lacking() = DeviceException(ErrorCategory.Unsupported, "this needs conntrack, which the host lacks: the button Install conntrack adds it")
+    private fun lacking() = DeviceException(ErrorCategory.Unsupported, "this needs conntrack, which is unavailable on the host")
 
     private fun untracked() = DeviceException(ErrorCategory.Unsupported, "the kernel of this host tracks no connections, as no rule of a firewall or of NAT asks for them")
 
-    private suspend fun changed() = lock.withLock { last = null }
+    private suspend fun changed() = lock.withLock { pages.values.forEach { it.readAt = null } }
+
+    // a form may outlive its page, and a destructive command must check both directions on the host
+    private suspend fun matching(question: String): List<Item> {
+        val answer = ask(question)
+        val total = answer.lastOrNull()?.removePrefix(TOTAL)?.toIntOrNull()
+        if (total != null && total > ConnectionPage.SIZE) throw DeviceException(ErrorCategory.Unsupported, "too many matching connections to identify one safely")
+        return answer.mapNotNull(::parseConnection)
+    }
+
+    private suspend fun connection(id: String): Item? = lock.withLock {
+        for (page in pages.values) page.recent()?.items?.firstOrNull { it.id == id }?.let { return@withLock it }
+        selecting(id)
+        val proc = CONNTRACK !in tools()
+        val target = id.split(' ').filter { it.substringBefore('=') in FILTERS }.joinToString(" ") { search(it, proc) }
+        matching("lookup 0 $target").firstOrNull { it.id == id }
+    }
+
+    private suspend fun protectLogin(ids: List<String>) {
+        val session = ssh.exec("echo \$SSH_CONNECTION")
+        val parts = session.output.trim().split(Regex("\\s+"))
+        fun unknown(): Nothing = throw DeviceException(ErrorCategory.Unsupported, "cannot identify the current SSH connection")
+        if (session.exitStatus != 0 || parts.size != 4) unknown()
+        val client = canonical(parts[0]) ?: unknown()
+        val server = canonical(parts[2]) ?: unknown()
+        val from = parts[1].toIntOrNull()?.takeIf { it in 1..65535 } ?: unknown()
+        val to = parts[3].toIntOrNull()?.takeIf { it in 1..65535 } ?: unknown()
+        fun matches(src: String?, sport: String?, dst: String?, dport: String?) =
+            sport?.toIntOrNull() == from && dport?.toIntOrNull() == to && canonical(src) == client && canonical(dst) == server
+        fun refuse(): Nothing = throw DeviceException(ErrorCategory.ArgumentValue, "this session goes over $client:$from, and it would end with it")
+        val targets = ids.toSet()
+        for (id in targets) {
+            val fields = id.split(' ').drop(1).associate { it.substringBefore('=') to it.substringAfter('=') }
+            if (matches(fields["src"], fields["sport"], fields["dst"], fields["dport"])) refuse()
+        }
+        val rows = lock.withLock { matching("guard $from $to") }
+        if (rows.any { it.id in targets && matches(it["reply-dst-address"], it["reply-dst-port"], it["reply-src-address"], it["reply-src-port"]) }) refuse()
+    }
 
     private suspend fun remove(ids: List<String>) {
         val lines = ids.map { "drop ${selecting(it, zones = true)}" }
         if (CONNTRACK !in tools()) throw lacking()
-        val session = ssh.exec("echo \$SSH_CONNECTION").output.trim().split(' ')
-        val from = session.first().substringBefore('%')
-        val port = session.getOrNull(1)
-        if (ids.any { it.startsWith("tcp src=$from ") && " sport=$port " in it }) {
-            throw DeviceException(ErrorCategory.ArgumentValue, "this session goes over $from:$port, and it would end with it")
-        }
+        val tcp = ids.filter { it.startsWith("tcp ") }
+        if (tcp.isNotEmpty()) protectLogin(tcp)
         alone(ids)
         try {
             for (part in lines.chunked(BATCH)) root.output("$DROP\n${part.joinToString("\n")}")
@@ -199,7 +277,8 @@ internal class LinuxConnections(
         changed()
         // conntrack passes over one that has the mark already, as over one that is gone
         if (NONE in result.error) {
-            if (connections().none { it.id == id && (it[MARK.name] ?: "0x0") == mark }) throw DeviceException(ErrorCategory.MissingItem, "the host has no connection $id")
+            val row = id?.let { connection(it) }
+            if (row == null || (row[MARK.name] ?: "0x0") != mark) throw DeviceException(ErrorCategory.MissingItem, "the host has no connection $id")
         } else if (result.exitStatus != 0) {
             throw DeviceException(ErrorCategory.Api, result.error.trim().ifEmpty { "exit ${result.exitStatus}" })
         }
@@ -222,19 +301,24 @@ internal class LinuxConnections(
     private suspend fun alone(ids: List<String>) {
         fun ends(id: String) = id.split(' ').filterNot { "key=" in it }
         val tunnels = ids.filter { it.startsWith("gre ") }.map(::ends).toSet()
-        if (tunnels.isNotEmpty() && connections().any { it.id !in ids && ends(it.id) in tunnels }) {
+        if (tunnels.isNotEmpty() && lock.withLock { matching("page 0 gre ").any { it.id !in ids && ends(it.id) in tunnels } }) {
             throw DeviceException(ErrorCategory.Unsupported, "conntrack cannot tell this connection from another one between the same addresses")
         }
     }
 
-    private suspend fun offers(command: String) = if (command == "install") CONNTRACK !in tools() else ssh.exec("cat /proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null").output.trim() == "0"
+    private suspend fun offers(command: String) = when (command) {
+        "install" -> CONNTRACK !in tools() && packages.conntrackPackage() == CONNTRACK
+        "install-tools" -> CONNTRACK !in tools() && packages.conntrackPackage() == "conntrack-tools"
+        else -> ssh.exec("cat /proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null").output.trim() == "0"
+    }
 
     private suspend fun run(command: String): List<Item> {
         if (command == "count-traffic") {
             setTracking(mapOf(command to "yes"))
             return emptyList()
         }
-        val said = packages.install(listOf(if ("apt-get" in tools()) CONNTRACK else "conntrack-tools"))
+        if (!offers(command)) throw DeviceException(ErrorCategory.Unsupported, "conntrack installation is unavailable")
+        val said = packages.install(listOf(if (command == "install") CONNTRACK else "conntrack-tools"))
         changed()
         return listOf(Item("", mapOf("output" to said)))
     }
@@ -292,7 +376,7 @@ internal class LinuxConnections(
             }
         }
 
-        fun way(row: Item): String? {
+        fun way(row: Map<String, String>): String? {
             if (own.isEmpty()) return null
             val from = mine(row["src-address"].orEmpty())
             val target = row["reply-src-address"].orEmpty()
@@ -313,6 +397,7 @@ internal class LinuxConnections(
         const val CONNTRACK = "conntrack"
         val SOCKETS = setOf("tcp", "udp")
         val SHARED = 2.seconds
+        val SOCKET_INTERVAL = 15.seconds
         const val BATCH = 200
         // ss names every process of a socket on one line
         const val MAX_LINE = 1 shl 20
@@ -321,7 +406,8 @@ internal class LinuxConnections(
             "protocol", "src-address", "src-port", "dst-address", "dst-port", "direction", "process", "tcp-state", "timeout", "age", "orig-rate", "repl-rate",
             "orig-bytes", "repl-bytes", "orig-packets", "repl-packets", "reply-src-address", "reply-src-port", "reply-dst-address", "reply-dst-port",
             "connection-mark", "labels", "connection-type", "zone", "orig-zone", "reply-zone", "icmp-type", "icmp-code", "icmp-id", "src-key", "dst-key", "security-context",
-            "seen-reply", "assured", "fasttrack", "hw-offload", "srcnat", "dstnat",
+            "reply-icmp-type", "reply-icmp-code", "reply-icmp-id", "reply-src-key", "reply-dst-key", "secmark", "use",
+            "seen-reply", "assured", "confirmed", "fasttrack", "hw-offload", "srcnat", "dstnat",
         )
         val MARKS = ValueType.Integer(min = 0, max = MAX_MARK, scaled = true)
         val MARK = Argument("connection-mark", MARKS, optional = true)
@@ -351,40 +437,77 @@ private const val OUT = "out"
 private const val LOCAL = "local"
 private const val FORWARD = "forward"
 
-private const val LIMIT = 30_000
 private const val SECTION = "--nh-section--"
 private const val END = "--nh-end--"
 private const val HIDDEN = "--nh-hidden--"
-private const val MANY = "--nh-many--"
+private const val TOTAL = "--nh-total-- "
 private const val NONE = " 0 flow entries have been "
 
 // answers a line of its input at a time till the input ends. What a command prints goes out as it comes and what it says of a failure at the
 // end of the answer: conntrack counts its rows on stderr every time. Its older versions list one family alone, and it names labels only
 // where the host has names for them
-private fun script(conntrack: Boolean) = $$"""exec 3>&1
-try() { m=$("$@" 2>&1 >&3) || e="$e $m"; }
-while read -r what; do
+internal fun connectionScript(conntrack: Boolean) = $$"""exec 3>&1
+try() { m=$("$@" 2>&1 >&3) || e="$e ${m:-$1 failed (exit $?)}"; }
+finish() {
+    if [ -z "$e" ]; then echo "$$END "
+    else echo "$$END $(printf %s "$e" | tr '\n' ' ')"
+    fi
+}
+reader=awk
+if command -v mawk >/dev/null 2>&1; then reader=mawk; fi
+show() {
+LC_ALL=C NH_FIND="$text" "$reader" -v mode="$what" -v start="${skip:-0}" -v source="$1" '
+BEGIN {
+    find = tolower(ENVIRON["NH_FIND"])
+    if (mode == "lookup") fields = split(find, keys, " ")
+    offset = mode == "page" ? start : 0
+    limit = mode == "count" ? 0 : offset + $${ConnectionPage.SIZE}
+    fold = find ~ /[a-z]/
+}
+/^ipv[46] / {
+    if (mode == "guard") {
+        if ($3 != "tcp" || !index($0 " ", "port=" start " ") || !index($0 " ", "port=" find " ")) next
+    } else if (mode == "lookup") {
+        for (i=1; i<=fields; i++) if (!index($0 " ", " " keys[i] " ")) next
+    } else if (find != "" && !index(fold ? tolower($0) : $0, find)) next
+    if (++count > offset && count <= limit) print
+    next
+}
+/^$$END/ { print "$$TOTAL" (count+0); print; ended=1 }
+END {
+    if (source != "-") print "$$TOTAL" (count+0)
+    else if (!ended) exit 1
+}' "$1"
+}
+while read -r what skip text; do
 e=
-if [ "$what" = sockets ]; then try ss -H -tunap; else
+if [ "$what" = sockets ]; then
+    ss -H -tunap 2>/dev/null | LC_ALL=C "$reader" '/users:/'
+    finish
+    continue
+fi
 cat /proc/uptime; ip -o addr show; echo $$SECTION
 n=$(cat /proc/sys/net/netfilter/nf_conntrack_count 2>/dev/null)
-if [ "${n:-0}" -gt $$LIMIT ]; then e="$$MANY $n"
 """ + (if (conntrack) CONNTRACK_LIST else PROC_LIST) + $$"""
-fi; fi
-echo "$$END $(printf %s "$e" | tr '\n' ' ')"
 done"""
 
-private const val CONNTRACK_LIST = $$"""elif [ -n "$n" ] || [ -d /sys/module/nf_conntrack ]; then o=extended; [ -f /etc/xtables/connlabel.conf ] && o=extended,labels
-try conntrack -L -f ipv4 -o $o; try conntrack -L -f ipv6 -o $o"""
+private const val CONNTRACK_LIST = $$"""if [ -n "$n" ] || [ -d /sys/module/nf_conntrack ]; then o=extended; [ -f /etc/xtables/connlabel.conf ] && o=extended,labels
+    { exec 3>&1; try conntrack -L -f ipv4 -o $o; try conntrack -L -f ipv6 -o $o; finish; } | show - || echo "$$END incomplete connection list"
+else finish
+fi
+"""
 
-private const val PROC_LIST = $$"""elif [ -f /proc/net/nf_conntrack ]; then try cat /proc/net/nf_conntrack
-elif [ -n "$n" ]; then e=$$HIDDEN"""
+private const val PROC_LIST = $$"""if [ -f /proc/net/nf_conntrack ]; then try show /proc/net/nf_conntrack
+elif [ -n "$n" ]; then e=$$HIDDEN
+fi
+finish
+"""
 
 // one that ended by itself meanwhile is gone as asked
 private const val DROP = $$"""drop() { m=$(conntrack -D "$@" 2>&1 >/dev/null) || case "$m" in *"$$NONE"*) ;; *) echo "$m" >&2; exit 1;; esac; }"""
 
 // the protocols conntrack knows by name and filters by their ports, types or keys
-private val NAMED = setOf("tcp", "udp", "udplite", "sctp", "dccp", "icmp", "icmpv6", "gre")
+private val NAMED = listOf("tcp", "udp", "udplite", "sctp", "dccp", "icmp", "icmpv6", "gre").associateBy { it }
 
 private val PROTOCOLS = mapOf(
     "2" to "igmp", "4" to "ipip", "41" to "ipv6", "50" to "esp", "51" to "ah", "88" to "eigrp", "89" to "ospf", "94" to "ipip", "97" to "etherip", "103" to "pim",
@@ -397,68 +520,165 @@ private val ORIGINAL = mapOf(
     "srckey" to "src-key", "dstkey" to "dst-key", "zone-orig" to "orig-zone", "packets" to "orig-packets", "bytes" to "orig-bytes",
 )
 private val REPLY = mapOf(
-    "src" to "reply-src-address", "dst" to "reply-dst-address", "sport" to "reply-src-port", "dport" to "reply-dst-port", "zone-reply" to "reply-zone",
-    "packets" to "repl-packets", "bytes" to "repl-bytes", "helper" to "connection-type", "labels" to "labels", "secctx" to "security-context",
+    "src" to "reply-src-address", "dst" to "reply-dst-address", "sport" to "reply-src-port", "dport" to "reply-dst-port",
+    "type" to "reply-icmp-type", "code" to "reply-icmp-code", "id" to "reply-icmp-id", "srckey" to "reply-src-key", "dstkey" to "reply-dst-key",
+    "packets" to "repl-packets", "bytes" to "repl-bytes", "helper" to "connection-type", "secctx" to "security-context", "secmark" to "secmark", "use" to "use",
 )
 private val COUNTS = setOf("packets", "bytes")
+private val DIGITS = Array(10) { it.toString() }
 
-// ipv4 2 tcp 6 431999 ESTABLISHED src=… dst=… sport=… dport=… packets=… bytes=… src=… dst=… … [ASSURED] mark=0 zone=0 use=2. One the flow
-// table took over has neither a timeout nor a state, one with no answer yet has [UNREPLIED] before the way back, and /proc gives GRE words of
-// its own before the addresses. The id is what conntrack finds the connection by again
-internal fun parseConnection(line: String): Item? {
-    val words = line.split(' ').filter { it.isNotEmpty() }
-    if (words.size < 6 || !words[0].startsWith("ipv")) return null
-    val named = words[2] in NAMED
-    val id = StringBuilder(if (named) words[2] else words[3])
-    val values = linkedMapOf("protocol" to if (named) words[2] else PROTOCOLS[words[3]] ?: words[3])
-    val states = HashSet<String>()
+private fun MutableMap<String, String>.rates(old: Item?, elapsed: Double) {
+    if (elapsed < 1.0) return
+    val sent = get("orig-bytes")?.toLongOrNull() ?: return
+    val received = get("repl-bytes")?.toLongOrNull() ?: return
+    fun rate(value: Long, name: String): String? {
+        val before = if (old == null) 0L else old[name]?.toLongOrNull() ?: return null
+        val bytes = if (value < before) value else value - before
+        return (bytes * 8.0 / elapsed).toLong().toString()
+    }
+    rate(sent, "orig-bytes")?.let { put("orig-rate", it) }
+    rate(received, "repl-bytes")?.let { put("repl-rate", it) }
+}
+
+internal fun parseConnection(line: String): Item? = connectionRow(line, null) {}
+
+private inline fun connectionRow(line: String, durations: MutableMap<Long, String>?, enrich: MutableMap<String, String>.(String) -> Unit): Item? {
+    if (!line.startsWith("ipv4 ") && !line.startsWith("ipv6 ")) return null
+    val key: String
+    val fields = buildMap<String, String>(if (" packets=" in line) 27 else 21) {
+        key = connectionFields(line, durations, this) ?: return null
+        enrich(key)
+    }
+    return Item(key, fields)
+}
+
+private fun connectionFields(line: String, durations: MutableMap<Long, String>?, values: MutableMap<String, String>): String? {
+    val id = StringBuilder(80)
+    var replied = true
+    var assured = false
+    var offload = false
+    var hardware = false
     var ways = 0
-    for (word in words.subList(4, words.size)) {
-        val name = word.substringBefore('=')
-        if (name == "src") ways++
-        val value = word.substringAfter('=', "").let { if (it.length == FULL_IPV6) Ipv6Address.parse(it)?.compressed() ?: it else it }
-        when {
-            word.startsWith("[") -> states += word
-            ways == 0 -> when {
-                word.all { it in '0'..'9' } -> values["timeout"] = duration(word.toLong())
-                name == word -> values["tcp-state"] = word.lowercase().replace('_', '-')
+    var field = 0
+    var start = 0
+    while (start < line.length) {
+        if (line[start] == ' ') {
+            start++
+            continue
+        }
+        val from = start
+        while (start < line.length && line[start] != ' ') start++
+        when (field++) {
+            0, 1 -> continue
+            2 -> {
+                val protocol = NAMED[line.substring(from, start)]
+                if (protocol != null) {
+                    id.append(protocol)
+                    values["protocol"] = protocol
+                }
+                continue
             }
+            3 -> {
+                if (id.isEmpty()) {
+                    val number = line.substring(from, start)
+                    id.append(number)
+                    values["protocol"] = PROTOCOLS[number] ?: number
+                }
+                continue
+            }
+        }
+        if (line[from] == '[') {
+            val length = start - from
+            fun flag(text: String) = length == text.length && line.startsWith(text, from)
+            when {
+                flag("[UNREPLIED]") -> replied = false
+                flag("[ASSURED]") -> assured = true
+                flag("[OFFLOAD]") -> offload = true
+                flag("[HW_OFFLOAD]") -> hardware = true
+            }
+            continue
+        }
+        var equals = from
+        while (equals < start && line[equals] != '=') equals++
+        val name = line.substring(from, equals)
+        if (equals == start) {
+            if (ways == 0) {
+                val timeout = name.toLongOrNull()
+                if (timeout != null) values["timeout"] = durations?.getOrPut(timeout) { duration(timeout) } ?: duration(timeout)
+                else values["tcp-state"] = name.lowercase().replace('_', '-')
+            }
+            continue
+        }
+        if (name == "src") ways++
+        // labels come last and may contain spaces
+        if (ways == 2 && name == "labels") {
+            values["labels"] = line.substring(equals + 1).trimEnd()
+            break
+        }
+        val original = if (ways == 2) when (name) {
+            "src" -> values["dst-address"]
+            "dst" -> values["src-address"]
+            "sport" -> values["dst-port"]
+            "dport" -> values["src-port"]
+            else -> null
+        } else null
+        val length = start - equals - 1
+        val value = when {
+            original != null && original.length == length && line.regionMatches(equals + 1, original, 0, length) -> original
+            length == 1 && line[equals + 1] in '0'..'9' -> DIGITS[line[equals + 1] - '0']
+            length == FULL_IPV6 && (name == "src" || name == "dst") -> line.substring(equals + 1, start).let { Ipv6Address.parse(it)?.compressed() ?: it }
+            else -> line.substring(equals + 1, start)
+        }
+        when {
             ways == 1 -> ORIGINAL[name]?.let {
                 values[it] = value
-                if (name !in COUNTS) id.append(" $name=$value")
+                if (name !in COUNTS) id.append(' ').append(name).append('=').append(value)
             }
-            name == "zone" -> if (value != "0") {
-                values["zone"] = value
-                id.append(" zone=$value")
+            name == "zone" || name == "zone-reply" -> if (value != "0") {
+                values[if (name == "zone") "zone" else "reply-zone"] = value
+                id.append(' ').append(name).append('=').append(value)
             }
             name == "mark" -> value.toLongOrNull()?.takeIf { it != 0L }?.let { values["connection-mark"] = "0x${it.toString(16)}" }
             name == "delta-time" -> value.toLongOrNull()?.let { values["age"] = duration(it) }
             ways == 2 -> REPLY[name]?.let { values[it] = value }
         }
     }
-    if (ways != 2) return null
+    if (ways != 2 || "dst-address" !in values || "reply-dst-address" !in values) return null
     fun same(one: String, other: String) = values[one] == values[other]
-    values["seen-reply"] = "${"[UNREPLIED]" !in states}"
-    values["assured"] = "${"[ASSURED]" in states}"
-    values["fasttrack"] = "${"[OFFLOAD]" in states}"
-    values["hw-offload"] = "${"[HW_OFFLOAD]" in states}"
+    values["seen-reply"] = replied.toString()
+    // both sources report offload in place of ASSURED and list only the confirmed table
+    if (assured || !offload && !hardware) values["assured"] = assured.toString()
+    values["confirmed"] = "true"
+    values["fasttrack"] = (offload || hardware).toString()
+    values["hw-offload"] = hardware.toString()
     values["srcnat"] = "${!same("src-address", "reply-dst-address") || !same("src-port", "reply-dst-port")}"
     values["dstnat"] = "${!same("dst-address", "reply-src-address") || !same("dst-port", "reply-src-port")}"
-    return Item(id.toString(), values)
+    return id.toString()
 }
 
 private const val FULL_IPV6 = 39
 
-private val FILTERS = mapOf("src" to "-s", "dst" to "-d", "sport" to "--sport", "dport" to "--dport", "zone" to "-w", "zone-orig" to "--orig-zone")
+private val FILTERS = mapOf("src" to "-s", "dst" to "-d", "sport" to "--sport", "dport" to "--dport", "zone" to "-w", "zone-orig" to "--orig-zone", "zone-reply" to "--reply-zone")
 private val ICMP_FILTERS = setOf("type", "code", "id")
 private val FILTER_VALUE = Regex("[0-9a-fA-F.:]+")
 private val PROTOCOL = Regex("[a-z0-9]+")
+
+private fun canonical(address: String?): String? {
+    val text = address?.substringBefore('%') ?: return null
+    Ipv4.parse(text)?.let { return Ipv4.format(it) }
+    val ipv6 = Ipv6Address.parse(text) ?: return null
+    val parts = ipv6.groups
+    if ((0..4).all { parts[it] == 0 } && parts[5] == 0xffff) return Ipv4.format(parts[6] * 65536L + parts[7])
+    return ipv6.compressed()
+}
 
 // what conntrack finds one connection by; a removal names its zone too, and -w 0 is the one a host has by default
 private fun selecting(id: String, zones: Boolean = false): String {
     val protocol = id.substringBefore(' ')
     val given = id.split(' ').drop(1).associate { it.substringBefore('=') to it.substringAfter('=', "") } - setOf("srckey", "dstkey")
-    if (!PROTOCOL.matches(protocol) || "src" !in given || "dst" !in given || given.any { (name, value) -> name !in FILTERS && name !in ICMP_FILTERS || !FILTER_VALUE.matches(value) }) {
+    if (!PROTOCOL.matches(protocol) || protocol.toIntOrNull() == 6 || protocol == "tcp" && ("sport" !in given || "dport" !in given) ||
+        "src" !in given || "dst" !in given || given.any { (name, value) -> name !in FILTERS && name !in ICMP_FILTERS || !FILTER_VALUE.matches(value) }
+    ) {
         throw DeviceException(ErrorCategory.MissingItem, "the host has no connection $id")
     }
     val (zone, ends) = given.toList().partition { it.first.startsWith("zone") }
@@ -467,14 +687,14 @@ private fun selecting(id: String, zones: Boolean = false): String {
 }
 
 // the processes by both ends of their sockets, and by the near one alone where a socket waits or takes from anyone
-private fun holders(sockets: List<Item>): Map<String, String> = buildMap {
-    for (socket in sockets) {
-        val names = socket["process"].orEmpty().split(", ").filter { it.isNotEmpty() }
+private fun holders(lines: List<String>): Map<String, String> = buildMap {
+    for (socket in socketFields(lines.asSequence())) {
+        val names = socketOwners(socket.getOrNull(6) ?: continue).toList()
         if (names.isEmpty()) continue
-        val near = side(socket["protocol"], socket["local-address"], socket["local-port"])
-        val far = socket["remote-port"]
+        val near = side(socket[0], socketAddress(socket[4]), socket[4].substringAfterLast(':'))
+        val far = socket[5].substringAfterLast(':')
         val process = names.singleOrNull() ?: names.map { it.substringBeforeLast(" (") }.distinct().joinToString(", ")
-        put(if (far == "*") near else side(near, socket["remote-address"], far), process)
+        put(if (far == "*") near else side(near, socketAddress(socket[5]), far), process)
     }
 }
 
@@ -491,7 +711,11 @@ private fun process(row: Item, way: String?, holders: Map<String, String>): Stri
     }
     val opened = if (way == OUT || way == LOCAL) holder("src-address", "src-port", "dst-address", "dst-port") else null
     val answers = if (way == IN || way == LOCAL) holder("reply-src-address", "reply-src-port", "reply-dst-address", "reply-dst-port") else null
-    return listOfNotNull(opened, answers).distinct().joinToString(" → ").ifEmpty { null }
+    return when {
+        opened == null -> answers
+        answers == null || opened == answers -> opened
+        else -> "$opened \u2192 $answers"
+    }
 }
 
 // a line of names and a line of hexadecimal numbers for each processor

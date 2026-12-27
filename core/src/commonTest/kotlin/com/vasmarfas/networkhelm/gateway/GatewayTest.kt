@@ -27,6 +27,7 @@ import com.vasmarfas.networkhelm.packs.bundledPacks
 import com.vasmarfas.networkhelm.routeros.RouterComments
 import com.vasmarfas.networkhelm.routeros.RouterOsLogin
 import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
+import com.vasmarfas.networkhelm.session.ConnectionPage
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.Login
 import com.vasmarfas.networkhelm.session.SafeMode
@@ -48,6 +49,7 @@ import com.vasmarfas.networkhelm.transport.TrustRequest
 import com.vasmarfas.networkhelm.transport.TrustStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -65,6 +67,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -237,6 +240,35 @@ class GatewayTest {
         assertEquals(listOf("2222", "rd-test", "false"), listOf("${ssh.port}", ssh.user, "${ssh.agent}"))
         assertTrue(keenetic.tls && keenetic.user.isEmpty())
         assertEquals(listOf("rd-test", "Md5", "rd-test-auth", "Aes", "rd-test-privacy"), listOf(snmp?.name, "${snmp?.auth}", snmp?.authPassword, "${snmp?.priv}", snmp?.privPassword))
+    }
+
+    @Test
+    fun onlyACompletedConntrackInstallRefreshesTheSshMenu() = runTest {
+        val host = object : DeviceSession by LabSession(Platform.Ssh) {
+            override fun run(path: MenuPath, command: String, arguments: Map<String, String>) = flow {
+                emit(Item("", mapOf("output" to command)))
+                if ("fail" in arguments) throw DeviceException(ErrorCategory.Api, "install failed")
+            }
+        }
+        val (browser, gateway) = wires()
+        backgroundScope.launch {
+            GatewayHost(gateway, MemoryTrustStore(), { _, _, _ -> host }, { _, _ -> host }, connectLogin = { _, _ -> host }).serve()
+        }
+        val session = GatewayClient(browser, backgroundScope).connect(Login.Ssh("192.0.2.4", 22, "rd-test", "secret"), trust)
+        val changes = mutableListOf<Unit>()
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { session.structure.toList(changes) }
+        val connections = ConnectionPage.path
+        session.run(path, "install", emptyMap()).toList()
+        session.run(connections, "count-traffic", emptyMap()).toList()
+        session.run(connections, "install", emptyMap()).take(1).toList()
+        assertFailsWith<DeviceException> { session.run(connections, "install-tools", mapOf("fail" to "yes")).toList() }
+        yield()
+        assertTrue(changes.isEmpty())
+        for ((index, command) in listOf("install", "install-tools").withIndex()) {
+            assertEquals(command, session.run(connections, command, emptyMap()).toList().single()["output"])
+            yield()
+            assertEquals(index + 1, changes.size)
+        }
     }
 
     @Test

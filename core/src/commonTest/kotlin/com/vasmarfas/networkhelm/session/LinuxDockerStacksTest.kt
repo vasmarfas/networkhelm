@@ -55,7 +55,7 @@ class LinuxDockerStacksTest {
             "GET /v1.56/containers/json?all=1 " to engineAnswer("[]"),
             commands = listOf("ls -1d " to ok("$dir/docker-compose.override.yml\n$dir/docker-compose.yml\n"), "docker compose version" to ok(), "cd " to ok()),
         )
-        assertNotNull(stacks(host).run)("up", mapOf("numbers" to "nh-down"))
+        assertTrue(assertNotNull(stacks(host).run)("up", mapOf("numbers" to "nh-down")).isEmpty())
         assertEquals("cd '$dir' && docker compose -p 'nh-down' -f '$dir/docker-compose.yml' -f '$dir/docker-compose.override.yml' up -d", host.ran.last())
     }
 

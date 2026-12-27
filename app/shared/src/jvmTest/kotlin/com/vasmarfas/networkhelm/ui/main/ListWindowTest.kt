@@ -4,6 +4,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toAwtImage
@@ -66,6 +67,7 @@ import com.vasmarfas.networkhelm.model.NodeKind
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.packs.MenuEntry
+import com.vasmarfas.networkhelm.packs.Pack
 import com.vasmarfas.networkhelm.packs.PackAction
 import com.vasmarfas.networkhelm.packs.PackFill
 import com.vasmarfas.networkhelm.packs.PackLink
@@ -74,10 +76,15 @@ import com.vasmarfas.networkhelm.packs.PackOpen
 import com.vasmarfas.networkhelm.packs.PackPath
 import com.vasmarfas.networkhelm.packs.bundledPacks
 import com.vasmarfas.networkhelm.session.DeviceSession
+import com.vasmarfas.networkhelm.session.TextStore
 import com.vasmarfas.networkhelm.ui.kit.HintHost
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.readText
+import com.vasmarfas.networkhelm.ui.kit.writeText
 import com.vasmarfas.networkhelm.ui.table.CommentMode
+import com.vasmarfas.networkhelm.ui.table.FilterBar
+import com.vasmarfas.networkhelm.ui.table.FilterField
+import com.vasmarfas.networkhelm.ui.table.FilterLine
 import com.vasmarfas.networkhelm.ui.table.RowTone
 import com.vasmarfas.networkhelm.ui.table.TableLayout
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
@@ -1145,6 +1152,77 @@ class ListWindowTest {
     }
 
     @Test
+    fun aNarrowFilterKeepsItsValueAndBothButtonsOnTheSecondLine() = runDesktopComposeUiTest(320, 320) {
+        val lines = mutableStateListOf(FilterLine("dynamic"))
+        setContent {
+            NetworkHelmTheme(dark = true) {
+                FilterBar(lines, listOf("dynamic"), mapOf("dynamic" to FilterField(null, flag = true)), { it }, { null })
+            }
+        }
+        val field = onNodeWithTag("filter-column").fetchSemanticsNode().boundsInRoot
+        val value = onNodeWithTag("filter-value").fetchSemanticsNode().boundsInRoot
+        val add = onNodeWithTag("filter-add").fetchSemanticsNode().boundsInRoot
+        assertTrue(value.top >= field.bottom && value.width >= 160f, "$field, $value")
+        assertTrue(add.right <= 320f && add.width >= 20f && add.left >= value.right, "$value, $add")
+        onNodeWithTag("filter-add").performClick()
+        assertEquals(2, lines.size)
+    }
+
+    @Test
+    fun leaseFlagsCanBePickedEvenWhenTheFirstRowHasNoFlag() = runDesktopComposeUiTest(1100, 700) {
+        Locale.setDefault(Locale.ENGLISH)
+        val storage = MemoryStorage()
+        val path = "ip/dhcp-server/lease"
+        val rows = listOf(
+            Item("*1", mapOf("address" to "192.0.2.1")),
+            Item("*2", mapOf("address" to "192.0.2.2", "dynamic" to "true")),
+            Item("*3", mapOf("address" to "192.0.2.3", "dynamic" to "false")),
+        )
+        val tab = RouterTab(FakeRouter(mapOf(path to rows)), "192.0.2.10", bundledPacks().values, storage, TableLayouts(storage))
+        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}) } }
+        tab.open(MenuEntry("Leases", path))
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("3 items")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("filter").performClick()
+        onNodeWithTag("filter-column").performClick()
+        onAllNodes(hasText("Dynamic")).onLast().performClick()
+        onNodeWithTag("filter-value").performClick()
+        onAllNodes(hasText("yes")).onLast().performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("1 of 3 items")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("filter-value").performClick()
+        onAllNodes(hasText("no")).onLast().performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("2 of 3 items")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun anOpenTableRereadsItsRowsBeforeTheMenuFinishes() = runDesktopComposeUiTest(1100, 700) {
+        Locale.setDefault(Locale.ENGLISH)
+        val storage = MemoryStorage()
+        val path = "ip/address"
+        val rows = mutableMapOf(path to listOf(Item("*1", mapOf("address" to "192.0.2.1/24"))))
+        val router = FakeRouter(rows)
+        val reading = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val session = object : DeviceSession by router {
+            override suspend fun packs(store: TextStore?): List<Pack> {
+                reading.complete(Unit)
+                finish.await()
+                return emptyList()
+            }
+
+            override suspend fun forgetStructure() {
+                rows[path] = rows.getValue(path) + Item("*2", mapOf("address" to "192.0.2.2/24", "interface" to "wg-az"))
+            }
+        }
+        val tab = RouterTab(session, "192.0.2.10", bundledPacks().values, storage, TableLayouts(storage))
+        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}) } }
+        tab.open(MenuEntry("Addresses", path))
+        waitUntil(timeoutMillis = 5_000) { reading.isCompleted && onAllNodes(hasText("192.0.2.1/24")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("reload-structure").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("192.0.2.2/24")).fetchSemanticsNodes().isNotEmpty() }
+        finish.complete(Unit)
+    }
+
+    @Test
     fun theQuickFilterAndFilterLinesNarrowTheRows() = runDesktopComposeUiTest(1000, 620) {
         Locale.setDefault(Locale.ENGLISH)
         val storage = MemoryStorage()
@@ -1495,12 +1573,31 @@ class ListWindowTest {
     }
 
     @Test
+    fun shiftInsertPastesIntoTheFocusedFieldOrTable() = runDesktopComposeUiTest(1100, 700) {
+        val clip = FakeClipboard()
+        val router = rulesToCopy(clip)
+        runBlocking { clip.writeText("web") }
+        onNodeWithTag("find").performClick()
+        onNodeWithTag("find").performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Insert) } }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("1 of 3 items")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("confirm").assertDoesNotExist()
+        onNodeWithText("accept").performClick()
+        runBlocking { clip.writeText("/ip firewall filter add chain=input action=drop") }
+        onNodeWithTag("table").performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Insert) } }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Add 1 item from the clipboard?")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(router.added.isEmpty())
+        onNodeWithText("Paste").performClick()
+        waitUntil(timeoutMillis = 5_000) { router.added.isNotEmpty() }
+        assertEquals(mapOf("chain" to "input", "action" to "drop"), router.added.single())
+    }
+
+    @Test
     fun aRowHasAMenuOfWhatTheKeysDo() = runDesktopComposeUiTest(1100, 700) {
         val clip = FakeClipboard()
         rulesToCopy(clip)
         onNodeWithText("drop").performMouseInput { rightClick() }
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Ctrl+C")).fetchSemanticsNodes().isNotEmpty() }
-        assertTrue(listOf("Enter", "Ctrl+V", "Ctrl+E", "Ctrl+M", "Del").all { onAllNodes(hasText(it)).fetchSemanticsNodes().isNotEmpty() })
+        assertTrue(listOf("Enter", "Ctrl+V / Shift+Ins", "Ctrl+E", "Ctrl+M", "Del").all { onAllNodes(hasText(it)).fetchSemanticsNodes().isNotEmpty() })
         assertTrue(onAllNodes(hasText("Ctrl+Shift+E")).fetchSemanticsNodes().isEmpty(), "the rule is off already")
         picture("list-row-menu")
         onNodeWithText("Copy as command").performClick()

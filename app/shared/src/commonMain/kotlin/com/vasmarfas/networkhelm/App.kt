@@ -66,6 +66,7 @@ import com.vasmarfas.networkhelm.app.LocalAppSettings
 import com.vasmarfas.networkhelm.app.LocalSettings
 import com.vasmarfas.networkhelm.app.LocalSnippets
 import com.vasmarfas.networkhelm.app.Services
+import com.vasmarfas.networkhelm.app.canSetLanguage
 import com.vasmarfas.networkhelm.app.defaultMemoryLimit
 import com.vasmarfas.networkhelm.app.usedMemory
 import com.vasmarfas.networkhelm.model.Platform
@@ -73,6 +74,7 @@ import com.vasmarfas.networkhelm.packs.MenuEntry
 import com.vasmarfas.networkhelm.packs.bundledMenu
 import com.vasmarfas.networkhelm.packs.bundledPacks
 import com.vasmarfas.networkhelm.ui.about.AboutDialog
+import com.vasmarfas.networkhelm.ui.about.AppUpdateDialog
 import com.vasmarfas.networkhelm.ui.about.StartGuide
 import com.vasmarfas.networkhelm.ui.about.appIcon
 import com.vasmarfas.networkhelm.ui.connect.ConnectScreen
@@ -171,7 +173,7 @@ fun ShellTheme(shell: Shell, relocalize: Boolean = true, content: @Composable ()
         fun Dp.stepped() = if (step < 0.dp) maxOf(this + step, minOf(this, least)) else this + step
         file.copy(metrics = file.metrics.run { copy(row = row.stepped() + settings.rowSpacing.dp, menuItem = menuItem.stepped(), control = control.stepped(), title = title.stepped(), toolbar = toolbar.stepped()) })
     }
-    key(settings.language.takeIf { relocalize }) {
+    key(settings.language.takeIf { relocalize && canSetLanguage }) {
         CompositionLocalProvider(LocalSettings provides settings, LocalAppSettings provides shell.settings, LocalSnippets provides shell.snippets, LocalChangelog provides shell.services.changelog, LocalDockerTemplates provides shell.dockerTemplates, LocalDockerRegistries provides shell.dockerRegistries, LocalSync provides shell.syncAccess, LocalUiDensity provides (settings.density ?: UiDensity.Normal)) {
             NetworkHelmTheme(theme, theme.isDark(settings.dark, isSystemInDarkTheme()), settings.scale, content)
         }
@@ -278,7 +280,7 @@ private fun Routers(shell: Shell, tabsInTitle: Boolean) {
             }
         }
     }
-    val modal = (tab != null && shell.questions.question != null) || shell.about || nardy || shell.settingsShown || shell.toolsShown ||
+    val modal = (tab != null && shell.questions.question != null) || shell.about || shell.updatesShown || nardy || shell.settingsShown || shell.toolsShown ||
         (shell.accessShown && shell.services.browserAccess != null) || shell.searchShown || shell.versionsShown || shell.syncShown || shell.snippetsShown ||
         shell.syncQuestions.question != null || shell.guideShown
     Box(Modifier.fillMaxSize()) {
@@ -319,6 +321,8 @@ private fun Routers(shell: Shell, tabsInTitle: Boolean) {
                         onVersions = { shell.versionsShown = true },
                         onFleet = { shell.showFleet() },
                         onAssistant = { shell.showAssistant() },
+                        updateVersion = shell.updateLabel,
+                        onUpdate = { shell.updatesShown = true },
                         probe = settings.probe,
                         picked = shell.picked,
                         onPicked = { shell.picked = null },
@@ -336,7 +340,11 @@ private fun Routers(shell: Shell, tabsInTitle: Boolean) {
             }
         }
         if (tab != null) shell.questions.question?.let { TrustDialog(it) }
-        if (shell.about) AboutDialog(onGuide = {
+        if (shell.updatesShown) AppUpdateDialog(shell.updates) { shell.updatesShown = false }
+        if (shell.about) AboutDialog(onUpdates = if (shell.services.releases == null) null else ({
+            shell.about = false
+            shell.updatesShown = true
+        }), onGuide = {
             shell.about = false
             shell.guideStep = 0
         }, onNardy = {
@@ -403,7 +411,8 @@ private fun RouterArea(shell: Shell, tab: RouterTab?, active: Boolean) {
                                 onAssistant = { shell.showAssistant() },
                                 alerts = shell.fleetAlerts,
                                 others = (shell.routers + shell.apart).filter { it !== each && it.session.device.platform == each.session.device.platform },
-                                release = shell.release,
+                                updateVersion = shell.updateLabel,
+                                onUpdate = { shell.updatesShown = true },
                                 leaves = shell.leaving === each,
                                 onStay = shell::stay,
                                 connections = if (compact) shell.connectionsShown else docked,
@@ -453,7 +462,8 @@ fun ApartRouter(shell: Shell, tab: RouterTab) {
                                 onAssistant = { shell.showAssistant(tab) },
                                 alerts = shell.fleetAlerts,
                                 others = (shell.routers + shell.apart).filter { it !== tab && it.session.device.platform == tab.session.device.platform },
-                                release = shell.release,
+                                updateVersion = shell.updateLabel,
+                                onUpdate = { shell.updatesShown = true },
                                 leaves = shell.leaving === tab,
                                 onStay = shell::stay,
                             )

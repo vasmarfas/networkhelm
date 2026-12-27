@@ -1,5 +1,7 @@
 package com.vasmarfas.networkhelm.offline
 
+import com.vasmarfas.networkhelm.model.DeviceException
+import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.NodeKind
@@ -17,13 +19,17 @@ fun configOf(platform: Platform, text: String): Config = when (platform) {
     Platform.Ssh, Platform.Opnsense, Platform.Snmp, Platform.SwOs, Platform.Upnp, Platform.Pfsense -> Config(emptyMap())
 }
 
-fun compare(before: Config, after: Config): List<MenuDifference> =
-    (after.menus.keys + before.menus.keys).distinct().mapNotNull { path ->
+class IncompleteExportException : DeviceException(ErrorCategory.Api, "empty or incomplete export")
+
+fun compare(before: Config, after: Config): List<MenuDifference> {
+    if (!before.comparable || !after.comparable) throw IncompleteExportException()
+    return (after.menus.keys + before.menus.keys).mapNotNull { path ->
         val old = before.menus[path]
         val new = after.menus[path]
         val settings = (old ?: new)?.kind == NodeKind.Settings
         difference(path, old?.items.orEmpty(), new?.items.orEmpty(), settings)
     }
+}
 
 private fun difference(path: MenuPath, old: List<Item>, new: List<Item>, settings: Boolean): MenuDifference? {
     val removed = mutableListOf<Item>()
@@ -57,7 +63,20 @@ private fun difference(path: MenuPath, old: List<Item>, new: List<Item>, setting
                 oldKeys[name] != 1 -> restNew += item
             }
         }
-        if (restOld.size.toLong() * restNew.size > LCS_LIMIT) unordered(restOld, restNew, removed, added) else ordered(restOld, restNew, removed, added, changed)
+        var first = 0
+        val common = minOf(restOld.size, restNew.size)
+        while (first < common && restOld[first].values == restNew[first].values) first++
+        var tail = 0
+        while (tail < common - first && restOld[restOld.lastIndex - tail].values == restNew[restNew.lastIndex - tail].values) tail++
+        val a = restOld.subList(first, restOld.size - tail)
+        val b = restNew.subList(first, restNew.size - tail)
+        when {
+            a.isEmpty() -> added += b
+            b.isEmpty() -> removed += a
+            (a.size + 1L) * (b.size + 1L) <= LCS_LIMIT -> ordered(a, b, removed, added, changed)
+            a.size == b.size -> a.indices.forEach { pair(a[it], b[it]) }
+            else -> unordered(a, b, removed, added)
+        }
     }
     return if (removed.isEmpty() && added.isEmpty() && changed.isEmpty()) null else MenuDifference(path, removed, added, changed)
 }
@@ -65,10 +84,12 @@ private fun difference(path: MenuPath, old: List<Item>, new: List<Item>, setting
 private fun key(item: Item): String? = item[".name"] ?: item["name"] ?: item["default-name"]?.let { "default-name=$it" }
 
 private fun ordered(old: List<Item>, new: List<Item>, removed: MutableList<Item>, added: MutableList<Item>, changed: MutableList<Pair<Item, Item>>) {
-    val lengths = Array(old.size + 1) { IntArray(new.size + 1) }
+    val width = new.size + 1
+    val lengths = IntArray((old.size + 1) * width)
     for (i in old.indices.reversed()) {
         for (j in new.indices.reversed()) {
-            lengths[i][j] = if (old[i].values == new[j].values) lengths[i + 1][j + 1] + 1 else maxOf(lengths[i + 1][j], lengths[i][j + 1])
+            val index = i * width + j
+            lengths[index] = if (old[i].values == new[j].values) lengths[index + width + 1] + 1 else maxOf(lengths[index + width], lengths[index + 1])
         }
     }
     var i = 0
@@ -90,7 +111,7 @@ private fun ordered(old: List<Item>, new: List<Item>, removed: MutableList<Item>
                 i++
                 j++
             }
-            j >= new.size || i < old.size && lengths[i + 1][j] >= lengths[i][j + 1] -> gapOld += old[i++]
+            j >= new.size || i < old.size && lengths[(i + 1) * width + j] >= lengths[i * width + j + 1] -> gapOld += old[i++]
             else -> gapNew += new[j++]
         }
     }
@@ -101,7 +122,7 @@ private fun unordered(old: List<Item>, new: List<Item>, removed: MutableList<Ite
     val left = new.groupBy { it.values }.mapValues { it.value.toMutableList() }
     for (item in old) {
         val same = left[item.values]
-        if (same.isNullOrEmpty()) removed += item else same.removeAt(0)
+        if (same.isNullOrEmpty()) removed += item else same.removeAt(same.lastIndex)
     }
     added += left.values.flatten()
 }

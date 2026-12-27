@@ -71,7 +71,7 @@ class TextFieldTest {
         val hint = "Type g, y, p or j"
         setContent { NetworkHelmTheme { TextField(TextFieldState(), Modifier.width(300.dp), placeholder = hint) } }
         val drawn = mutableListOf<TextLayoutResult>()
-        onNodeWithText(hint, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(drawn) }
+        onNodeWithText(hint, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(drawn)) }
         assertFalse(drawn.single().didOverflowHeight, "the hint takes ${drawn.single().multiParagraph.height}, it was given ${drawn.single().size.height}")
     }
 }

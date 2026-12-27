@@ -22,10 +22,11 @@ paths:
   firewall:
     form: overview
   firewall/connection:
-    columns: [src-address, src-port, dst-address, dst-port, protocol, direction, tcp-state, orig-rate, repl-rate, process, timeout, orig-bytes, repl-bytes, connection-mark]
+    columns: [src-address, src-port, dst-address, dst-port, protocol, direction, tcp-state, orig-rate, repl-rate, process, connection-mark, timeout, reply-src-address, reply-src-port, reply-dst-address, reply-dst-port, labels, connection-type, orig-packets, repl-packets, orig-bytes, repl-bytes]
     flags:
       - { property: seen-reply, letter: S }
       - { property: assured, letter: A }
+      - { property: confirmed, letter: C }
       - { property: fasttrack, letter: F }
       - { property: hw-offload, letter: H }
       - { property: srcnat, letter: s }
@@ -39,6 +40,7 @@ paths:
     form: connection
     actions:
       - { title: Install conntrack, command: install, confirm: true, output: output, unloaded: true }
+      - { title: Install conntrack-tools, command: install-tools, confirm: true, output: output, unloaded: true }
       - { title: Count Traffic, command: count-traffic, confirm: true }
     links:
       - { title: Tracking, path: firewall/connection/tracking }
@@ -124,10 +126,13 @@ forms:
     title: "Connection <{src-address}->{dst-address}>"
     tabs:
       - title: General
-        fields: [protocol, src-address, src-port, dst-address, dst-port, icmp-type, icmp-code, icmp-id, src-key, dst-key, "-", reply-src-address, reply-src-port, reply-dst-address, reply-dst-port, "-", direction, process, tcp-state, timeout, age, "-", connection-mark, labels, connection-type, zone, orig-zone, reply-zone, security-context]
+        fields: [protocol, src-address, src-port, dst-address, dst-port, icmp-type, icmp-code, icmp-id, src-key, dst-key, "-", reply-src-address, reply-src-port, reply-dst-address, reply-dst-port, reply-icmp-type, reply-icmp-code, reply-icmp-id, reply-src-key, reply-dst-key, "-", direction, process, tcp-state, timeout, age, "-", connection-mark, labels, connection-type, zone, orig-zone, reply-zone, secmark, security-context]
+      - title: Flags
+        readonly: true
+        fields: [seen-reply, assured, confirmed, fasttrack, hw-offload, srcnat, dstnat]
       - title: Statistics
         readonly: true
-        fields: [orig-rate, repl-rate, orig-bytes, repl-bytes, orig-packets, repl-packets]
+        fields: [orig-rate, repl-rate, orig-bytes, repl-bytes, orig-packets, repl-packets, use]
         graphs:
           - { title: Rate, curves: [orig-rate, repl-rate], bits: true }
   tracking:
@@ -199,6 +204,13 @@ labels:
   default-routed: Routed
   v6: IPv6
   connection-type: Helper
+  secmark: Security Mark
+  use: Reference Count
+  reply-icmp-type: Reply ICMP Type
+  reply-icmp-code: Reply ICMP Code
+  reply-icmp-id: Reply ICMP ID
+  reply-src-key: Reply Src. Key
+  reply-dst-key: Reply Dst. Key
   tcp-state: State
   fasttrack: Flow Offload
   hw-offload: Hardware Offload

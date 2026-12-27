@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.openwrt
 
+import com.vasmarfas.networkhelm.keenetic.sha256
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.transport.ByteStream
@@ -43,6 +44,21 @@ class HttpUbus(private val user: String, private val password: String, private v
     }
 
     override suspend fun call(obj: String, method: String, args: JsonObject): JsonObject = withSession { rpc(it, obj, method, args) }
+
+    // on login rpcd returns the session of a pending apply to its original user, even at a new IP
+    internal suspend fun applyOwner() = session(null).takeIf { it != ANONYMOUS && it.matches(Regex("[0-9a-fA-F]{32}")) }?.let(::owner)
+
+    private fun owner(sid: String) = sha256("$user\u0000$sid".encodeToByteArray()).toHexString()
+
+    internal suspend fun applyCall(expected: String, method: String, args: JsonObject) {
+        val sid = session(null)
+        if (owner(sid) != expected) throw UbusException(UbusStatus.PERMISSION_DENIED)
+        try {
+            rpc(sid, "uci", method, args)
+        } catch (e: Denied) {
+            throw UbusException(UbusStatus.PERMISSION_DENIED, e.message.orEmpty())
+        }
+    }
 
     override suspend fun objects(): Set<String> = post("list", listOf(JsonPrimitive("*")))["result"]?.jsonObject?.keys.orEmpty()
 

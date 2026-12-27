@@ -20,12 +20,15 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.transform
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -691,29 +694,30 @@ internal class LiveLists(private val ubus: Ubus, private val uci: Uci, private v
         if (code != 0L) throw DeviceException(ErrorCategory.General, printed.trim())
     }
 
-    private suspend fun tasks(): List<Item> = crontab().mapNotNull(::task)
+    private val editing = Mutex()
 
-    private suspend fun addTask(values: Map<String, String>): String {
-        val lines = crontab() + line(values)
-        writeCrontab(lines)
-        return taskLines(lines).entries.single { it.value == lines.lastIndex }.key
+    private suspend fun tasks(): List<Item> = configLines(CRONTAB).mapNotNull(::task)
+
+    private suspend fun addTask(values: Map<String, String>): String = editing.withLock {
+        val lines = configLines(CRONTAB) + line(values)
+        val id = taskLines(lines).entries.single { it.value == lines.lastIndex }.key
+        writeLines(CRONTAB, lines)
+        id
     }
 
-    private suspend fun setTask(id: String, changes: Map<String, String?>) {
-        val lines = crontab().toMutableList()
+    private suspend fun setTask(id: String, changes: Map<String, String?>) = editing.withLock {
+        val lines = configLines(CRONTAB).toMutableList()
         val at = taskLines(lines)[id] ?: throw DeviceException(ErrorCategory.MissingItem, "no task $id")
         val values = task(lines[at])?.values.orEmpty() + changes
         lines[at] = line(values.mapNotNull { (name, value) -> value?.let { name to it } }.toMap())
-        writeCrontab(lines)
+        writeLines(CRONTAB, lines)
     }
 
-    private suspend fun removeTasks(ids: List<String>) {
-        val lines = crontab()
+    private suspend fun removeTasks(ids: List<String>) = editing.withLock {
+        val lines = configLines(CRONTAB)
         val gone = ids.mapNotNull(taskLines(lines)::get).toSet()
-        writeCrontab(lines.filterIndexed { index, _ -> index !in gone })
+        if (gone.isNotEmpty()) writeLines(CRONTAB, lines.filterIndexed { index, _ -> index !in gone })
     }
-
-    private suspend fun crontab() = file(CRONTAB).lines().filter { it.isNotEmpty() }
 
     private fun task(line: String): Item? {
         val words = line.trim().split(blanks, limit = 6)
@@ -728,24 +732,14 @@ internal class LiveLists(private val ubus: Ubus, private val uci: Uci, private v
 
     private fun line(values: Map<String, String>): String {
         val command = values["command"]?.takeIf { it.isNotBlank() } ?: throw DeviceException(ErrorCategory.ArgumentValue, "missing value of argument command")
-        val times = TASK.dropLast(1).map { values[it]?.takeIf { time -> time.isNotBlank() } ?: "*" }
-        if (times.any { time -> time.any(Char::isWhitespace) } || '\n' in command) throw DeviceException(ErrorCategory.ArgumentValue, "a time of cron is one word, a command one line")
+        val times = TASK.dropLast(1).map { values[it]?.takeIf { time -> time.isNotEmpty() } ?: "*" }
+        if (times.any { !cronField.matches(it) } || command.any { it == '\n' || it == '\r' || it == '\u0000' }) {
+            throw DeviceException(ErrorCategory.ArgumentValue, "a time of cron is one word, a command one line")
+        }
         return (times + command).joinToString(" ")
     }
 
-    private suspend fun writeCrontab(lines: List<String>) {
-        val text = lines.joinToString("") { "$it\n" }
-        val shell = shell
-        if (shell != null) {
-            val written = shell.sh("printf '%s' ${quote(text)} > $CRONTAB && { /etc/init.d/cron restart; true; }")
-            if (written.exitStatus != 0) throw DeviceException(ErrorCategory.General, written.output.trim())
-        } else {
-            ubus.call("file", "write", JsonObject(mapOf("path" to JsonPrimitive(CRONTAB), "data" to JsonPrimitive(text))))
-            ubus.call("rc", "init", JsonObject(mapOf("name" to JsonPrimitive("cron"), "action" to JsonPrimitive("restart"))))
-        }
-    }
-
-    private suspend fun sshKeys(): List<Item> = file(AUTHORIZED_KEYS).lines().mapNotNull(::sshKey)
+    private suspend fun sshKeys(): List<Item> = configLines(AUTHORIZED_KEYS).mapNotNull(::sshKey)
 
     private fun sshKey(line: String): Item? {
         val words = line.trim().split(blanks, limit = 3)
@@ -762,25 +756,76 @@ internal class LiveLists(private val ubus: Ubus, private val uci: Uci, private v
         )
     }
 
-    private suspend fun addSshKey(values: Map<String, String>): String {
+    private suspend fun addSshKey(values: Map<String, String>): String = editing.withLock {
         if (values["user"].let { it != null && it != "root" }) throw DeviceException(ErrorCategory.ArgumentValue, "dropbear of OpenWrt keeps the keys of root only")
         val line = values["key"]?.trim().orEmpty()
-        val key = sshKey(line)?.takeIf { '\n' !in line } ?: throw DeviceException(ErrorCategory.ArgumentValue, "a public key is a line such as ssh-ed25519 AAAA… comment")
-        writeKeys(file(AUTHORIZED_KEYS).lines().filter { it.isNotBlank() } + line)
-        return key.id
+        if (line.any { it == '\n' || it == '\r' || it == '\u0000' } || sshKey(line) == null) {
+            throw DeviceException(ErrorCategory.ArgumentValue, "a public key is one line such as ssh-ed25519 AAAA... comment")
+        }
+        val lines = configLines(AUTHORIZED_KEYS) + line
+        val id = numbered(lines.mapNotNull(::sshKey)).last().id
+        writeLines(AUTHORIZED_KEYS, lines)
+        id
     }
 
-    private suspend fun removeSshKeys(ids: List<String>) = writeKeys(file(AUTHORIZED_KEYS).lines().filter { it.isNotBlank() && it.trim() !in ids })
+    private suspend fun removeSshKeys(ids: List<String>) = editing.withLock {
+        val lines = configLines(AUTHORIZED_KEYS)
+        val positions = lines.indices.filter { sshKey(lines[it]) != null }
+        val gone = numbered(lines.mapNotNull(::sshKey)).mapIndexedNotNull { index, key -> positions[index].takeIf { key.id in ids } }.toSet()
+        if (gone.isNotEmpty()) writeLines(AUTHORIZED_KEYS, lines.filterIndexed { index, _ -> index !in gone })
+    }
 
-    // read and written by root alone, or dropbear takes no key from the file
-    private suspend fun writeKeys(lines: List<String>) {
-        val text = lines.joinToString("") { "$it\n" }
-        val shell = shell
-        if (shell != null) {
-            val written = shell.sh("(umask 077 && printf '%s' ${quote(text)} > $AUTHORIZED_KEYS)")
-            if (written.exitStatus != 0) throw DeviceException(ErrorCategory.General, written.output.trim())
+    // only a missing file can be created from scratch. rpcd refuses a large file with NOT_SUPPORTED.
+    private suspend fun configLines(path: String): List<String> {
+        val text = if (shell != null) {
+            val read = shell.sh("[ -x ${path.substringBeforeLast('/')} ] && { [ ! -e $path ] || cat $path; }")
+            if (read.exitStatus != 0) throw DeviceException(ErrorCategory.General, read.output.trim().ifEmpty { "cannot read $path" })
+            read.output
         } else {
-            ubus.call("file", "write", JsonObject(mapOf("path" to JsonPrimitive(AUTHORIZED_KEYS), "data" to JsonPrimitive(text), "mode" to JsonPrimitive(0x180))))
+            if ("file" !in objects) throw DeviceException(ErrorCategory.PermissionDenied, "this login cannot read $path")
+            val result = try {
+                ubus.call("file", "read", JsonObject(mapOf("path" to JsonPrimitive(path))))
+            } catch (e: UbusException) {
+                if (e.status == UbusStatus.NOT_FOUND) return emptyList()
+                throw e
+            }
+            val data = (result["data"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                ?: throw DeviceException(ErrorCategory.Api, "no data returned for $path")
+            if ((result.number("code") ?: 0L) != 0L || result.number("size")?.let { it != data.encodeToByteArray().size.toLong() } == true) {
+                throw DeviceException(ErrorCategory.Api, "incomplete read of $path")
+            }
+            data
+        }
+        if ('\u0000' in text || '\uFFFD' in text) throw DeviceException(ErrorCategory.Api, "invalid text in $path")
+        return if (text.isEmpty()) emptyList() else text.removeSuffix("\n").split('\n')
+    }
+
+    private suspend fun writeLines(path: String, lines: List<String>) {
+        val text = lines.joinToString("") { "$it\n" }
+        if (shell != null) {
+            val written = shell.sh(
+                "(umask 077; [ ! -L $path ] && tmp=\$(mktemp $path.XXXXXX) || exit 1; " +
+                    "trap 'rm -f \"\$tmp\"' EXIT; printf '%s' ${quote(text)} > \"\$tmp\" && mv \"\$tmp\" $path)",
+            )
+            if (written.exitStatus != 0) throw DeviceException(ErrorCategory.General, written.output.trim().ifEmpty { "$path was not written" })
+            if (path == CRONTAB) {
+                val restarted = shell.sh("/etc/init.d/cron restart")
+                if (restarted.exitStatus != 0) throw DeviceException(ErrorCategory.General, restarted.output.trim().ifEmpty { "cron restart ended with ${restarted.exitStatus}" })
+            }
+        } else {
+            if (text.encodeToByteArray().size >= RPCD_READ_LIMIT) throw DeviceException(ErrorCategory.Unsupported, "$path is too large for rpcd")
+            if (path == CRONTAB && ubus is HttpUbus) {
+                val access = mapOf("scope" to JsonPrimitive("ubus"), "object" to JsonPrimitive("rc"), "function" to JsonPrimitive("init"))
+                val allowed = ubus.call("session", "access", JsonObject(access))["access"] as? JsonPrimitive
+                if (allowed?.booleanOrNull != true) throw DeviceException(ErrorCategory.PermissionDenied, "this login cannot restart cron")
+            }
+            val args = mapOf("path" to JsonPrimitive(path), "data" to JsonPrimitive(text), "mode" to JsonPrimitive(0x180))
+            val written = ubus.call("file", "write", JsonObject(args))
+            if ((written.number("code") ?: 0L) != 0L) throw DeviceException(ErrorCategory.General, "$path was not written")
+            if (path == CRONTAB) {
+                val result = ubus.call("rc", "init", JsonObject(mapOf("name" to JsonPrimitive("cron"), "action" to JsonPrimitive("restart"))))
+                if ((result.number("code") ?: 0L) != 0L) throw DeviceException(ErrorCategory.General, "cron restart failed")
+            }
         }
     }
 
@@ -865,6 +910,7 @@ internal class LiveLists(private val ubus: Ubus, private val uci: Uci, private v
 
     private companion object {
         const val CRONTAB = "/etc/crontabs/root"
+        val cronField = Regex("[a-zA-Z0-9*/,-]+")
         const val AUTHORIZED_KEYS = "/etc/dropbear/authorized_keys"
         val keyTypes = Regex("(ssh|ecdsa-sha2|sk-ssh|sk-ecdsa-sha2)-[\\w@.-]+")
         const val LINES = 500

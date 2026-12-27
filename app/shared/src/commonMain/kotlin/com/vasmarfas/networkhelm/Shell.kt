@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.vasmarfas.networkhelm.app.Access
 import com.vasmarfas.networkhelm.app.AppSettings
+import com.vasmarfas.networkhelm.app.AppUpdates
 import com.vasmarfas.networkhelm.app.Launch
 import com.vasmarfas.networkhelm.app.SavedRouter
 import com.vasmarfas.networkhelm.app.SavedRouters
@@ -45,8 +46,6 @@ import com.vasmarfas.networkhelm.ui.sync.Synchronisation
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.theme.ThemeFile
 import com.vasmarfas.networkhelm.ui.workspace.WindowState
-import com.vasmarfas.networkhelm.update.Release
-import com.vasmarfas.networkhelm.update.newerRelease
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
@@ -137,8 +136,10 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
     var toolRequest by mutableIntStateOf(0)
         private set
     var versionsShown by mutableStateOf(false)
-    var release by mutableStateOf<Release?>(null)
-        private set
+    val updates = AppUpdates(services, settings)
+    val release get() = updates.newer?.takeIf { settings.current.checkUpdates }
+    val updateLabel get() = release?.version ?: updates.store?.label?.takeIf { settings.current.checkUpdates && updates.playAvailable }
+    var updatesShown by mutableStateOf(false)
 
     // a saved router picked in the panel beside the windows goes to the connection screen, as if it were picked there
     var picked by mutableStateOf<Picked?>(null)
@@ -153,9 +154,7 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
     private var exit: (() -> Unit)? = null
     private val packs get() = bundledPacks().values
 
-    suspend fun checkRelease() {
-        release = if (settings.current.checkUpdates) services.releases?.invoke()?.let { newerRelease(it, appVersion) } else null
-    }
+    suspend fun checkRelease() = updates.check()
 
     internal fun showFleet(host: RouterTab? = null) {
         if (host != null && host !in apart) return
@@ -331,7 +330,7 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
     }
 
     val canGoBack: Boolean
-        get() = guideShown || about || settingsShown || toolsShown || accessShown || syncShown || searchShown || versionsShown ||
+        get() = guideShown || about || updatesShown || settingsShown || toolsShown || accessShown || syncShown || searchShown || versionsShown ||
             (toolHost == null && !toolMinimized && (fleetShown || assistantShown)) || connectionsShown || snippetsShown ||
             routers.getOrNull(selected)?.workspace?.windows?.any { !it.minimized } == true
 
@@ -350,6 +349,7 @@ class Shell(val services: Services, val scope: CoroutineScope, val canDetach: Bo
             toolsShown -> toolsShown = false
             themeEditor.value != null -> themeEditor.value = null
             settingsShown -> settingsShown = false
+            updatesShown -> updatesShown = false
             about -> about = false
             connectionsShown -> connectionsShown = false
             workspace?.tool != null && workspace.active !== workspace.tool -> workspace.active?.let(workspace::close)

@@ -14,8 +14,10 @@ fun parseExport(text: String): Config {
     val menus = linkedMapOf<MenuPath, MenuBuilder>()
     val facts = linkedMapOf<String, String>()
     var path: MenuPath? = null
+    var complete = true
     for (line in joined(text)) {
         if (line.startsWith("#")) {
+            if (line.drop(1).trimStart().startsWith("error exporting", ignoreCase = true)) complete = false
             if (menus.isEmpty()) fact(line.removePrefix("#").trim())?.let { (name, value) -> val _ = facts.getOrPut(name) { value } }
             continue
         }
@@ -35,7 +37,7 @@ fun parseExport(text: String): Config {
             else -> if (target != null) menu.remove(selector(target))
         }
     }
-    return Config(menus.mapValues { it.value.build() }, facts)
+    return Config(menus.mapValues { it.value.build() }, facts, complete)
 }
 
 fun addsOf(text: String): List<Pair<MenuPath, Map<String, String>>> {

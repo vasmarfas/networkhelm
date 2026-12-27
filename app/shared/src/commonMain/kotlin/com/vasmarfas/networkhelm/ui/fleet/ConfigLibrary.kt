@@ -72,10 +72,10 @@ internal class ConfigLibrary(private val services: Services) {
         if (!session.capabilities.export || session.capabilities.offline) return Result.Unsupported
         val text = session.export()
         val size = withContext(Dispatchers.Default) {
-            if (text.isBlank() || configOf(device.platform, text).menus.isEmpty()) return@withContext 0
+            if (text.isBlank() || !configOf(device.platform, text).comparable) return@withContext 0
             text.encodeToByteArray().size
         }
-        if (size == 0) return Result.Unsupported
+        if (size == 0) return Result.Incomplete
         return access { source ->
             if (!current(session)) return@access Result.Missing
             val now = Clock.System.now()

@@ -35,7 +35,7 @@ internal class Mixomo(private val ubus: Ubus, private val objects: Set<String>, 
                     val rule = rule(RULES, id)
                     call(
                         ROUTING, "update", "id" to id, "source" to (changes["source"] ?: rule.text("source")), "label" to changed(changes, "name", rule.text("label")),
-                        "backend" to (changes["connection-type"] ?: rule.text("backend")),
+                        "backend" to changed(changes, "connection-type", rule.text("backend")),
                     )
                 }
                 if ("disabled" in changes) call(ROUTING, "set_enabled", "id" to id, "enabled" to (changes["disabled"] !in YES))

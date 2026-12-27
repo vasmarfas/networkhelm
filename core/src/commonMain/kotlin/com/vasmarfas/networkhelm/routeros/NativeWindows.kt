@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
@@ -131,7 +132,7 @@ internal fun decodeVerdicts(text: String): WindowVerdicts? = try {
 
 private val zeroKinds = setOf("number", "integer", "interval", "group", MIRROR_TIME)
 
-private val zeroTexts = setOf("0", "0s", "false")
+private val zeroTexts = setOf("0", "0s", "false", "00:00:00:00:00:00")
 
 internal class NativeWindows(
     private val side: NativeSide?,
@@ -203,6 +204,8 @@ internal class NativeWindows(
         }
     }
 
+    suspend fun forgetSilent() = ledger.withLock { quiet.clear() }
+
     fun keep(packs: List<Pack>) {
         specs = packs.flatMap { pack -> pack.paths.mapNotNull { (path, shown) -> shown.native?.let { path to it } } }.toMap()
         mirrors = packs.flatMap { pack -> pack.paths.mapNotNull { (path, shown) -> shown.mirror?.let { path to it } } }.toMap()
@@ -241,7 +244,8 @@ internal class NativeWindows(
             field.kind == "macaddr" -> ValueType.Mac
             else -> return null
         }
-        return Argument(field.name, type, choices = named?.names.orEmpty(), negatable = field.negation != null, notes = named?.notes.orEmpty())
+        val optional = field.refers != null && (field.optional || field.flag != null)
+        return Argument(field.name, type, choices = named?.names.orEmpty(), negatable = field.negation != null, optional = optional, notes = named?.notes.orEmpty())
     }
 
     // as often as the window of the router reads the table of a menu again, and no more often than once a poll
@@ -573,7 +577,11 @@ internal class NativeWindows(
         }
     }
 
-    suspend fun count(spec: PackNative): Int = read(spec, null).orEmpty().size
+    suspend fun count(spec: PackNative, filter: Filter? = null): Int {
+        if (filter != null && spec.lookups.isNotEmpty()) return list(spec, filter).filterIsInstance<ListEvent.Snapshot>().first().items.size
+        val rows = read(spec, null).orEmpty()
+        return if (filter == null) rows.size else rows.count { filter.matches(it) }
+    }
 
     // a console menu read from its window of the WinBox port as a subscription gets it, page by page, or by getall where the router
     // does not send it that way; a read the table changed under is made again, and null is a channel that cannot give it now
@@ -812,7 +820,9 @@ internal class NativeWindows(
 
     private fun normalized(spec: PackNative, items: List<Item>): List<Item> {
         // a number the router may leave unset it sends as 0 and a group it sends as off, which WinBox shows as unset with its plus button, as ARP Timeout of an ethernet
-        val zeros = spec.fields.filter { it.optional && !it.keyed && it.unset == null && it.flag == null && it.kind in zeroKinds }.map { it.name }.toSet()
+        val zeros = spec.fields.filter {
+            it.optional && !it.keyed && it.unset == null && it.flag == null && (it.kind in zeroKinds || it.name == "admin-mac")
+        }.map { it.name }.toSet()
         val rows = if (spec.filter.isEmpty()) items else items.filter { row ->
             spec.filter.all { (name, values) -> PackCondition.matches(values, row[name].orEmpty()) }
         }

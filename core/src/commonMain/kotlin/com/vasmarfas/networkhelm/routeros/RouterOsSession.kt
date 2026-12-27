@@ -78,6 +78,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -172,6 +173,11 @@ class RouterOsSession(
     @Volatile
     private var ownWindows = false
 
+    internal var forgetLogin: (suspend () -> Unit)? = null
+    private var recheck: Job? = null
+    @Volatile
+    private var rebuild = false
+
     // a menu described tells the console which of its numbers :serialize gives under a scale and which of its arguments are switches
     private val schema: suspend (MenuPath) -> MenuSchema = inspect?.let { inspect ->
         { path ->
@@ -235,13 +241,24 @@ class RouterOsSession(
         nativeWindows.takeIf { it.stands(path) }?.let { it.schema(path, it.spec(path) ?: throw DeviceException(ErrorCategory.MissingItem, "no window of the native channel at $path"), lists) }
 
     override suspend fun forgetStructure() {
+        rebuild = true
+        recheck?.cancelAndJoin()
+        nativeWindows.forgetSilent()
+        forgetLogin?.invoke()
         inspect?.forget()
         printing.forget()
+        mirrors?.forget()
+        released = emptyMap()
+        mirrorsRefused.value = emptySet()
+        mirrorsChecked.value = emptyMap()
+        mirrorsHiding.value = emptySet()
+        sizes.value = emptyMap()
     }
 
     override suspend fun packs(store: TextStore?): List<Pack> = deviceErrors {
         release = store?.takeIf { mirrors != null }
-        released = decodeAgreements(release?.peek(releaseName))
+        val forced = rebuild
+        released = if (forced) emptyMap() else decodeAgreements(release?.peek(releaseName))
         val schema = inspect ?: return@deviceErrors emptyList()
         val natively = nativeWindows.usable()
         // the descriptions come over the WinBox port as WinBox takes them, and from the web server where that port cannot give them
@@ -267,7 +284,7 @@ class RouterOsSession(
         val mirrorsName = "ui-mirrors-$key.json"
         val verdictsName = "ui-verdicts-$UI_VERDICTS-$key.json"
         suspend fun standing(all: List<Pack>, inherited: Map<String, PackNative>): List<Pack> {
-            val known = store?.peek(verdictsName)?.let(::decodeVerdicts)
+            val known = if (forced) null else store?.peek(verdictsName)?.let(::decodeVerdicts)
             var checked = false
             val preview = currentCoroutineContext()[ReadyWindows]?.takeIf { windowsOnly }
             val early: (suspend (List<Pack>) -> Unit)? = if (preview == null) null else { ready ->
@@ -280,8 +297,8 @@ class RouterOsSession(
                 store?.keep(verdictsName, encodeVerdicts(fresh))
             }
             // the windows stand as a check made before found them, and are checked again beside the reads for the next connect
-            if (known != null && !checked) {
-                scope?.launch {
+            if (store != null && known != null && !checked) {
+                recheck = scope?.launch {
                     // restored windows get the channel before the background checks
                     delay(1.seconds)
                     try {
@@ -295,9 +312,13 @@ class RouterOsSession(
             return withQueries(alive, bundled).also {
                 nativeWindows.keep(it)
                 nativeWindows.inherit(inherited, bundled)
+                rebuild = false
             }
         }
-        store?.peek(name)?.let(::decodeUiPacks)?.let { saved ->
+        if (forced) {
+            store?.keep(name, "")
+            store?.keep(verdictsName, "")
+        } else store?.peek(name)?.let(::decodeUiPacks)?.let { saved ->
             val mirrors = if (windowsOnly) emptyMap() else store.peek(mirrorsName)?.let(::decodeUiMirrors).orEmpty()
             return@deviceErrors standing(saved, mirrors)
         }
@@ -317,7 +338,7 @@ class RouterOsSession(
         val source = object : UiSchema {
             override suspend fun members(path: MenuPath): UiMembers? = breather.taken {
                 try {
-                    outlined(path).let { UiMembers(it.children, it.commands) }
+                    schema.members(path)
                 } catch (e: DeviceException) {
                     if (e.category == ErrorCategory.MissingItem) null else throw e
                 }
@@ -341,11 +362,11 @@ class RouterOsSession(
                 }
             }
         }
+        val packs = routerFirst(bundled, uiPacks(entries, source, known, natively, facts, bundled, tools = queries)) + queries
         val inherited = if (natively) uiInheritedMirrors(entries, source, known, bundled) else emptyMap()
-        (routerFirst(bundled, uiPacks(entries, source, known, natively, facts, bundled, tools = queries)) + queries).also {
-            cache?.keep(name, encodeUiPacks(it))
-            cache?.keep(mirrorsName, encodeUiMirrors(inherited))
-        }.let { standing(it, inherited) }
+        cache?.keep(mirrorsName, encodeUiMirrors(inherited))
+        cache?.keep(name, encodeUiPacks(packs))
+        standing(packs, inherited)
     }
 
     private suspend fun servicePort(name: String, usual: Int): Int? = try {
@@ -374,12 +395,12 @@ class RouterOsSession(
         val spec = nativeWindows.spec(path)
         if (nativeWindows.stands(path)) return@deviceErrors spec?.let { nativeWindows.item(it, id) }
         val mirrored = mirrors?.rows(path, id?.let { Filter.Equals(".id", it) }, properties, null) { ids -> printed(client, path, ids) }
-        val item = (mirrored ?: client.call(print(path, properties) + listOfNotNull(id?.let { "?.id=$it" })).rows).firstOrNull()?.let(::item)
+        val item = (mirrored ?: client.call(print(path, properties) + listOfNotNull(id?.let { "?.id=$it" })).rows).firstOrNull()?.let { item(path, it) }
         if (item == null || spec == null) item else nativeWindows.joined(item, spec)
     }
 
     override suspend fun count(path: MenuPath, filter: Filter?): Int = deviceErrors {
-        nativeWindows.takeIf { it.stands(path) }?.let { windows -> return@deviceErrors windows.spec(path)?.let { windows.count(it) } ?: 0 }
+        nativeWindows.takeIf { it.stands(path) }?.let { windows -> return@deviceErrors windows.spec(path)?.let { windows.count(it, filter) } ?: 0 }
         mirrors?.rows(path, filter, emptyList(), null) { ids -> printed(client, path, ids) }?.let { return@deviceErrors it.size }
         val count = client.call(listOf(path.apiCommand("print"), "=count-only=") + filter?.apiQuery().orEmpty()).done["ret"]
         count?.toIntOrNull() ?: throw DeviceException(ErrorCategory.Api, "count-only answered ${count ?: "without a number"}")
@@ -463,7 +484,7 @@ class RouterOsSession(
         val requested = path.apiCommand(command)
         // RouterOS 7.12 lists /tool/ping but answers /ping over API and REST
         val endpoint = if (requested == "/tool/ping" && client !is ConsoleClient) "/ping" else requested
-        val console = client.command(listOf(endpoint) + arguments.words()).map { item(it.attributes) }.asDeviceErrors()
+        val console = client.command(listOf(endpoint) + arguments.words()).map { item(path, it.attributes) }.asDeviceErrors()
         return when {
             nativeWindows.stands(path) -> flow<Item> {
                 val spec = nativeSpec(path)
@@ -521,7 +542,7 @@ class RouterOsSession(
     override fun counters(path: MenuPath, properties: List<String>, filter: Filter?): Flow<Map<String, Map<String, String>>> = flow {
         if (!capabilities.streamingCommands || !outline(path).listens) return@flow
         val print = listOf(path.apiCommand("print"), "=interval=1", "=.proplist=" + (ids(path) + properties).joinToString(","))
-        emitAll(client.command(print + filter?.apiQuery().orEmpty()).map { item(it.attributes) }.asDeviceErrors().rounds { it.id })
+        emitAll(client.command(print + filter?.apiQuery().orEmpty()).map { item(path, it.attributes) }.asDeviceErrors().rounds { it.id })
     }
 
     override val link: Flow<LinkState> get() = client.status
@@ -596,9 +617,9 @@ class RouterOsSession(
             }
             val items = LinkedHashMap<String, Item>()
             rows(api, path, properties, query, filter) { read, total, added ->
-                emit(ListEvent.Progress(read, total, added.map(::item)))
+                emit(ListEvent.Progress(read, total, added.map { item(path, it) }))
             }.forEach { attributes ->
-                val row = item(attributes)
+                val row = item(path, attributes)
                 items[row.id] = row
             }
             emit(ListEvent.Snapshot(items.values.toList()))
@@ -612,11 +633,11 @@ class RouterOsSession(
                 when {
                     only != null && id != only -> continue
                     event[".dead"] == "true" -> if (items.remove(id) != null) emit(ListEvent.Removed(id))
-                    filter == null -> emit(upsert(items, item(event), event))
+                    filter == null -> emit(upsert(items, item(path, event), event))
                     else -> {
                         // an event does not tell whether the element still matches, and listen with a query hides removals
                         val row = api.call(print(path, properties) + query + "?.id=$id").rows.firstOrNull()
-                        if (row != null) emit(upsert(items, item(row), event)) else if (items.remove(id) != null) emit(ListEvent.Removed(id))
+                        if (row != null) emit(upsert(items, item(path, row), event)) else if (items.remove(id) != null) emit(ListEvent.Removed(id))
                     }
                 }
             }
@@ -631,7 +652,7 @@ class RouterOsSession(
                 val asked = TimeSource.Monotonic.markNow()
                 // keep the last snapshot if a row disappears during print
                 val fresh = try {
-                    rows(api, path, properties, query, filter).map(::item)
+                    rows(api, path, properties, query, filter).map { item(path, it) }
                 } catch (e: ApiTrapException) {
                     if (!e.gone()) throw e
                     rows
@@ -863,16 +884,22 @@ class RouterOsSession(
 
     private fun Map<String, String>.words() = map { (name, value) -> "=$name=$value" }
 
-    private fun item(attributes: Map<String, String>): Item {
+    private fun item(path: MenuPath, attributes: Map<String, String>): Item {
         val values = attributes.toMutableMap()
         val id = values.remove(".id").orEmpty()
         values.remove(".dead")
         values.remove(".nextid")
         values.remove(".$ABOUT")?.let { values[ABOUT] = it }
+        if (client is ApiClient) {
+            if (path == BGP_SESSION && values["ebgp"] == "") values["ebgp"] = "true"
+            if (path == ROUTING_TABLE && values["fib"] == "") values["fib"] = "true"
+        }
         return Item(id, values)
     }
 
     private companion object {
+        val BGP_SESSION = MenuPath.parse("routing/bgp/session")
+        val ROUTING_TABLE = MenuPath.parse("routing/table")
         const val UI_PACKS = 50
         const val WALK_REST = 4
         // the way the windows are checked: the verdicts kept before it changed are made again

@@ -12,7 +12,9 @@ import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.model.syslogLine
 import com.vasmarfas.networkhelm.transport.ByteStream
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -52,6 +54,60 @@ class PfsenseSessionTest {
         """{"id":1,"type":"block","interface":["wan","lan"],"ipprotocol":"inet46","source":"any","destination_port":"8291","disabled":true,"tracker":1700000001,"descr":"rd-test"}]"""
 
     private fun session(answers: Map<String, String>) = Api(answers).let { it to PfsenseSession(it, device) }
+
+    @Test
+    fun partialRemovalLeavesAnApplyOnlyForTheSuccessfulDeletes() = runTest {
+        val deleted = mutableListOf<String>()
+        val session = PfsenseSession(PfsenseCall { _, _, query, _ ->
+            val id = query.getValue("id")
+            if (id == "0") throw DeviceException(ErrorCategory.MissingItem, "no rule")
+            deleted += id
+            JsonObject(emptyMap())
+        }, device)
+        val rules = MenuPath.parse("firewall/rule")
+        session.remove(rules, emptyList())
+        assertFailsWith<DeviceException> { session.remove(rules, listOf("0")) }
+        assertEquals(0, session.safeMode.actions.first())
+        assertFailsWith<DeviceException> { session.remove(rules, listOf("0", "1", "1")) }
+        assertEquals(listOf("1"), deleted)
+        assertEquals(1, session.safeMode.actions.first())
+    }
+
+    @Test
+    fun retryOnlyAppliesTheChangesThatFailed() = runTest {
+        val answers = mutableMapOf(
+            "DELETE firewall/rule" to "{}",
+            "DELETE routing/static_route" to "{}",
+            "POST firewall/apply" to """{"applied":true}""",
+            "POST routing/apply" to """{"applied":false}""",
+        )
+        val (api, session) = session(answers)
+        session.remove(MenuPath.parse("firewall/rule"), listOf("1"))
+        session.remove(MenuPath.parse("routing/route"), listOf("0"))
+        assertFailsWith<DeviceException> { session.safeMode.enter() }
+        assertEquals(1, session.safeMode.actions.first())
+        answers["POST routing/apply"] = """{"applied":true}"""
+        assertTrue(session.safeMode.enter())
+        assertEquals(0, session.safeMode.actions.first())
+        assertEquals(listOf("POST firewall/apply", "POST routing/apply", "POST routing/apply"), api.calls.drop(2).map { it.first })
+    }
+
+    @Test
+    fun anEditDuringApplyStillNeedsApplying() = runTest {
+        val release = CompletableDeferred<Unit>()
+        val session = PfsenseSession(PfsenseCall { _, path, _, _ ->
+            if (path == "firewall/apply") release.await()
+            JsonObject(emptyMap())
+        }, device)
+        val rules = MenuPath.parse("firewall/rule")
+        session.remove(rules, listOf("1"))
+        val apply = async(start = CoroutineStart.UNDISPATCHED) { session.safeMode.enter() }
+        val edit = async(start = CoroutineStart.UNDISPATCHED) { session.remove(rules, listOf("0")) }
+        release.complete(Unit)
+        assertTrue(apply.await())
+        edit.await()
+        assertEquals(1, session.safeMode.actions.first())
+    }
 
     @Test
     fun theMenuAsksOneLineOfALog() = runTest {
@@ -107,6 +163,94 @@ class PfsenseSessionTest {
         assertTrue(session.safeMode.enter())
         assertEquals(0, session.safeMode.actions.first())
         assertEquals("POST firewall/apply", api.calls.last().first)
+    }
+
+    @Test
+    fun aShiftedRuleCannotTakeTheOldFormOrItsSelection() = runTest {
+        val answers = mutableMapOf(
+            "GET firewall/rules" to rules,
+            "GET schema/openapi" to openapi,
+            "PATCH firewall/rule" to """{"id":0}""",
+        )
+        val (api, session) = session(answers)
+        val path = MenuPath.parse("firewall/rule")
+        val initial = (session.watch(path).first() as ListEvent.Snapshot).items
+        val old = initial.first().id
+        answers["GET firewall/rules"] = """[{"id":0,"tracker":1700000001,"type":"block"}]"""
+        val edit = mapOf("type" to "pass", "id" to "7")
+        assertEquals(ErrorCategory.MissingItem, assertFailsWith<DeviceException> { session.set(path, old, edit) }.category)
+        assertNull(session.get(path, old))
+        val current = (session.watch(path).first() as ListEvent.Snapshot).items.single().id
+        assertTrue(current != old)
+        assertFailsWith<DeviceException> { session.remove(path, listOf(old)) }
+        assertFailsWith<DeviceException> { session.move(path, listOf(current), old) }
+        assertFailsWith<DeviceException> { session.move(path, listOf(old), null) }
+        assertTrue(api.calls.all { it.first.startsWith("GET ") })
+        session.set(path, current, edit)
+        assertEquals<JsonElement?>(Json.parseToJsonElement("""{"id":0,"type":"pass"}"""), api.calls.last().third)
+        assertEquals("""PATCH /api/v2/firewall/rule {"id":0,"type":"pass"}""", pfsenseCall(path, EditKind.Set, listOf(current), edit))
+        assertTrue(session.hostCommand(path, EditKind.Set, listOf(current), edit).orEmpty().contains("""{"id":0,"type":"pass"}"""))
+        assertEquals(
+            "DELETE /api/v2/firewall/rule?id=10\nDELETE /api/v2/firewall/rule?id=2\nDELETE /api/v2/firewall/rule?id=0",
+            pfsenseCall(path, EditKind.Remove, listOf(current, "2", "10", current), emptyMap()),
+        )
+        assertTrue(session.hostCommand(path, EditKind.Remove, listOf(current), emptyMap()).orEmpty().endsWith("rule?id=0'"))
+    }
+
+    @Test
+    fun aPartialDeleteCannotBeRepeatedOnTheNextAlias() = runTest {
+        val path = MenuPath.parse("firewall/alias")
+        val aliases = mutableListOf("first", "second", "third")
+        val calls = mutableListOf<String>()
+        val session = PfsenseSession(PfsenseCall { method, _, query, _ ->
+            if (method == "GET") {
+                Json.parseToJsonElement(aliases.joinToString(",", "[", "]") { """{"name":"$it"}""" })
+            } else {
+                val number = query.getValue("id")
+                calls += number
+                if (number == "0") throw DeviceException(ErrorCategory.PermissionDenied, "denied")
+                aliases.removeAt(number.toInt())
+                JsonObject(emptyMap())
+            }
+        }, device)
+        val selected = (session.watch(path).first() as ListEvent.Snapshot).items.take(2).map { it.id }
+        assertFailsWith<DeviceException> { session.remove(path, selected) }
+        assertEquals(ErrorCategory.MissingItem, assertFailsWith<DeviceException> { session.remove(path, selected) }.category)
+        assertEquals(listOf("1", "0"), calls)
+        assertEquals(listOf("first", "third"), aliases)
+        val current = (session.watch(path).first() as ListEvent.Snapshot).items.last().id
+        assertTrue(current !in selected)
+        session.remove(path, listOf(current))
+        assertEquals(listOf("first"), aliases)
+    }
+
+    @Test
+    fun anAliasKeepsItsKeyAfterOurPatchButNotAfterBeingReplaced() = runTest {
+        val answers = mutableMapOf(
+            "GET firewall/aliases" to """[{"id":0,"name":"tv","descr":"old"}]""",
+            "PATCH firewall/alias" to """{"id":0,"name":"tv","descr":"new"}""",
+        )
+        val (api, session) = session(answers)
+        val path = MenuPath.parse("firewall/alias")
+        val first = requireNotNull(session.get(path, "0"))
+        assertFailsWith<DeviceException> { session.set(path, first.id, mapOf("id" to "1")) }
+        session.set(path, first.id, mapOf("descr" to "new"))
+        answers["GET firewall/aliases"] = """[{"id":0,"name":"tv","descr":"new"}]"""
+        assertEquals("new", session.get(path, first.id)?.get("descr"))
+        answers["GET firewall/aliases"] = """[{"id":0,"name":"phone","descr":"new"}]"""
+        assertNull(session.get(path, first.id))
+        assertFailsWith<DeviceException> { session.set(path, first.id, mapOf("descr" to "stale")) }
+        assertEquals(1, api.calls.count { it.first.startsWith("PATCH") })
+    }
+
+    @Test
+    fun anInvalidMoveTargetNeverMeansTheEndOfTheTable() = runTest {
+        val (api, session) = session(mapOf("GET firewall/rules" to rules))
+        val path = MenuPath.parse("firewall/rule")
+        for (target in listOf("bad", "-1", "2")) {
+            assertEquals(ErrorCategory.MissingItem, assertFailsWith<DeviceException> { session.move(path, listOf("0"), target) }.category)
+        }
+        assertTrue(api.calls.all { it.first == "GET firewall/rules" })
     }
 
     @Test

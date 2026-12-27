@@ -28,6 +28,7 @@ import com.vasmarfas.networkhelm.session.keep
 import com.vasmarfas.networkhelm.session.outliving
 import com.vasmarfas.networkhelm.session.polled
 import com.vasmarfas.networkhelm.session.present
+import com.vasmarfas.networkhelm.session.retryHttpReads
 import com.vasmarfas.networkhelm.ssh.SftpClient
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.RequestOutcomeUnknownException
@@ -214,8 +215,16 @@ class OpenWrtSession(
         names
     }
 
-    override fun watch(path: MenuPath, filter: Filter?, properties: List<String>?): Flow<ListEvent> =
-        ((if (live.has(path)) live.follow(path) { polled(path, filter) } else null) ?: polled(path, filter)).catch { throw it.toDeviceException() }.outliving(ssh?.status)
+    override fun watch(path: MenuPath, filter: Filter?, properties: List<String>?): Flow<ListEvent> {
+        val stream = if (live.has(path)) live.follow(path) { polled(path, filter) } else null
+        val list = (stream ?: polled(path, filter)).catch {
+            if (ubus !is SshUbus && it is UbusException && it.status == UbusStatus.TIMEOUT) {
+                throw DeviceException(ErrorCategory.ConnectionLost, it.message.orEmpty(), it)
+            }
+            throw it.toDeviceException()
+        }.outliving(ssh?.status)
+        return if (ubus is SshUbus) list else list.retryHttpReads()
+    }
 
     private fun polled(path: MenuPath, filter: Filter?): Flow<ListEvent> = flow {
         val rounds = when {
@@ -607,11 +616,11 @@ class OpenWrtSession(
     }
 
     private inner class UciApply : SafeMode {
-        private var applied: TimeMark? = null
+        private val apply = ApplySession(ubus, uci, ROLLBACK)
 
         override val active: Flow<Boolean> = flow {
             while (true) {
-                emit(applied?.let { it.elapsedNow() < ROLLBACK } == true)
+                emit(apply.active())
                 delay(pollInterval)
             }
         }
@@ -633,8 +642,7 @@ class OpenWrtSession(
         // false while another apply waits on the router, LuCI's for one
         override suspend fun enter(): Boolean = deviceErrors {
             try {
-                uci.apply(ROLLBACK.inWholeSeconds.toInt())
-                applied = TimeSource.Monotonic.markNow()
+                apply.enter()
                 edited()
                 true
             } catch (e: UbusException) {
@@ -644,14 +652,12 @@ class OpenWrtSession(
         }
 
         override suspend fun commit() {
-            deviceErrors { uci.confirm() }
-            applied = null
+            deviceErrors { apply.finish(keep = true) }
             edited()
         }
 
         override suspend fun rollback() {
-            deviceErrors { uci.rollback() }
-            applied = null
+            deviceErrors { apply.finish(keep = false) }
             edited()
         }
     }

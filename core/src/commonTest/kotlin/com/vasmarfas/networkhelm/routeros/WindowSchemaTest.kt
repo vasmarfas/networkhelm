@@ -150,6 +150,20 @@ class WindowSchemaTest {
     }
 
     @Test
+    fun aReferenceMayBeClearedByAnOptionalKeyOrAFlag() = runTest {
+        val spec = mirror.copy(fields = listOf(
+            PackNativeField("required", 1, "enm", refers = interfaces),
+            PackNativeField("optional", 2, "enm", refers = interfaces, optional = true),
+            PackNativeField("flagged", 3, "enm", refers = interfaces, flag = 4),
+            PackNativeField("comment", 5, "string", optional = true),
+        ))
+        val names = Names()
+        val typed = windows(names, spec).typed(addresses)
+        assertEquals(setOf("optional", "flagged"), typed.filterValues { it.optional }.keys)
+        assertEquals(1, names.asked)
+    }
+
+    @Test
     fun aMirrorThatLacksFieldsOfTheFormTypesNothing() = runTest {
         assertTrue(windows(Names(), mirror.copy(partial = true)).typed(addresses).isEmpty())
         assertTrue(windows(Names(), mirror).typed(MenuPath.parse("ip/route")).isEmpty())

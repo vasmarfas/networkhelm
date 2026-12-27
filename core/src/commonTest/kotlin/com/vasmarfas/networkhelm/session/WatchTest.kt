@@ -1,7 +1,11 @@
 package com.vasmarfas.networkhelm.session
 
+import com.vasmarfas.networkhelm.model.DeviceException
+import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.Item
+import com.vasmarfas.networkhelm.model.LINK_LOST
 import com.vasmarfas.networkhelm.model.ListEvent
+import com.vasmarfas.networkhelm.transport.RequestOutcomeUnknownException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
@@ -16,11 +20,45 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.testTimeSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.milliseconds
 
 class WatchTest {
 
     private fun item(id: String, comment: String = "") = Item(id, mapOf("comment" to comment))
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aLostHttpReadRetriesTwiceAndTheNextSnapshotResetsTheDelay() = runTest {
+        val attempts = mutableListOf<Long>()
+        val list = flow<ListEvent> {
+            attempts += currentTime
+            if (attempts.size == 3) emit(ListEvent.Snapshot(listOf(item("up"))))
+            throw DeviceException(ErrorCategory.ConnectionLost, "lost")
+        }.retryHttpReads()
+        val seen = mutableListOf<ListEvent>()
+        assertFailsWith<DeviceException> { list.toList(seen) }
+        assertEquals(listOf(0L, 1000L, 3000L, 4000L, 6000L), attempts)
+        assertEquals(listOf<ListEvent>(ListEvent.Snapshot(listOf(item("up")))), seen)
+    }
+
+    @Test
+    fun anHttpListDoesNotRetryAnUnknownOutcomeOrAnErrorOfTheDevice() = runTest {
+        for (error in listOf(
+            RequestOutcomeUnknownException(),
+            DeviceException(ErrorCategory.ConnectionLost, LINK_LOST),
+            DeviceException(ErrorCategory.PermissionDenied, "denied"),
+            DeviceException(ErrorCategory.Api, "invalid response"),
+        )) {
+            var attempts = 0
+            val list = flow<ListEvent> {
+                attempts++
+                throw error
+            }.retryHttpReads()
+            assertEquals(error.message, assertFailsWith<DeviceException> { list.toList() }.message)
+            assertEquals(1, attempts)
+        }
+    }
 
     @Test
     fun eventsKeepTheRouterOrder() = runTest {

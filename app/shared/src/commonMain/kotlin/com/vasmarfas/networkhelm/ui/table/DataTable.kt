@@ -128,6 +128,9 @@ import com.vasmarfas.networkhelm.ui.workspace.resizeIcon
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.stringResource
+import networkhelm.app.shared.generated.resources.Res
+import networkhelm.app.shared.generated.resources.colour_badge
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -153,6 +156,12 @@ class TableState<K> {
     internal var selecting by mutableStateOf(false)
     var anchor by mutableStateOf<K?>(null)
     val widths = mutableStateMapOf<String, Dp>()
+
+    fun clearSelection() {
+        selected = emptySet()
+        anchor = null
+        selecting = false
+    }
 
     fun toggle(column: String, add: Boolean) {
         val next = SortKey(column, sort.firstOrNull { it.column == column }?.ascending != true)
@@ -200,6 +209,7 @@ fun <T, K : Any> DataTable(
     collapseDetails: Boolean = true,
     numberByIndex: Boolean = false,
     sortRevision: Any? = null,
+    flagLegend: List<Pair<Char, String>> = emptyList(),
 ) {
     val palette = Theme.palette
     val metrics = Theme.metrics
@@ -314,7 +324,13 @@ fun <T, K : Any> DataTable(
         }
         if (at != index) onMoveColumn?.invoke(columns[index].key, at)
     }
-    val flagWidth = 38.dp
+    val flagStyle = Theme.type.small
+    val flagWidth = remember(flagLegend, measurer, flagStyle, density) {
+        if (flagLegend.isEmpty()) 38.dp else with(density) {
+            val sample = flagLegend.joinToString("") { it.first.toString() }
+            maxOf(38.dp, measurer.measure(sample, flagStyle, maxLines = 1).size.width.toDp() + 10.dp)
+        }
+    }
     val numberWidth = if (onMove != null) 52.dp else 40.dp
     val lead = (if (flags != null) flagWidth else 0.dp) + if (numbers != null) numberWidth else 0.dp
     val total = columns.fold(lead) { sum, column -> sum + width(column) } + 28.dp
@@ -463,7 +479,8 @@ fun <T, K : Any> DataTable(
                             }
                             if (flags != null) {
                                 Box(Modifier.width(flagWidth).fillMaxHeight().then(headerDivider), contentAlignment = Alignment.Center) {
-                                    if (!classic) UnstyledIcon(Lucide.Flag, null, Modifier.size(12.dp), tint = if (eva) palette.accent else palette.muted)
+                                    if (flagLegend.isNotEmpty()) FlagLegend(flagLegend)
+                                    else if (!classic) UnstyledIcon(Lucide.Flag, null, Modifier.size(12.dp), tint = if (eva) palette.accent else palette.muted)
                                 }
                             }
                             columns.forEachIndexed { index, column ->
@@ -910,6 +927,32 @@ private fun CategoryHeader(name: String, count: Int?, folded: Boolean, modifier:
         Text(name, Modifier.padding(start = 4.dp), style = Theme.type.strong, singleLine = true)
         Text("$count", Modifier.padding(start = 8.dp), color = palette.muted, singleLine = true)
     }
+}
+
+@Composable
+private fun FlagLegend(legend: List<Pair<Char, String>>) {
+    val palette = Theme.palette
+    val body = Theme.type.body
+    var expanded by remember { mutableStateOf(false) }
+    UnstyledDropdownMenu(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        panel = {
+            MenuPanel {
+                for ((letter, meaning) in legend) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
+                        Text(letter.toString(), Modifier.width(22.dp), style = body, color = palette.accent)
+                        Text(meaning, style = body, color = palette.text)
+                    }
+                }
+            }
+        },
+        anchor = {
+            Box(Modifier.fillMaxSize().testTag("flag-legend").clickable { expanded = true }.hand(), contentAlignment = Alignment.Center) {
+                UnstyledIcon(Lucide.Flag, stringResource(Res.string.colour_badge), Modifier.size(12.dp), tint = palette.muted)
+            }
+        },
+    )
 }
 
 @Composable

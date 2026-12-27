@@ -3,11 +3,13 @@ package com.vasmarfas.networkhelm.ui.table
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -22,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.Plus
+import com.vasmarfas.networkhelm.ui.kit.Combo
 import com.vasmarfas.networkhelm.ui.kit.IconButton
 import com.vasmarfas.networkhelm.ui.kit.Select
 import com.vasmarfas.networkhelm.ui.kit.TextField
@@ -29,6 +32,7 @@ import com.vasmarfas.networkhelm.ui.theme.Theme
 import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
 import networkhelm.app.shared.generated.resources.filter_add
+import networkhelm.app.shared.generated.resources.filter_all
 import networkhelm.app.shared.generated.resources.filter_contains
 import networkhelm.app.shared.generated.resources.filter_contains_not
 import networkhelm.app.shared.generated.resources.filter_in
@@ -46,22 +50,49 @@ class FilterLine(column: String) {
 }
 
 @Composable
-fun FilterBar(lines: SnapshotStateList<FilterLine>, columns: List<String>, label: (String) -> String, sample: (String) -> String?) {
+internal fun FilterBar(
+    lines: SnapshotStateList<FilterLine>,
+    columns: List<String>,
+    fields: Map<String, FilterField>,
+    label: (String) -> String,
+    sample: (String) -> String?,
+) {
     Column(
         Modifier.fillMaxWidth().background(Theme.palette.raised).padding(horizontal = 4.dp, vertical = 3.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         lines.forEachIndexed { index, line ->
             key(line) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Select(line.column, columns, { label(it) }, { column ->
-                        line.column = column
-                        if (line.operator !in operatorsFor(sample(column))) line.operator = FilterOperator.Is
-                    }, Modifier.width(170.dp).testTag("filter-column"))
-                    Select(line.operator, operatorsFor(sample(line.column)), { operatorLabel(it) }, { line.operator = it }, Modifier.width(120.dp))
-                    TextField(line.value, Modifier.width(180.dp).testTag("filter-value"))
-                    IconButton(Lucide.Minus, stringResource(Res.string.filter_remove), { lines.remove(line) })
-                    IconButton(Lucide.Plus, stringResource(Res.string.filter_add), { lines.add(index + 1, FilterLine(line.column)) })
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(Modifier.width(294.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Select(line.column, columns, { label(it) }, { column ->
+                            if (column != line.column) line.value.setTextAndPlaceCursorAtEnd("")
+                            line.column = column
+                            if (line.operator !in operatorsFor(sample(column))) line.operator = FilterOperator.Is
+                        }, Modifier.weight(170f).testTag("filter-column"))
+                        Select(line.operator, operatorsFor(sample(line.column)), { operatorLabel(it) }, { line.operator = it }, Modifier.weight(120f))
+                    }
+                    Row(Modifier.width(294.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val modifier = Modifier.weight(1f).testTag("filter-value")
+                        val field = fields[line.column]
+                        val exact = line.operator == FilterOperator.Is || line.operator == FilterOperator.IsNot
+                        if (field == null || field.choices.isEmpty() || !exact) {
+                            TextField(line.value, modifier)
+                        } else key(line.column) {
+                            val value = line.value.text.toString()
+                            if (field.fixed) {
+                                Select(value.takeIf { it.isNotEmpty() }?.let(field::value).orEmpty(), listOf("") + field.choices, {
+                                    if (it.isEmpty()) stringResource(Res.string.filter_all) else field.labels[it] ?: it
+                                }, { line.value.setTextAndPlaceCursorAtEnd(it) }, modifier)
+                            } else {
+                                Combo(value, field.choices, { field.labels[it] ?: it }, { text ->
+                                    field.labels.entries.firstOrNull { it.value == text }?.key ?: text
+                                }, { line.value.setTextAndPlaceCursorAtEnd(it) }, modifier)
+                            }
+                        }
+                        IconButton(Lucide.Minus, stringResource(Res.string.filter_remove), { lines.remove(line) })
+                        IconButton(Lucide.Plus, stringResource(Res.string.filter_add), { lines.add(index + 1, FilterLine(line.column)) }, Modifier.testTag("filter-add"))
+                    }
                 }
             }
         }

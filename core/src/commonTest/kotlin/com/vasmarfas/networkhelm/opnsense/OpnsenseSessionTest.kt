@@ -16,7 +16,9 @@ import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.transport.ByteStream
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -51,6 +53,58 @@ class OpnsenseSessionTest {
         """"content":{"":{"value":"","selected":1},"bogons":{"value":"bogons","selected":0}},"description":""}}"""
 
     private fun session(answers: Map<String, String>) = Api(answers).let { it to OpnsenseSession(it, device) }
+
+    @Test
+    fun partialRemovalAndFailedApplyKeepThePendingChange() = runTest {
+        val answers = mutableMapOf(
+            "POST firewall/alias/del_item/u1" to """{"result":"deleted"}""",
+            "POST firewall/alias/reconfigure" to """{"status":"failed"}""",
+        )
+        val (api, session) = session(answers)
+        val aliases = MenuPath.parse("firewall/alias")
+        session.remove(aliases, emptyList())
+        assertFailsWith<DeviceException> { session.remove(aliases, listOf("gone")) }
+        assertEquals(0, session.safeMode.actions.first())
+        assertFailsWith<DeviceException> { session.remove(aliases, listOf("u1", "u1", "gone")) }
+        assertEquals(1, api.calls.count { it.second.endsWith("/u1") })
+        assertEquals(1, session.safeMode.actions.first())
+        assertFailsWith<DeviceException> { session.safeMode.enter() }
+        assertEquals(1, session.safeMode.actions.first())
+        answers["POST firewall/alias/reconfigure"] = """{"status":"OK\n\n"}"""
+        assertTrue(session.safeMode.enter())
+        assertEquals(0, session.safeMode.actions.first())
+    }
+
+    @Test
+    fun interruptedRenumberingStillNeedsApplying() = runTest {
+        val (_, session) = session(
+            mapOf(
+                "GET firewall/filter/get" to """{"filter":{"rules":{"rule":{"r1":{"sequence":"10"},"r2":{"sequence":"11"},"r3":{"sequence":"30"}}}}}""",
+                "POST firewall/filter/set_rule/r3" to """{"result":"saved"}""",
+            ),
+        )
+        assertFailsWith<DeviceException> { session.move(MenuPath.parse("firewall/filter"), listOf("r3"), "r2") }
+        assertEquals(1, session.safeMode.actions.first())
+    }
+
+    @Test
+    fun anEditDuringApplyStillNeedsApplying() = runTest {
+        val release = CompletableDeferred<Unit>()
+        val session = OpnsenseSession(OpnsenseCall { _, path, _ ->
+            if (path == "firewall/alias/reconfigure") {
+                release.await()
+                Json.parseToJsonElement("""{"status":"ok"}""")
+            } else Json.parseToJsonElement("""{"result":"deleted"}""")
+        }, device)
+        val aliases = MenuPath.parse("firewall/alias")
+        session.remove(aliases, listOf("u1"))
+        val apply = async(start = CoroutineStart.UNDISPATCHED) { session.safeMode.enter() }
+        val edit = async(start = CoroutineStart.UNDISPATCHED) { session.remove(aliases, listOf("u2")) }
+        release.complete(Unit)
+        assertTrue(apply.await())
+        edit.await()
+        assertEquals(1, session.safeMode.actions.first())
+    }
 
     @Test
     fun theMenuAsksOneRowOfTheLogAndNothingOfTheFirmware() = runTest {
@@ -192,6 +246,24 @@ class OpnsenseSessionTest {
         assertEquals(ErrorCategory.ArgumentValue, failure.category)
         assertEquals("name: The name must be unique.", failure.message)
         assertEquals(0, session.safeMode.actions.first())
+    }
+
+    @Test
+    fun aRefusedConfirmationLeavesTheRollbackTimerRunning() = runTest {
+        val answers = mutableMapOf(
+            "POST firewall/filter/add_rule" to """{"result":"saved","uuid":"r1"}""",
+            "POST firewall/filter/savepoint" to """{"status":"ok","revision":"123"}""",
+            "POST firewall/filter/apply/123" to """{"status":"OK"}""",
+            "POST firewall/filter/cancel_rollback/123" to """{"result":"failed"}""",
+        )
+        val (_, session) = session(answers)
+        session.add(MenuPath.parse("firewall/filter"), mapOf("description" to "rd-test"))
+        assertTrue(session.safeMode.enter())
+        assertFailsWith<DeviceException> { session.safeMode.commit() }
+        assertTrue(session.safeMode.active.first())
+        answers["POST firewall/filter/cancel_rollback/123"] = """{"status":"ok"}"""
+        session.safeMode.commit()
+        assertFalse(session.safeMode.active.first())
     }
 
     @Test

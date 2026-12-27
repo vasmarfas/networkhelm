@@ -56,6 +56,7 @@ import networkhelm.app.shared.generated.resources.about_support
 import networkhelm.app.shared.generated.resources.about_telegram
 import networkhelm.app.shared.generated.resources.guide_title
 import networkhelm.app.shared.generated.resources.networkhelm
+import networkhelm.app.shared.generated.resources.update_app_title
 
 private const val SITE = "https://vasmarfas.com"
 private const val SOURCE = "https://github.com/vasmarfas/networkhelm"
@@ -67,7 +68,7 @@ private const val SUPPORT = "https://github.com/vasmarfas/networkhelm/blob/maste
 fun appIcon(): Painter = painterResource(Res.drawable.networkhelm)
 
 @Composable
-fun AboutDialog(onNardy: () -> Unit = {}, onGuide: (() -> Unit)? = null, onClose: () -> Unit) {
+fun AboutDialog(onNardy: () -> Unit = {}, onGuide: (() -> Unit)? = null, onUpdates: (() -> Unit)? = null, onClose: () -> Unit) {
     val palette = Theme.palette
     val links = LocalUriHandler.current
     var shown by remember { mutableIntStateOf(0) }
@@ -89,6 +90,7 @@ fun AboutDialog(onNardy: () -> Unit = {}, onGuide: (() -> Unit)? = null, onClose
                 Text(stringResource(Res.string.about_description))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (onGuide != null) Button(stringResource(Res.string.guide_title), onGuide, Modifier.testTag("about-guide"), primary = true)
+                    if (onUpdates != null) Button(stringResource(Res.string.update_app_title), onUpdates, Modifier.testTag("about-updates"))
                     Button(stringResource(Res.string.about_support), { links.openUri(SUPPORT) }, Modifier.testTag("about-support"))
                     Button(stringResource(Res.string.about_site), { links.openUri(SITE) }, Modifier.testTag("about-site"))
                     Button(stringResource(Res.string.about_source), { links.openUri(SOURCE) }, Modifier.testTag("about-source"))

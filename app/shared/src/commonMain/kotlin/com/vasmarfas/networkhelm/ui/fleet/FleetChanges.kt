@@ -29,6 +29,7 @@ import com.vasmarfas.networkhelm.journal.EditRecord
 import com.vasmarfas.networkhelm.model.DeviceInfo
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.sensitive
+import com.vasmarfas.networkhelm.offline.IncompleteExportException
 import com.vasmarfas.networkhelm.offline.MenuDifference
 import com.vasmarfas.networkhelm.offline.OfflineSession
 import com.vasmarfas.networkhelm.offline.compare
@@ -43,6 +44,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import networkhelm.app.shared.generated.resources.Res
+import networkhelm.app.shared.generated.resources.compare_incomplete
 import networkhelm.app.shared.generated.resources.compare_same
 import networkhelm.app.shared.generated.resources.fleet_backup
 import networkhelm.app.shared.generated.resources.fleet_included
@@ -168,7 +170,7 @@ internal fun Copies(shell: Shell, tabs: List<RouterTab>) {
     val lib = f.copies
     val scope = rememberCoroutineScope()
     val picked = remember { mutableStateListOf<CopyInfo>() }
-    var failure by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<Exception?>(null) }
     var busy by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<CopyInfo?>(null) }
     var saving by remember { mutableStateOf<List<RouterTab>?>(null) }
@@ -177,14 +179,14 @@ internal fun Copies(shell: Shell, tabs: List<RouterTab>) {
     fun task(work: suspend () -> Unit) {
         if (busy) return
         busy = true
-        failure = false
+        failure = null
         scope.launch {
             try {
                 work()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failure = true
+                failure = e
             } finally {
                 busy = false
             }
@@ -206,16 +208,17 @@ internal fun Copies(shell: Shell, tabs: List<RouterTab>) {
     if (comparison != null) {
         Button(stringResource(Res.string.fleet_close), { compared = null })
         if (comparison.isEmpty()) HintLine(stringResource(Res.string.compare_same))
-        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            items(comparison.size) { i ->
-                val diff = comparison[i]
-                Panel {
-                    Text(diff.path.cli, style = Theme.type.strong)
-                    Text("+${diff.added.size}   -${diff.removed.size}   ~${diff.changed.size}", style = Theme.type.mono)
-                    if (f.detailed) for ((before, after) in diff.changed.take(50)) {
-                        val fields = (before.values.keys + after.values.keys).filter { !sensitive(it) && before[it] != after[it] }
-                        Text(listOf(after.id, fields.joinToString()).joinToString("  "), style = Theme.type.small)
+        LazyColumn(Modifier.fillMaxSize().testTag("fleet-differences"), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            for (diff in comparison) {
+                item {
+                    Panel {
+                        Text(diff.path.cli, style = Theme.type.strong)
+                        Text("+${diff.added.size}   -${diff.removed.size}   ~${diff.changed.size}", style = Theme.type.mono)
                     }
+                }
+                if (f.detailed) items(diff.changed) { (before, after) ->
+                    val fields = (before.values.keys + after.values.keys).filter { !sensitive(it) && before[it] != after[it] }
+                    Text(listOf(after.id, fields.joinToString()).joinToString("  "), style = Theme.type.small)
                 }
             }
         }
@@ -233,7 +236,6 @@ internal fun Copies(shell: Shell, tabs: List<RouterTab>) {
                 compared = withContext(Dispatchers.Default) {
                     val old = configOf(platform, left)
                     val recent = configOf(platform, right)
-                    require(old.menus.isNotEmpty() && recent.menus.isNotEmpty())
                     compare(old, recent)
                 }
             }
@@ -243,7 +245,7 @@ internal fun Copies(shell: Shell, tabs: List<RouterTab>) {
                 task {
                     val body = requireNotNull(lib.read(single))
                     val config = withContext(Dispatchers.Default) { configOf(single.platform, body) }
-                    require(config.menus.isNotEmpty())
+                    if (!config.comparable) throw IncompleteExportException()
                     val device = DeviceInfo(single.platform, single.identity, single.version, "", "", emptySet(), emptySet())
                     shell.add(OfflineSession(config, device, body), timeOf(Instant.fromEpochMilliseconds(single.instant)))
                     shell.fleetShown = false
@@ -253,7 +255,10 @@ internal fun Copies(shell: Shell, tabs: List<RouterTab>) {
         }
         if (tabs.isNotEmpty()) Button(stringResource(Res.string.fleet_clear), { f.selected.clear() }, enabled = ready)
     }
-    if (failure) Text(stringResource(Res.string.fleet_copy_error), color = Theme.palette.danger)
+    if (failure != null) {
+        val message = if (failure is IncompleteExportException) Res.string.compare_incomplete else Res.string.fleet_copy_error
+        Text(stringResource(message), color = Theme.palette.danger)
+    }
     if (busy) HintLine(stringResource(Res.string.fleet_reading))
     val queue = saving
     val remove = removing

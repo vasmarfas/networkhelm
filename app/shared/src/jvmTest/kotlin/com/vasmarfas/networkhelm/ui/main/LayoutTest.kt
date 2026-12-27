@@ -22,6 +22,7 @@ import com.vasmarfas.networkhelm.app.MemoryStorage
 import com.vasmarfas.networkhelm.app.Settings
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
+import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.MenuPath
 import com.vasmarfas.networkhelm.model.MenuSchema
 import com.vasmarfas.networkhelm.model.NodeKind
@@ -214,6 +215,17 @@ class LayoutTest {
         onNodeWithTag("windows").performClick()
         onNodeWithText("Main workspace").performClick()
         waitUntil(timeoutMillis = 5_000) { tab.workspaceName.isEmpty() && tab.workspace.windows.map { it.title } == listOf("Addresses") }
+    }
+
+    @Test
+    fun aChangedRouterVersionNeedsANewConsoleBeforeTheMenusAreBuilt() = runBlocking {
+        val resource = Item("", mapOf("version" to "7.24.8 (stable)"))
+        val router = FakeRouter(version = "6.48.6 (long-term)", settings = mapOf("system/resource" to resource))
+        val storage = MemoryStorage()
+        val tab = RouterTab(router, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        tab.reloadStructure()
+        assertEquals("7.24.8 (stable)", tab.changedVersion)
+        assertEquals(null, tab.menu)
     }
 
     @Test

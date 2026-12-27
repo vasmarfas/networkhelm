@@ -634,13 +634,18 @@ class ConnectScreenTest {
             onNodeWithText("192.0.2.42").assertDoesNotExist()
             onNodeWithText("1 / 2").assertIsDisplayed()
         }
+        filter.performKeyInput { pressKey(Key.DirectionDown) }
+        onNodeWithTag("table").assertIsFocused()
         onNodeWithTag("saved-tree").performClick()
         onNodeWithTag("tree-filter").assertTextContains("ssh only")
+        onNodeWithTag("tree-filter").performClick().performKeyInput { pressKey(Key.DirectionDown) }
+        onNodeWithTag("tree-rows").assertIsFocused()
         onNodeWithTag("tree-router-192.0.2.41:2222").assertIsDisplayed()
         onNodeWithTag("tree-router-192.0.2.42").assertDoesNotExist()
         onNodeWithTag("tree-filter").performTextClearance()
         onNodeWithTag("tree-filter").performTextInput("hidden-key")
         onNodeWithText("Nothing matches the filter").assertIsDisplayed()
+        onNodeWithTag("tree-filter").performKeyInput { pressKey(Key.DirectionDown) }.assertIsFocused()
         onNodeWithTag("saved-tree").performClick()
         onNodeWithTag("table-empty").assertIsDisplayed()
         filter.performClick().performKeyInput { pressKey(Key.Escape) }

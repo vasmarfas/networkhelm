@@ -14,6 +14,10 @@ fun Services.withDemo(): Services = Services(
     connectTcp8291 = connectTcp8291,
     connectRomon = connectRomon,
     readWinBoxBook = readWinBoxBook,
+    releases = releases,
+    installer = installer,
+    store = store,
+    playUpdates = playUpdates,
     connect = { login, trust, scope -> demoRouter(login.host) ?: connect(login, trust, scope) },
     standalone = standalone,
 )

@@ -61,6 +61,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.ClipboardCopy
@@ -261,7 +264,8 @@ fun ItemForm(
         if (!stretches || more > 0) onFit(with(density) { more.toDp() })
     }
     // what the dialog asks of the router stops with the link and starts again when the link is back
-    val linked = remember(session) { session.link }.collectAsState(LinkState.Up).value == LinkState.Up && !LocalWebShown.current
+    val onScreen = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
+    val linked = remember(session) { session.link }.collectAsState(LinkState.Up).value == LinkState.Up && !LocalWebShown.current && onScreen
     LaunchedEffect(linked) { if (linked && problem == LINK_LOST) problem = null }
     LaunchedEffect(session, spec.path, linked) {
         if (!linked) return@LaunchedEffect
@@ -279,7 +283,9 @@ fun ItemForm(
     val resolving = lookup != null && id == null
     var missing by remember(spec, id, linked) { mutableStateOf(false) }
     val confirm = LocalSettings.current.confirmRemoval
+    val canWrite = session.device.canWrite && session.device.lacks(spec.path).isEmpty()
     fun remove() {
+        if (!canWrite) return
         val element = id ?: return
         scope.launch {
             try {
@@ -291,6 +297,7 @@ fun ItemForm(
         }
     }
     fun reset() {
+        if (!canWrite) return
         scope.launch {
             problem = try {
                 session.run(spec.path, "reset", listOfNotNull(id?.takeIf { it.isNotEmpty() }?.let { "numbers" to it }).toMap()).collect()
@@ -352,8 +359,8 @@ fun ItemForm(
             (source != null || mayEdit(field)) && fields?.argument(field)?.applies(owner, fields) != false && !gates.hides(field, owner::value)
         }
     }
-    LaunchedEffect(form, autoset, resolving) {
-        if (autoset.isEmpty() || resolving) return@LaunchedEffect
+    LaunchedEffect(form, autoset, resolving, canWrite) {
+        if (!canWrite || autoset.isEmpty() || resolving) return@LaunchedEffect
         snapshotFlow { itemChanges().filterKeys { it in autoset } }.filter { it.isNotEmpty() }.collect { changes ->
             problem = try {
                 session.set(spec.path, if (schema?.kind == NodeKind.Settings) null else spec.id, changes)
@@ -415,7 +422,9 @@ fun ItemForm(
         }
     }
     val watched = formTabs.firstOrNull { it.monitor != null && "status" in it.fields }
-    val monitored = watched?.monitor?.takeIf { id != null || it.argument == null }?.let { monitor -> reported(session, monitor, name ?: id, linked) { problem = it } }.orEmpty()
+    val monitored = watched?.monitor?.takeIf { id != null || it.argument == null }?.let { monitor ->
+        reported(session, monitor, form.router["name"] ?: name ?: id, linked) { problem = it }
+    }.orEmpty()
     for ((path, source) in related) {
         val fields = formTabs.filter { it.path == path }.flatMap { it.properties }.filter { source.schema?.argument(it)?.readOnly != false }
         LaunchedEffect(source, source.id, fields, linked) {
@@ -500,7 +509,7 @@ fun ItemForm(
 
     suspend fun apply(): Boolean {
         // a second press that came before the first one took the buttons away
-        if (busy) return false
+        if (!canWrite || busy) return false
         if (!changed() && !(creating && spec.id == null)) return true
         if (unconfirmed()) {
             problem = mismatch
@@ -542,8 +551,8 @@ fun ItemForm(
         }
     }
 
-    val canWrite = session.device.canWrite && session.device.lacks(spec.path).isEmpty()
-    fun enabled(action: PackAction) = !busy && (!action.selection || id != null) && (!action.arrayIds || canWrite)
+    fun permitted(action: PackAction) = canWrite && session.device.lacks(action.menu(spec.path).child(action.command)).isEmpty()
+    fun enabled(action: PackAction) = !busy && (!action.selection || id != null) && permitted(action)
 
     fun run(action: PackAction) {
         if (!enabled(action) || !action.depends.hold(form, current, id)) return
@@ -619,7 +628,10 @@ fun ItemForm(
                 }
                 split(Modifier.weight(1f).fillMaxWidth()) { fields ->
                     // WinBox keeps the actions of a described window in its panel whatever the tab, Torch and Blink of an interface beside its General tab too
-                    val actions = spec.shown?.actions.orEmpty().filter { it.offered(current.commands) && (!it.selection || id != null || spec.described) && it.depends.hold(form, current, id) && (spec.described || it.tabs.isEmpty() || shown.any { index -> tabs[index].title in it.tabs }) }
+                    val actions = spec.shown?.actions.orEmpty().filter {
+                        (spec.described || permitted(it)) && it.offered(current.commands) && (!it.selection || id != null || spec.described) &&
+                            it.depends.hold(form, current, id) && (spec.described || it.tabs.isEmpty() || shown.any { index -> tabs[index].title in it.tabs })
+                    }
                     val links = present(session, spec.shown?.links.orEmpty()).filter { link ->
                         (id != null || link.fill.none { it.from == ".id" }) && (!link.mergeRows || canWrite && id != null) && link.depends.hold(form, current, id)
                     }
@@ -648,7 +660,7 @@ fun ItemForm(
                         if (own.isEmpty() && opens.isEmpty()) return channels
                         return {
                             channels?.invoke()
-                            PlacedButtons(own, opens, { session.device.canWrite && enabled(it) }, ::act, ::open)
+                            PlacedButtons(own, opens, ::enabled, ::act, ::open)
                         }
                     }
                     @Composable
@@ -658,7 +670,7 @@ fun ItemForm(
                         val rows = (own.map { it.row } + opens.map { it.row }).distinct().sorted()
                         rows.forEachIndexed { at, row ->
                             if (at > 0 && row - rows[at - 1] > 1) ButtonsLine()
-                            PlacedButtons(own.filter { it.row == row }, opens.filter { it.row == row }, { session.device.canWrite && enabled(it) }, ::act, ::open, Modifier.padding(start = fieldStart(), end = 12.dp))
+                            PlacedButtons(own.filter { it.row == row }, opens.filter { it.row == row }, ::enabled, ::act, ::open, Modifier.padding(start = fieldStart(), end = 12.dp))
                         }
                     }
                     // the scroll hands its own height down as the least, and the fields would never seem to want less
@@ -700,7 +712,7 @@ fun ItemForm(
                                 }
                                 val source = tab.path?.let(related::get)
                                 val owner = source?.form ?: form
-                                val reported = if (tab === watched) monitored else tab.monitor?.let { monitor -> reported(session, monitor, name ?: id, linked) { problem = it } }.orEmpty()
+                                val reported = if (tab.monitor === watched?.monitor) monitored else tab.monitor?.let { monitor -> reported(session, monitor, name ?: id, linked) { problem = it } }.orEmpty()
                                 if (tab.chart) Rates(listOf(reported["tx-bits-per-second"], reported["rx-bits-per-second"]), listOf("Tx", "Rx"))
                                 tab.graph?.let { graph ->
                                     val halves = spec.shown?.pairs?.get(graph).orEmpty().map { spec.labels[it] ?: label(it) }
@@ -738,6 +750,7 @@ fun ItemForm(
                                         Text(note, Modifier.padding(horizontal = 12.dp, vertical = 2.dp).testTag("item-note"), style = Theme.type.small, color = palette.muted)
                                     }
                                     if (field == statusField && bottom && source == null) continue
+                                    if (tab.monitor?.command == LTE_MONITOR && field != "status" && reported[field].isNullOrEmpty() && owner.value(field).isNullOrEmpty()) continue
                                     if (field == CHANGELOG_FIELD && source == null) {
                                         if (above && line) GroupLine()
                                         above = true
@@ -819,15 +832,17 @@ fun ItemForm(
                     val rowMenu = compact && menu.isNotEmpty()
                     val panelLinks = (links.filter { it.beside == null && it.below == null } + menu).distinctBy { it.title }
                     // WinBox offers Copy on a new row of a described window too, a second new row with the values typed so far
-                    val canCopy = (inList || spec.described && current.kind == NodeKind.List) && "add" in current.commands
-                    val canRemove = inList && "remove" in current.commands && form.value("default") != "true"
-                    val canReset = autoset.isEmpty() && "reset" in current.commands && (current.kind == NodeKind.Settings || id != null && form.value("default") == "true")
+                    val copyable = (inList || spec.described && current.kind == NodeKind.List) && "add" in current.commands
+                    val canCopy = canWrite && copyable
+                    val copyCommand = if (copyable && !native) itemCommand() else ""
+                    val canRemove = !locked && inList && "remove" in current.commands && form.value("default") != "true"
+                    val canReset = !locked && autoset.isEmpty() && "reset" in current.commands && (current.kind == NodeKind.Settings || id != null && form.value("default") == "true")
                     val clientTitle = stringResource(Res.string.table_client)
                     val clients = remember(spec, id, form.router, clientTitle) {
                         if (id == null) emptyList() else clientEntries(clientTitle, relatedPath(spec.path.toString()), spec.listed + form.router)
                     }
                     val typing = compact && WindowInsets.ime.getBottom(LocalDensity.current) > 0
-                    if (!typing && (clients.isNotEmpty() || canCopy || canRemove || canReset || panelActions.isNotEmpty() || panelLinks.isNotEmpty() || classic)) Buttons(compact, { buttons = it }) {
+                    if (!typing && (clients.isNotEmpty() || canCopy || copyCommand.isNotEmpty() || canRemove || canReset || panelActions.isNotEmpty() || panelLinks.isNotEmpty() || classic)) Buttons(compact, { buttons = it }) {
                         val wide = Modifier.fillMaxWidth().padding(bottom = 4.dp)
                         val plain = classic && !compact
                         @Composable
@@ -852,12 +867,12 @@ fun ItemForm(
                             command(stringResource(Res.string.form_copy), Lucide.Copy) {
                                 onCopy(copyValues())
                             }
-                            if (!native) itemCommand().takeIf { it.isNotEmpty() }?.let { text -> command(stringResource(Res.string.copy_item_command), Lucide.ClipboardCopy) { copier.copy(text) } }
                         }
-                        if (canRemove && !locked) {
+                        if (copyCommand.isNotEmpty()) command(stringResource(Res.string.copy_item_command), Lucide.ClipboardCopy) { copier.copy(copyCommand) }
+                        if (canRemove) {
                             command(stringResource(Res.string.list_remove), Lucide.X) { if (confirm) removing = true else remove() }
                         }
-                        if (canReset && !locked) command(stringResource(Res.string.form_reset), Lucide.RotateCcw) { resetting = true }
+                        if (canReset) command(stringResource(Res.string.form_reset), Lucide.RotateCcw) { resetting = true }
                         // WinBox lists the actions and the windows of a described window as words in the order of its description, Torch, Reset Traffic
                         // Counters, Cable Test, Blink of an interface, and those of a row stay grey on a new one
                         if (!rowMenu && spec.described && (panelActions.isNotEmpty() || panelLinks.isNotEmpty())) {
@@ -898,7 +913,12 @@ fun ItemForm(
                         Button(stringResource(Res.string.form_ok), { scope.launch { if (apply() && output == null) onClose() } }, each, enabled = !busy && !unconfirmed() && !misfit(), primary = true)
                     }
                 }
-                val flagged = spec.shown.letters().map { it.first }.filter { form.router[it] == "true" }
+                val connectionFlags = spec.shown?.flags?.any { it.property == "seen-reply" } == true
+                val flagged = spec.shown.letters().mapNotNull { (name, _) ->
+                    if (form.router[name] !in ValueType.Flag.on) null
+                    else if (connectionFlags) spec.labels[name] ?: label(name)
+                    else name
+                }
                 val status = (form.value(statusField)?.takeIf { bottom } ?: monitored["status"])
                     ?.let { if (spec.described) it else "${spec.labels["status"] ?: label("status")}: $it" }
                 val standing = form.router[".inactive"]?.let { if (it == "true") "INACTIVE" else "ACTIVE" }
@@ -915,16 +935,22 @@ fun ItemForm(
                                 Text(state, Modifier.background(if (up) palette.success else palette.badge, RoundedCornerShape(3.dp)).padding(horizontal = 6.dp).testTag("standing"), style = Theme.type.small, color = if (up) palette.on(palette.success) else palette.muted)
                             }
                             // WinBox lights the flags of a described window green, RUNNING and SLAVE of a port of a bridge
-                            for (property in flagged) {
-                                Text(
-                                    property.uppercase(),
-                                    Modifier.background(if (spec.described) palette.success else palette.badge, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp),
-                                    style = Theme.type.small,
-                                    color = if (spec.described) palette.on(palette.success) else palette.muted,
-                                )
+                            if (flagged.isNotEmpty()) FlowRow(
+                                if (connectionFlags) Modifier.weight(1f) else Modifier,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                for (property in flagged) {
+                                    Text(
+                                        property.uppercase(),
+                                        Modifier.background(if (spec.described) palette.success else palette.badge, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp),
+                                        style = Theme.type.small,
+                                        color = if (spec.described) palette.on(palette.success) else palette.muted,
+                                    )
+                                }
                             }
                             status?.takeIf { !spec.described }?.let { Text(it, Modifier.testTag("status"), style = Theme.type.small, color = palette.muted, maxLines = 1) }
-                            Box(Modifier.weight(1f))
+                            if (!connectionFlags || flagged.isEmpty()) Box(Modifier.weight(1f))
                             if (!compact) dialogButtons(Modifier)
                         }
                     }
@@ -1073,6 +1099,9 @@ private class Related(val path: MenuPath) {
 // after the first row a monitor sends only what changed, so the rows are laid over each other
 @Composable
 private fun reported(session: DeviceSession, monitor: PackMonitor, name: String?, linked: Boolean, onError: (String?) -> Unit): Map<String, String> {
+    if (monitor.command == LTE_MONITOR && name != null) {
+        return lteRows(session, listOf(name), linked)[name].orEmpty()
+    }
     val values by produceState(emptyMap<String, String>(), session, monitor, name, linked) {
         val argument = monitor.argument
         if (!linked || argument != null && name == null) return@produceState

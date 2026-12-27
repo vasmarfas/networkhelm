@@ -280,6 +280,12 @@ internal class MenuMirrors(
     private val refused = MutableStateFlow(emptySet<String>())
     private val ticks = MutableStateFlow(emptyMap<String, Pair<Long, TimeMark>>())
 
+    fun forget() {
+        agreed.value = emptyMap()
+        refused.value = emptySet()
+        ticks.value = emptyMap()
+    }
+
     // the rows of the menu, or null where the console reads it this time; a menu not checked yet is read from the console between two reads of the window,
     // and a row with a value not checked yet is printed by the console once
     suspend fun rows(

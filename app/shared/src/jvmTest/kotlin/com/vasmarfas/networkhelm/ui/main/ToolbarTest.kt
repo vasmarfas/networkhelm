@@ -32,7 +32,10 @@ import com.vasmarfas.networkhelm.Shell
 import com.vasmarfas.networkhelm.ShellTheme
 import com.vasmarfas.networkhelm.TitleBarContent
 import com.vasmarfas.networkhelm.app.MemoryStorage
+import com.vasmarfas.networkhelm.app.PlayStatus
+import com.vasmarfas.networkhelm.app.PlayUpdates
 import com.vasmarfas.networkhelm.app.Services
+import com.vasmarfas.networkhelm.app.Store
 import com.vasmarfas.networkhelm.appVersion
 import com.vasmarfas.networkhelm.journal.EditJournal
 import com.vasmarfas.networkhelm.journal.JournalingSession
@@ -48,13 +51,13 @@ import com.vasmarfas.networkhelm.packs.bundledPacks
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.SafeMode
 import com.vasmarfas.networkhelm.transport.MemoryTrustStore
+import com.vasmarfas.networkhelm.ui.about.AppUpdateDialog
 import com.vasmarfas.networkhelm.ui.kit.HintHost
 import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.theme.Evangelion
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
 import com.vasmarfas.networkhelm.ui.theme.Theme
-import com.vasmarfas.networkhelm.update.Release
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -212,8 +215,7 @@ class ToolbarTest {
         Locale.setDefault(Locale.ENGLISH)
         val storage = MemoryStorage()
         val tab = RouterTab(updateRouter("7.26", "7.27beta2"), "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
-        val release = Release("99.0.0", "https://github.com/example/app/releases/tag/v99.0.0")
-        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}, release = release) } }
+        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}, updateVersion = "99.0.0") } }
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("RouterOS 7.27beta2")).fetchSemanticsNodes().isNotEmpty() }
         picture("both-updates")
         val both = onNodeWithTag("app-update").fetchSemanticsNode().boundsInRoot
@@ -226,8 +228,7 @@ class ToolbarTest {
         Locale.setDefault(Locale.ENGLISH)
         val storage = MemoryStorage()
         val tab = RouterTab(updateRouter("7.26", "7.27beta2"), "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
-        val release = Release("99.0.0", "https://github.com/example/app/releases/tag/v99.0.0")
-        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}, release = release) } }
+        setContent { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}, updateVersion = "99.0.0") } }
         waitUntil(timeoutMillis = 5_000) { tab.routerUpdate != null }
         waitForIdle()
         picture("both-updates-narrow")
@@ -240,8 +241,7 @@ class ToolbarTest {
         Locale.setDefault(Locale.ENGLISH)
         val storage = MemoryStorage()
         val tab = RouterTab(updateRouter("7.26", "7.27beta2"), "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
-        val release = Release("99.0.0", "https://github.com/example/app/releases/tag/v99.0.0")
-        setContent { NetworkHelmTheme(dark = true) { CompositionLocalProvider(LocalCompact provides true) { MainScreen(tab, onDisconnect = {}, release = release) } } }
+        setContent { NetworkHelmTheme(dark = true) { CompositionLocalProvider(LocalCompact provides true) { MainScreen(tab, onDisconnect = {}, updateVersion = "99.0.0") } } }
         waitUntil(timeoutMillis = 5_000) { tab.routerUpdate != null }
         waitForIdle()
         picture("both-updates-phone")
@@ -264,7 +264,7 @@ class ToolbarTest {
     }
 
     @Test
-    fun aNewerReleaseOfTheAppShowsAButtonThatOpensItsPage() = runDesktopComposeUiTest(1100, 700) {
+    fun aNewerReleaseOpensTheDialogBeforeTheBrowser() = runDesktopComposeUiTest(1100, 700) {
         Locale.setDefault(Locale.ENGLISH)
         val storage = MemoryStorage()
         val tab = RouterTab(FakeRouter(), "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
@@ -274,12 +274,95 @@ class ToolbarTest {
                 opened += uri
             }
         }
-        val release = Release("99.0.0", "https://github.com/example/app/releases/tag/v99.0.0")
-        setContent { CompositionLocalProvider(LocalUriHandler provides browser) { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}, release = release) } } }
+        val shell = Shell(Services(storage, MemoryTrustStore(), null, releases = {
+            """[{"tag_name":"v99.0.0","html_url":"https://github.com/example/app/releases/tag/v99.0.0","body":"## English\nNew features\n## Русский\nНовые возможности"}]"""
+        }), TestScope())
+        runBlocking { shell.checkRelease() }
+        setContent {
+            CompositionLocalProvider(LocalUriHandler provides browser) {
+                NetworkHelmTheme(dark = true) {
+                    Box {
+                        MainScreen(tab, onDisconnect = {}, updateVersion = shell.updateLabel, onUpdate = { shell.updatesShown = true })
+                        if (shell.updatesShown) AppUpdateDialog(shell.updates) { shell.back() }
+                    }
+                }
+            }
+        }
         onNodeWithText("NetworkHelm 99.0.0").assertExists()
         picture("app-update")
         onNodeWithTag("app-update").performClick()
+        onNodeWithText("New features").assertExists()
+        picture("app-update-dialog")
+        assertEquals(emptyList(), opened)
+        onNodeWithTag("update-github").performClick()
         assertEquals(listOf("https://github.com/example/app/releases/tag/v99.0.0"), opened)
+        onNodeWithTag("updates-close").performClick()
+        assertFalse(shell.updatesShown)
+    }
+
+    @Test
+    fun playUpdateWorksWithoutGithubAndWaitsForRestart() = runDesktopComposeUiTest(360, 640) {
+        val play = object : PlayUpdates {
+            override var status by mutableStateOf(PlayStatus.Idle)
+            override val percent = 42
+            override val versionCode = 2000199
+            override fun check() { status = PlayStatus.Available }
+            override fun start() { status = PlayStatus.Downloading }
+            override fun complete() { status = PlayStatus.Installing }
+        }
+        val shell = Shell(Services(MemoryStorage(), MemoryTrustStore(), null, store = Store.Play,
+            playUpdates = play, releases = { null }), TestScope())
+        setContent {
+            CompositionLocalProvider(LocalCompact provides true) {
+                NetworkHelmTheme(dark = true) { AppUpdateDialog(shell.updates) {} }
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { shell.updates.failed }
+        assertEquals(Store.Play.label, shell.updateLabel)
+        onNodeWithText("2000199", substring = true).assertExists()
+        onNodeWithTag("update-install").assertDoesNotExist()
+        onNodeWithTag("play-update").performClick()
+        onNodeWithText("42%", substring = true).assertExists()
+        onNodeWithTag("play-install").assertDoesNotExist()
+        runOnIdle { play.status = PlayStatus.Ready }
+        onNodeWithTag("play-install").performClick()
+        assertEquals(PlayStatus.Installing, play.status)
+        onNodeWithTag("play-install").assertDoesNotExist()
+        runOnIdle { play.status = PlayStatus.Failed }
+        onNodeWithTag("update-store").assertExists()
+    }
+
+    @Test
+    fun storeUpdatesShowTestingNotesAndOpenOnlyTheStoreOnDownload() = runDesktopComposeUiTest(360, 640) {
+        Locale.setDefault(Locale.ENGLISH)
+        val opened = mutableListOf<String>()
+        val browser = object : UriHandler {
+            override fun openUri(uri: String) {
+                opened += uri
+            }
+        }
+        val url = "https://github.com/vasmarfas/networkhelm/releases/tag"
+        val shell = Shell(Services(MemoryStorage(), MemoryTrustStore(), null, store = Store.Play, releases = {
+            """[{"tag_name":"v99.0.0","html_url":"$url/v99.0.0","body":"Stable notes"},
+                {"tag_name":"v99.1.0-rc1","html_url":"$url/v99.1.0-rc1","prerelease":true,
+                "body":"## English\n### RouterOS\nFaster login on RouterOS 6.\n## Русский\nУскорен вход"}]"""
+        }), TestScope())
+        runBlocking {
+            shell.checkRelease()
+            shell.updates.select(false)
+        }
+        setContent {
+            CompositionLocalProvider(LocalCompact provides true, LocalUriHandler provides browser) {
+                NetworkHelmTheme(dark = true) { AppUpdateDialog(shell.updates) {} }
+            }
+        }
+        onNodeWithText("Stable notes").assertExists()
+        onNodeWithText("Testing").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("RouterOS\nFaster login on RouterOS 6.")).fetchSemanticsNodes().isNotEmpty() }
+        picture("app-update-store-phone")
+        onNodeWithTag("update-install").assertDoesNotExist()
+        onNodeWithTag("update-store").performClick()
+        assertEquals(listOf(Store.Play.url), opened)
     }
 
     @Test

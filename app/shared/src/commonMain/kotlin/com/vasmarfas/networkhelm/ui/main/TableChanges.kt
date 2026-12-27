@@ -52,8 +52,17 @@ private val compared = setOf(
     "mtu", "actual-mtu", "l2mtu", "speed", "full-duplex", "arp", "pvid", "enabled", "forward-to", "cname",
 )
 
+private val connectionFields = compared + listOf(
+    "reply-src-port", "reply-dst-port", "srcnat", "dstnat", "hw-offload", "confirmed", "dying", "expected",
+    "labels", "zone", "orig-zone", "reply-zone", "connection-type", "uses-helper",
+)
+
 internal fun snapshotRows(rows: List<Item>, schema: MenuSchema): List<Item> {
-    val allowed = compared.filterTo(HashSet()) { schema.argument(it)?.sensitive() != true }
+    val fields = when (schema.path.toString()) {
+        "firewall/connection", "ip/firewall/connection", "ipv6/firewall/connection" -> connectionFields
+        else -> compared
+    }
+    val allowed = fields.filterTo(HashSet()) { schema.argument(it)?.sensitive() != true }
     return rows.map { row -> Item(row.id, row.values.filterKeys { it in allowed }) }
 }
 

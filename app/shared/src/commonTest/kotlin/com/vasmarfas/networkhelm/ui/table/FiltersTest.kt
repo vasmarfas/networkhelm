@@ -1,11 +1,74 @@
 package com.vasmarfas.networkhelm.ui.table
 
+import com.vasmarfas.networkhelm.model.Argument
+import com.vasmarfas.networkhelm.model.ValueType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class FiltersTest {
+
+    @Test
+    fun aMissingDynamicFlagIsStaticAndSavedBooleanFiltersStillWork() {
+        val flag = FilterField(null, flag = true)
+        assertEquals(listOf("yes", "no"), flag.choices)
+        for (on in listOf("true", "1", "yes", "YES")) {
+            assertTrue(Condition("dynamic", FilterOperator.Is, "yes").matches(on, flag))
+            assertTrue(Condition("dynamic", FilterOperator.Is, on).matches("true", flag))
+            assertFalse(Condition("dynamic", FilterOperator.IsNot, "yes").matches(on, flag))
+        }
+        for (off in listOf(null, "false", "0", "no")) {
+            assertTrue(Condition("dynamic", FilterOperator.Is, "no").matches(off, flag))
+            assertFalse(Condition("dynamic", FilterOperator.Is, "yes").matches(off, flag))
+        }
+        assertFalse(Condition("comment", FilterOperator.Is, "no").matches(null, FilterField(null, false)))
+        assertFalse(Condition("comment", FilterOperator.Is, "yes").matches("true", FilterField(null, false)))
+    }
+
+    @Test
+    fun anOffloadedConnectionWithNoAssuredFlagDoesNotMatchEitherAnswer() {
+        val flag = FilterField(Argument("assured", ValueType.Text()), flag = true, connection = true)
+        assertEquals(listOf("yes", "no"), flag.choices)
+        for (answer in flag.choices) {
+            assertFalse(Condition("assured", FilterOperator.Is, answer).matches(null, flag))
+            assertFalse(Condition("assured", FilterOperator.IsNot, answer).matches(null, flag))
+        }
+        assertTrue(Condition("assured", FilterOperator.Is, "yes").matches("true", flag))
+        assertTrue(Condition("assured", FilterOperator.Is, "no").matches("false", flag))
+    }
+
+    @Test
+    fun onlyLinuxComparesConnectionMarksAsNumbers() {
+        val column = "connection-mark"
+        val linux = FilterField(Argument(column, ValueType.Text()), flag = false, connection = true)
+        val router = FilterField(Argument(column, ValueType.Text()), flag = false)
+        for (mark in listOf("16", "0016", "0x10", "0X0010")) {
+            assertTrue(Condition(column, FilterOperator.Is, mark).matches("0x10", linux))
+            assertFalse(Condition(column, FilterOperator.IsNot, mark).matches("0x10", linux))
+            assertTrue(Condition(column, FilterOperator.IsNot, mark).matches("0x11", linux))
+        }
+        assertTrue(Condition(column, FilterOperator.Is, "4294967295").matches("0xffffffff", linux))
+        assertTrue(Condition(column, FilterOperator.Is, "0x0").matches(null, linux))
+        assertFalse(Condition(column, FilterOperator.Is, "4294967296").matches(null, linux))
+        assertFalse(Condition(column, FilterOperator.Contains, "16").matches("0x10", linux))
+        assertTrue(Condition(column, FilterOperator.Contains, "x1").matches("0x10", linux))
+        assertFalse(Condition(column, FilterOperator.Is, "16").matches("0x10", router))
+        assertTrue(Condition(column, FilterOperator.Is, "wan").matches("wan", router))
+    }
+
+    @Test
+    fun filterChoicesUseTheValueBehindTheLabelAndTheDefaultOfAFlag() {
+        val status = FilterField(Argument("status", ValueType.Enumeration(closed = true), listOf("1", "2"), labels = mapOf("2" to "bound")), false)
+        assertTrue(status.fixed)
+        assertEquals("bound", status.labels[status.choices.last()])
+        assertTrue(Condition("status", FilterOperator.Is, "2").matches("2", status))
+        val enabled = FilterField(Argument("enabled", ValueType.Flag, default = "1"), false)
+        assertTrue(Condition("enabled", FilterOperator.Is, "yes").matches(null, enabled))
+        val bare = FilterField(Argument("brief", ValueType.Switch), false)
+        assertTrue(Condition("brief", FilterOperator.Is, "yes").matches("", bare))
+        assertTrue(Condition("brief", FilterOperator.Is, "no").matches(null, bare))
+    }
 
     @Test
     fun textOperatorsCompareTheWholeValueOrAPart() {

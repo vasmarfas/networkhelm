@@ -32,7 +32,9 @@ import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import androidx.window.layout.WindowLayoutInfo
 import com.vasmarfas.networkhelm.app.MemoryStorage
+import com.vasmarfas.networkhelm.app.PlayUpdates
 import com.vasmarfas.networkhelm.app.Services
+import com.vasmarfas.networkhelm.app.Store
 import com.vasmarfas.networkhelm.app.androidServices
 import com.vasmarfas.networkhelm.app.localNetworkAllowed
 import com.vasmarfas.networkhelm.transport.MemoryTrustStore
@@ -46,13 +48,22 @@ import io.github.vinceglb.filekit.dialogs.init
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
+internal interface PlayUpdatesProvider {
+    fun updates(activity: ComponentActivity): PlayUpdates
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
         FileKit.init(this)
-        val services = androidServices(applicationContext)
+        val store = when (BuildConfig.BUILD_TYPE) {
+            "release" -> Store.Play
+            "rustore" -> Store.RuStore
+            else -> null
+        }
+        val services = androidServices(applicationContext, store, (application as? PlayUpdatesProvider)?.updates(this))
         setContent {
             val scope = rememberCoroutineScope()
             val shell = remember { Shell(services, scope) }

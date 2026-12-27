@@ -17,6 +17,13 @@ dependencies {
     implementation(libs.androidx.window)
     implementation(libs.filekit.dialogs)
 
+    releaseImplementation(libs.play.update)
+    constraints {
+        add("releaseImplementation", "androidx.fragment:fragment:1.5.4") {
+            because("Match the runtime version for the Activity Result API used by Play updates")
+        }
+    }
+
     implementation(libs.compose.uiToolingPreview)
     debugImplementation(libs.compose.uiTooling)
 }
@@ -63,6 +70,12 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        for (channel in listOf("direct", "rustore")) {
+            create(channel) {
+                initWith(getByName("release"))
+                matchingFallbacks += "release"
+            }
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -70,5 +83,6 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }

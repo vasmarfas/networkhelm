@@ -45,6 +45,8 @@ On the first connection allow "Nearby devices" for the program. Without it Andro
 
 ### iOS
 
+Starting with 2.1, the app moves saved data from UserDefaults to Application Support on first read. Menu descriptions are kept in Caches and can be downloaded again. If you have SwOS entries in 2.0.0, update that device before syncing it with older clients.
+
 Install NetworkHelm from the [App Store](https://apps.apple.com/app/id6832219383), it needs iOS 15 or later. When iOS asks about access to the local network, allow it, otherwise the program cannot reach the routers.
 
 The "Neighbors" tab, the login by MAC address and Wake-on-LAN work on iOS. For the login by MAC address (MAC-Telnet) the connection window also asks for the MAC address of the iPhone or iPad itself: iOS does not tell it to apps, and the router answers to the address the client names. It is the "Wi-Fi Address" in Settings, Wi-Fi, (i) next to the network. With a private address it differs from network to network.
@@ -616,37 +618,43 @@ On Alpine the nftables service empties the whole ruleset as it stops, and the ip
 
 The "Connections" tab of the firewall window lists the connections the kernel tracks: those of the host itself and those it passes on, with their NAT. An open tab refreshes every three seconds.
 
-- Src. and Dst. are the ends of the connection as it was opened. The form also has the way back, where NAT has changed the addresses.
+- Src. and Dst. show the original addresses and ports. Reply Src. and Reply Dst. show the return path after NAT. Both directions are in the table and on the General tab.
 - Direction says if a connection comes in, goes out, passes through the host or stays inside it. The quick filter above the table shows one of them.
 - Process is the program on the host that holds the connection, with its PID. A connection the host only passes on has none.
 - Rates, bytes and packets are counted each way. The kernel does it only when told to, and only for connections that start after that. Where it does not count, the "Count Traffic" button turns it on until a reboot.
 
+Click the flag in the column header to see the key. The Flags tab shows each value for one connection. The filter accepts yes and no. An unknown value matches neither.
+
 | Flag | Meaning |
 | --- | --- |
 | S | the other side has answered |
-| A | assured: when the table is full, the kernel drops others first |
-| F | a flow table of nftables has taken it over, it has no state and no timeout |
-| H | a flow table has passed it to the network card |
+| A | assured, the kernel drops other entries first when the table fills up |
+| C | confirmed, in the main connection tracking table |
+| F | Netfilter flow offload |
+| H | hardware offload |
 | s | NAT has changed the source |
 | d | NAT has changed the destination |
+
+Offloaded connections can omit the assured status. Labels shows the names returned by `conntrack` with `/etc/xtables/connlabel.conf` on the host. They are read-only. Connection Mark accepts decimal and hexadecimal values in filters.
 
 The mark of a connection is set in its form, as a decimal number or in hexadecimal. The rules of the host read it as `ct mark` in nftables and `-m connmark` in iptables. A removed connection is only forgotten by the kernel, and its next packet goes through the rules like the first one. The connection of the session itself is not removed. On a host with ufw, "New UFW Rule" in the menu of a row opens a rule with the protocol, the source address and the destination port of the connection.
 
 The "Tracking" button opens the settings of the kernel: the limit of the table, what is counted, the timeouts, and how many connections were dropped. A limit below the number of connections tracked now is refused, since the next login would not get in. "Keep After Reboot" writes the changed settings to `/etc/sysctl.d/99-networkhelm-conntrack.conf`, or all of them if nothing else is changed, and `/etc/modules-load.d/networkhelm-conntrack.conf` loads the tracking in time for them.
 
-The list comes from `conntrack`, and the "Install conntrack" button installs it. Without it the program reads `/proc/net/nf_conntrack` if the kernel has it, but removes nothing and sets no marks.
+NetworkHelm reads the kernel table with the Netfilter utility `conntrack`. Without it, `/proc/net/nf_conntrack` provides read-only access if available. If both are missing, the table is unavailable. The install button asks for confirmation before installing `conntrack` (apt) or `conntrack-tools` on the connected Linux host through its package manager.
 
 The kernel tracks connections only when a rule needs it: `ct state` or `-m conntrack`, NAT, ufw, firewalld, Docker. If nothing asks for it, the tab says so.
 
 Limits:
 
-- the table shows up to 30,000 connections, above that it says how many there are. 10,000 connections are about 2 MB for each refresh.
+- large tables are read in pages of 4096 connections. The host search matches text in the original rows across all pages. Press Enter or click the search button to run it. Find, sorting and column filters work on the current page. Connections can move between pages as the kernel table changes.
+- pausing the table stops polling. When new connections appear, NetworkHelm checks process names with `ss` at most once every 15 seconds per page.
 - conntrack sets no mark on a connection in a zone (`ct zone`).
 - GRE tunnels between the same two addresses can only be removed together.
 
 #### Change guard
 
-A firewall change can cut the session. The guard protects against that. The same guard stands behind the risky VPN and Docker changes described below.
+The host can roll back a route or firewall change if it cuts the SSH session. The same guard covers the VPN and Docker changes described below. When saving iptables rules to disk, the app stops if the snapshot includes temporary Docker or fail2ban chains.
 
 1. Before the change the host saves what the change touches (iptables-save, the tables of nftables, ipset save, the entry of firewalld, a copy of /etc/ufw with the default policies or of /etc/firewalld) and starts a job that puts it back in 60 seconds. A change of many ufw or firewalld rules has more time, and the restart of Docker has three minutes.
 2. After the change the program runs a command over the same connection. If the host answers within 10 seconds, the job is removed.
@@ -661,6 +669,8 @@ A host that does not give the user a second session is checked only through its 
 #### Packages, services and processes
 
 Packages work through the manager the host has: apt, dnf, yum, zypper, pacman, apk. On the "Installed" tab the "New" button installs a package by name, and "Remove" removes it. If other packages need it, nothing is removed and the window names them: choose them as well if they are to go. If a new package goes only in place of others, as ufw does in place of iptables-persistent on Debian, nothing is installed and the window names them too. On the "Updates" tab you can upgrade the chosen packages, all packages and the package lists. Each command answers with what the manager printed. A setting file you changed on the host stays as it is, and apt puts the new one beside it as `.dpkg-dist`.
+
+On Arch, use Upgrade All. Refresh uses `checkupdates` from `pacman-contrib` with its own database. Without it, the list reflects the last local database update.
 
 systemd and OpenRC services: start, stop, restart, reload, enable and disable at boot. Start at boot is shown in a column.
 
@@ -1632,7 +1642,7 @@ A page served by a gateway or a router has no synchronisation: it works with the
 
 Synchronisation came in 1.4.0. Named workspaces and tunnels saved before it go to other devices after the tab of their router is opened in 1.4.0 or later. An open tab shows their change from another device after it is opened again.
 
-A version that does not know a kind of data from a newer one passes it on untouched, and so it does with a setting or a protocol it does not know. The versions 1.4 to 2.0.0 take these for removed: one of 1.4 to 1.6 in the vault removes a saved SwOS switch from every device, so update all devices before you save one. A vault that needs a newer version stops and asks to update the program.
+From 2.1, SwOS switches have their own record type. Older clients skip these records and keep them in the vault. To see the switch on every device, update each client. If the vault format requires a newer version, the app asks you to update before syncing.
 
 The gateway gives each device that logs in its own token, but revokes them only all at once, with a new gateway password. Git keeps each write as a commit, so the repository grows by the size of the state every time.
 

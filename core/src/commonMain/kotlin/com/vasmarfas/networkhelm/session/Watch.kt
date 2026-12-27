@@ -1,11 +1,13 @@
 package com.vasmarfas.networkhelm.session
 
 import com.vasmarfas.networkhelm.model.DeviceException
+import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.LINK_LOST
 import com.vasmarfas.networkhelm.model.LinkState
 import com.vasmarfas.networkhelm.model.ListEvent
 import com.vasmarfas.networkhelm.model.MenuPath
+import com.vasmarfas.networkhelm.transport.RequestOutcomeUnknownException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -39,7 +41,7 @@ fun Flow<ListEvent>.rows(): Flow<List<Item>> = filterNot { it is ListEvent.Progr
 // the rows of a table as they come: those a long read has given so far, then the whole table
 fun Flow<ListEvent>.rowsSoFar(): Flow<List<Item>> = tableRows(Duration.ZERO).mapNotNull { it.items }.onStart { emit(emptyList()) }
 
-class TableRows(val items: List<Item>?, val progress: ListEvent.Progress?, val ids: List<String>? = null)
+class TableRows(val items: List<Item>?, val progress: ListEvent.Progress?, val ids: List<String>? = null, val total: Int? = null)
 
 private class PartialTable {
     val rows = ArrayList<Item>()
@@ -105,7 +107,7 @@ fun Flow<ListEvent>.tableRows(period: Duration, time: TimeSource = TimeSource.Mo
                 partial = null
                 published = null
                 rows = folded(rows, event)
-                emit(TableRows(rows, null, ids))
+                emit(TableRows(rows, null, ids, (event as? ListEvent.Snapshot)?.total))
             }
         }
     }
@@ -180,14 +182,17 @@ fun Flow<Item>.rounds(key: (Item) -> String?): Flow<Map<String, Map<String, Stri
 
 // a read takes at most a tenth of the time, so a slow table is asked less often than the period; a change asks at once
 // ticks: the reads of every list of a session wait for the same beats of the period from this mark, so they go out together
-fun polled(period: Duration, again: Flow<Unit> = emptyFlow(), ticks: TimeMark? = null, read: suspend () -> List<Item>): Flow<ListEvent> = channelFlow {
+fun polled(period: Duration, again: Flow<Unit> = emptyFlow(), ticks: TimeMark? = null, read: suspend () -> List<Item>): Flow<ListEvent> =
+    polledSnapshots(period, again, ticks) { ListEvent.Snapshot(read()) }
+
+internal fun polledSnapshots(period: Duration, again: Flow<Unit>, ticks: TimeMark? = null, read: suspend () -> ListEvent.Snapshot): Flow<ListEvent> = channelFlow {
     val asked = again.buffer(Channel.CONFLATED).produceIn(this)
     var waiting = true
-    var items: List<Item>? = null
+    var items: ListEvent.Snapshot? = null
     while (true) {
         val started = TimeSource.Monotonic.markNow()
         val fresh = read()
-        if (fresh != items) send(ListEvent.Snapshot(fresh))
+        if (fresh != items) send(fresh)
         items = fresh
         val least = maxOf(period, started.elapsedNow() * 9)
         // the first beat at least that long after the start of this read, give or take a tenth of the period
@@ -199,6 +204,21 @@ fun polled(period: Duration, again: Flow<Unit> = emptyFlow(), ticks: TimeMark? =
             waiting = false
             delay(wait)
         }
+    }
+}
+
+// HTTP lists have no persistent link to wait for. Keep the last snapshot for two more tries before showing Retry.
+internal fun Flow<ListEvent>.retryHttpReads(): Flow<ListEvent> = flow {
+    var failures = 0
+    this@retryHttpReads.retryWhen { cause, _ ->
+        if (cause !is DeviceException || cause.category != ErrorCategory.ConnectionLost || cause is RequestOutcomeUnknownException ||
+            cause.message == LINK_LOST || failures >= 2
+        ) return@retryWhen false
+        delay((++failures).seconds)
+        true
+    }.collect {
+        if (it is ListEvent.Snapshot) failures = 0
+        emit(it)
     }
 }
 

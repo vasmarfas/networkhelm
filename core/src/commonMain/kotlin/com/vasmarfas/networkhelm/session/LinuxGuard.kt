@@ -26,24 +26,25 @@ internal class LinuxGuard(private val ssh: SshSession, private val root: Root, p
     class Backup(val tag: String, val save: String, val restore: String) {
         val undoes = save == "true"
 
-        // the marker goes first, so the guard and the app never put the same thing back twice: the second would find no copy, take the
-        // files for new ones and delete them. The copy goes once it is back, and stays where that failed
-        val back = "rm \"\$1/armed\" && " + if (undoes) "rm -rf \"\$1\" && { $restore; }" else "{ $restore; } && rm -rf \"\$1\""
+        // removing armed claims the rollback. Only the timer leaves a result for a late reply
+        val back = "rm \"\$1/armed\" || exit 75; " + if (undoes) "rm -rf \"\$1\" && { $restore; }" else "{ $restore; } && rm -rf \"\$1\""
+        val later = "if rm \"\$1/armed\"; then if ( $restore ) 2> \"\$1/error\"; then " +
+            "cd \"\$1\" && rm -rf ./* && touch restored; else touch \"\$1/failed\"; fi; fi"
     }
 
     // a change of several steps that failed in the middle is taken back at once. The host waits the seconds for the change and the checks
     // after it, and puts things back in a process of its own, which a kill that comes late does not stop halfway
-    suspend fun guarded(backup: Backup, seconds: Int = 60, change: suspend () -> Unit) {
+    suspend fun guarded(backup: Backup, seconds: Int = 60, change: suspend (String) -> Unit) {
         val checked = admitted ?: admits().also { admitted = it }
         val folder = "/tmp/networkhelm-${backup.tag}."
         val armed = root.output(
             "B=\$(mktemp -d ${folder}XXXXXX) || exit 1\n{ ${backup.save}; } && touch \"\$B/armed\" || { rm -rf \"\$B\"; exit 1; }\n" +
-                "nohup sh -c ${quote("sleep $seconds; { ${backup.back}; } &")} guard \"\$B\" >/dev/null 2>&1 </dev/null &\necho \"\$! \$B\"",
+                "nohup sh -c ${quote("sleep $seconds; { ${backup.later}; } &")} guard \"\$B\" >/dev/null 2>&1 </dev/null &\necho \"\$! \$B\"",
         ).trim().split(' ')
         val pid = armed.getOrNull(0)?.takeIf { it.all(Char::isDigit) } ?: throw DeviceException(ErrorCategory.Api, "the host did not keep what it had before the change: ${armed.joinToString(" ")}")
         val kept = armed.getOrNull(1)?.takeIf { it.startsWith(folder) } ?: throw DeviceException(ErrorCategory.Api, "the host did not keep what it had before the change")
         try {
-            change()
+            change(kept)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -57,13 +58,33 @@ internal class LinuxGuard(private val ssh: SshSession, private val root: Root, p
             throw DeviceException(ErrorCategory.ArgumentValue, "after the change the host let no new SSH session in: what it had is back")
         }
         val kill = finish("kill $pid; rm ${quote("$kept/armed")} && rm -rf ${quote(kept)}", seconds, null)
-        if (kill.exitStatus != 0) throw DeviceException(ErrorCategory.Api, "the change took longer than $seconds s, and the host put back what it had")
+        if (kill.exitStatus != 0) {
+            delayed(kept, seconds, null)
+            throw DeviceException(ErrorCategory.Api, "the change took longer than $seconds s, and the host put back what it had")
+        }
     }
 
-    // where the marker is gone the guard came first; a command that undoes a change that failed may have nothing to undo
+    private suspend fun delayed(kept: String, seconds: Int, cause: Exception?) {
+        val result = finish(
+            "B=${quote(kept)}; if [ -f \"\$B/restored\" ]; then echo restored; rm -f \"\$B/restored\"; rmdir \"\$B\"; " +
+                "elif [ -f \"\$B/failed\" ]; then echo failed; cat \"\$B/error\" >&2; fi",
+            seconds, cause,
+        )
+        when (result.output.trim()) {
+            "restored" -> return
+            "failed" -> {
+                val reason = listOfNotNull(cause?.message, result.error.trim().ifEmpty { "rollback failed" }).joinToString("\n")
+                throw DeviceException(ErrorCategory.Api, "the host did not put back what it had before the change and keeps it in $kept: $reason", cause)
+            }
+            else -> throw DeviceException(ErrorCategory.Api, "rollback not confirmed. Check $kept on the host", cause)
+        }
+    }
+
+    // a command that undoes a change that failed may have nothing to undo
     private suspend fun restore(pid: String, backup: Backup, kept: String, seconds: Int, cause: Exception?) {
-        val result = finish("kill $pid; [ ! -e ${quote("$kept/armed")} ] || sh -c ${quote(backup.back)} restore ${quote(kept)}", seconds, cause)
-        if (result.exitStatus == 0 || backup.undoes && cause != null) return
+        val result = finish("kill $pid; sh -c ${quote(backup.back)} restore ${quote(kept)}", seconds, cause)
+        if (result.exitStatus == 75) return delayed(kept, seconds, cause)
+        if (result.exitStatus == 0 || backup.undoes && cause != null && cause.message != LINK_LOST) return
         val reason = listOfNotNull(cause?.message, result.error.trim().ifEmpty { "exit ${result.exitStatus}" }).joinToString("\n")
         val place = if (backup.undoes) "" else " and keeps it in $kept"
         throw DeviceException(ErrorCategory.Api, "the host did not put back what it had before the change$place: $reason", cause)
@@ -78,7 +99,7 @@ internal class LinuxGuard(private val ssh: SshSession, private val root: Root, p
         throw DeviceException(ErrorCategory.ConnectionLost, lost(seconds), cause ?: e)
     }
 
-    private fun lost(seconds: Int) = "the host stopped answering after the change: what it had comes back in $seconds s"
+    private fun lost(seconds: Int) = "the host stopped answering. Check the rollback after $seconds s"
 
     // as the probe of the session, the login has a job of its own: a connection a firewall drops does not give up when its caller does
     suspend fun admits(): Boolean {

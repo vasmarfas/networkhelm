@@ -3,6 +3,7 @@ package com.vasmarfas.networkhelm.offline
 import com.vasmarfas.networkhelm.model.Platform
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class CompareTest {
@@ -63,6 +64,33 @@ class CompareTest {
         assertEquals(listOf("old") to listOf("new"), scripts.removed.map { it["name"] } to scripts.added.map { it["name"] })
         assertEquals(listOf("dhcp"), menus.getValue("ip/pool").added.map { it["name"] })
         assertTrue(compare(after, after).isEmpty())
+    }
+
+    @Test
+    fun movingARuleMattersEvenWhenTheListIsTooLongForTheLcs() {
+        fun rules(first: String, last: String) = parseExport(buildString {
+            appendLine("/ip firewall filter")
+            appendLine("add action=$first chain=input")
+            repeat(1999) { appendLine("add action=accept chain=input comment=$it") }
+            appendLine("add action=$last chain=input")
+        })
+        val allow = rules("accept", "drop")
+        val deny = rules("drop", "accept")
+        assertTrue(compare(allow, allow).isEmpty())
+        val change = compare(allow, deny).single()
+        assertEquals(listOf("accept" to "drop", "drop" to "accept"), change.changed.map { (a, b) -> a["action"] to b["action"] })
+    }
+
+    @Test
+    fun aMissingOrPartialExportIsNotAnEmptyDifference() {
+        val good = "/system identity\nset name=lab\n"
+        val current = parseExport(good)
+        for (text in listOf("", "# header", good + "#error exporting /ip firewall filter", "# Error exporting /ip dns\n" + good)) {
+            val incomplete = parseExport(text)
+            assertFailsWith<IncompleteExportException> { compare(incomplete, current) }
+            assertFailsWith<IncompleteExportException> { compare(current, incomplete) }
+        }
+        assertTrue(compare(current, parseExport("# no error exporting\n" + good)).isEmpty())
     }
 
     @Test

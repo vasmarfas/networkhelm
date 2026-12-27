@@ -16,7 +16,15 @@ internal class HostFiles(private val ssh: SshSession) {
     suspend fun read(): List<Item> {
         val places = places()
         val home = places.home?.let { Item(it, mapOf("name" to it, "type" to "directory", "place" to "home")) }
-        return listOfNotNull(home) + sftp { client -> client.list("/").map { item(it.name, it, places.offset) } }
+        val root = sftp { client ->
+            try {
+                client.list("/").map { item(it.name, it, places.offset) }
+            } catch (e: DeviceException) {
+                if (home == null || e.category != ErrorCategory.PermissionDenied) throw e
+                emptyList()
+            }
+        }
+        return listOfNotNull(home) + root
     }
 
     suspend fun remove(names: List<String>) = sftp { client -> names.forEach { client.remove("/$it") } }

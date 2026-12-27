@@ -229,6 +229,40 @@ class SettingsDialogTest {
     }
 
     @Test
+    fun movingABarItemUsesItsPositionInTheLatestSettings() = runDesktopComposeUiTest(900, 1000) {
+        val storage = MemoryStorage()
+        val settings = AppSettings(storage)
+        setContent { NetworkHelmTheme { SettingsDialog(settings) {} } }
+        onNodeWithTag("bar-up-Memory").performScrollTo()
+        runBlocking { storage.write("settings.json", """{"barOrder":["Cpu","Memory"]}""") }
+        onNodeWithTag("bar-up-Memory").performClick()
+        waitUntil(timeoutMillis = 5_000) { settings.current.barOrder[1] == BarItem.Memory }
+        val saved = AppSettings(storage)
+        runBlocking { saved.load() }
+        assertEquals(listOf(BarItem.Memory, BarItem.Cpu), saved.current.barOrder)
+    }
+
+    @Test
+    fun aLanguageNotInThePickerCanBeReplaced() = runDesktopComposeUiTest(900, 700) {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.ENGLISH)
+            val storage = MemoryStorage().also { runBlocking { it.write("settings.json", """{"language":"ru-RU"}""") } }
+            val shell = Shell(Services(storage, MemoryTrustStore(), neighbors = null), TestScope())
+            shell.settingsShown = true
+            setContent { App(shell) }
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("ru-RU")).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals("ru-RU", shell.settings.current.language)
+            onNodeWithTag("language").performClick()
+            onNodeWithText("English").performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Language")).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals("en", shell.settings.current.language)
+        } finally {
+            Locale.setDefault(previous)
+        }
+    }
+
+    @Test
     fun theLanguageIsChosenInTheSettings() = runDesktopComposeUiTest(900, 700) {
         Locale.setDefault(Locale.ENGLISH)
         val shell = Shell(Services(MemoryStorage(), MemoryTrustStore(), neighbors = null), TestScope())

@@ -26,6 +26,7 @@ import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.Item
 import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.sensitive
+import com.vasmarfas.networkhelm.offline.IncompleteExportException
 import com.vasmarfas.networkhelm.offline.MenuDifference
 import com.vasmarfas.networkhelm.offline.compare
 import com.vasmarfas.networkhelm.offline.configOf
@@ -36,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
+import networkhelm.app.shared.generated.resources.compare_incomplete
 import networkhelm.app.shared.generated.resources.compare_reading
 import networkhelm.app.shared.generated.resources.compare_same
 import networkhelm.app.shared.generated.resources.compare_summary
@@ -66,6 +68,7 @@ internal fun CompareView(tab: RouterTab, comparison: Comparison) {
     Column(Modifier.fillMaxSize().background(palette.surface).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val failure = comparison.failure
         val status = when {
+            failure is IncompleteExportException -> stringResource(Res.string.compare_incomplete)
             // OpenWrt gives uci export over SSH only
             failure?.category == ErrorCategory.Unsupported -> stringResource(Res.string.compare_unsupported)
             failure != null -> failure.message?.let { deviceMessage(it) }

@@ -387,7 +387,7 @@ class LinuxAdminTest {
         assertEquals(listOf("filter/INPUT/-s 192.0.2.0/24 -j DROP", "filter/INPUT/-i lo -j ACCEPT", "filter/INPUT/-s 192.0.2.0/24 -j DROP#2"), session.rows("firewall/iptables").map { it.id })
         session.add(MenuPath.parse("firewall/iptables"), mapOf("table" to "filter", "chain" to "INPUT", "rule" to "-p tcp --dport 22 -m comment --comment \"rd ssh\" -j ACCEPT", "position" to "1"))
         val guard = host.ran.single { it.startsWith("B=") }
-        assertTrue("iptables-save > \"\$B/rules\" && { grep -qx '\\*filter' " in guard && "sleep 60; { rm \"\$1/armed\" && { iptables-restore < \"\$1/rules\"; }" in guard, guard)
+        assertTrue("iptables-save > \"\$B/rules\" && { grep -qx '\\*filter' " in guard && "sleep 60; { if rm \"\$1/armed\"; then if ( iptables-restore < \"\$1/rules\" )" in guard, guard)
         val change = host.ran.indexOfFirst { it.startsWith("iptables -w") }
         assertEquals("iptables -w -t filter -I INPUT 1 '-p' 'tcp' '--dport' '22' '-m' 'comment' '--comment' 'rd ssh' '-j' 'ACCEPT'", host.ran[change])
         assertEquals("kill 4242; rm '/tmp/networkhelm-firewall.Ab12Cd/armed' && rm -rf '/tmp/networkhelm-firewall.Ab12Cd'", host.ran.last())
@@ -442,7 +442,7 @@ class LinuxAdminTest {
         assertTrue("no new SSH session" in refused.message.orEmpty(), refused.message)
         assertEquals(2, logins)
         assertEquals(
-            "kill 4242; [ ! -e '/tmp/networkhelm-firewall.Ab12Cd/armed' ] || sh -c 'rm \"\$1/armed\" && { iptables-restore < \"\$1/rules\"; } && rm -rf \"\$1\"' restore '/tmp/networkhelm-firewall.Ab12Cd'",
+            "kill 4242; sh -c 'rm \"\$1/armed\" || exit 75; { iptables-restore < \"\$1/rules\"; } && rm -rf \"\$1\"' restore '/tmp/networkhelm-firewall.Ab12Cd'",
             locked.ran.last(),
         )
 
@@ -470,17 +470,19 @@ class LinuxAdminTest {
         val host = Host(
             listOf(
                 "for t in" to ok("apt-get\nrc-service\n"), "id -u" to ok("0\n"), "DEBIAN_FRONTEND=noninteractive apt-get" to ok("Setting up rd-test (1.0) ...\n"),
-                "rc-service" to ok(), "{ rc-update" to ok(),
+                "LC_ALL=C apt-get -s install" to ok(), "rc-service" to ok(), "{ rc-update" to ok(),
             ),
         )
         val session = SshHostSession(host, device, linux = true)
         val menuAgain = async(start = CoroutineStart.UNDISPATCHED) { session.structure.first() }
         assertEquals("rd-test", session.add(MenuPath.parse("system/package"), mapOf("name" to "rd-test")))
-        assertEquals("DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold install 'rd-test' 2>&1", host.ran.last())
+        assertEquals("DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold --no-remove install 'rd-test' 2>&1", host.ran.last())
         menuAgain.await()
         val upgraded = session.run(MenuPath.parse("system/package/update"), "upgrade", mapOf("numbers" to "bash,apt")).toList()
         assertEquals("Setting up rd-test (1.0) ...", upgraded.single()["output"])
-        assertTrue(host.ran.last().contains("install --only-upgrade 'bash' 'apt'"), host.ran.last())
+        assertTrue(host.ran.last().contains("--no-remove install --only-upgrade 'bash' 'apt'"), host.ran.last())
+        session.run(MenuPath.parse("system/package/update"), "upgrade-all", emptyMap()).toList()
+        assertTrue(host.ran.last().endsWith("--no-remove upgrade 2>&1"), host.ran.last())
         assertFailsWith<DeviceException> { session.add(MenuPath.parse("system/package"), mapOf("name" to "rd;rm")) }
 
         session.run(MenuPath.parse("system/service"), "restart", mapOf("numbers" to "sshd")).toList()
@@ -509,7 +511,7 @@ class LinuxAdminTest {
         val fedora = SshHostSession(dnf, device, linux = true)
         assertEquals(kept.message, assertFailsWith<DeviceException> { fedora.remove(path, listOf("libwtmpdb")) }.message)
         fedora.remove(path, listOf("tree"))
-        assertEquals("dnf -y remove 'tree' 2>&1", dnf.ran.last())
+        assertEquals("dnf -y remove --setopt=clean_requirements_on_remove=False 'tree' 2>&1", dnf.ran.last())
 
         val left = "World updated, but the following packages are not removed due to:\n  libcrypto3: openssh syslinux\n              openssl\n  libssl3: openssh\n\nOK: 78.4 MiB in 71 packages\n"
         val apk = Host(listOf("for t in" to ok("apk\n"), "id -u" to ok("0\n"), "apk del -s 'libcrypto3' 'libssl3'" to ok(left), "apk del -s 'tree'" to ok("(1/1) Purging tree (2.3.2-r0)\n"), "apk del 'tree'" to ok()))
@@ -541,6 +543,33 @@ class LinuxAdminTest {
     }
 
     @Test
+    fun aFailedSimulationNeverRunsTheTransaction() = runTest {
+        val path = MenuPath.parse("system/package")
+        val update = MenuPath.parse("system/package/update")
+        for ((tool, check) in listOf(
+            "apt-get" to "LC_ALL=C apt-get -s", "dnf" to "LC_ALL=C rpm -e --test", "yum" to "LC_ALL=C rpm -e --test",
+            "zypper" to "LC_ALL=C rpm -e --test", "apk" to "apk del -s",
+        )) {
+            val host = Host(listOf("for t in" to ok("$tool\n"), "id -u" to ok("0\n"), check to ExecResult("partial output", "check failed", 1)))
+            val session = SshHostSession(host, device, linux = true)
+            assertEquals("check failed", assertFailsWith<DeviceException> { session.remove(path, listOf("tree")) }.message)
+            if (tool == "apt-get") {
+                assertEquals("check failed", assertFailsWith<DeviceException> { session.add(path, mapOf("name" to "tree")) }.message)
+                assertEquals("check failed", assertFailsWith<DeviceException> { session.run(update, "upgrade", mapOf("numbers" to "tree")).toList() }.message)
+            }
+            assertTrue(host.ran.all { it.startsWith("for t in") || it == "id -u" || it.startsWith(check) }, "${host.ran}")
+        }
+    }
+
+    @Test
+    fun aptMustKeepOtherArchitecturesOfTheSamePackage() = runTest {
+        val host = Host(listOf("for t in" to ok("apt-get\n"), "LC_ALL=C apt-get -s remove" to ok("Remv libfoo [1]\nRemv libfoo:i386 [1]\n")))
+        val session = SshHostSession(host, device, linux = true)
+        val kept = assertFailsWith<DeviceException> { session.remove(MenuPath.parse("system/package"), listOf("libfoo:amd64")) }
+        assertEquals("this would also remove libfoo:i386: choose them as well if they are to go", kept.message)
+    }
+
+    @Test
     fun aCheckForUpdatesThatFailedIsNoEmptyList() = runTest {
         fun session(check: ExecResult) = SshHostSession(
             Host(listOf("for t in" to ok("dnf\n"), "id -u" to ok("0\n"), "LC_ALL=C dnf -q check-update" to check, "rpm -qa" to ok("coreutils\t9.9-1.fc44\tx86_64\t1\tGNU\n"))), device, linux = true,
@@ -550,6 +579,25 @@ class LinuxAdminTest {
         assertEquals(emptyList(), session(ok()).rows("system/package/update"))
         val failed = assertFailsWith<DeviceException> { session(ExecResult("", "Error: Failed to download metadata for repo 'rd-test'\n", 1)).rows("system/package/update") }
         assertEquals("Error: Failed to download metadata for repo 'rd-test'", failed.message)
+    }
+
+    @Test
+    fun archChecksForUpdatesWithoutSyncingTheSystemDatabase() = runTest {
+        val path = MenuPath.parse("system/package/update")
+        val host = Host(listOf(
+            "for t in" to ok("pacman\ncheckupdates\n"), "id -u" to ok("0\n"),
+            "LC_ALL=C checkupdates" to ok("nano 7.0-1 -> 7.1-1\n"), "pacman --noconfirm -Syu" to ok(),
+        ))
+        val session = SshHostSession(host, device, linux = true)
+        session.run(path, "refresh", emptyMap()).toList()
+        assertEquals("7.1-1", session.rows("system/package/update").single()["new-version"])
+        assertFailsWith<DeviceException> { session.run(path, "upgrade", mapOf("numbers" to "nano")).toList() }
+        session.run(path, "upgrade-all", emptyMap()).toList()
+        assertEquals(listOf("pacman --noconfirm -Syu 2>&1"), host.ran.filter { it.startsWith("pacman ") })
+        val plain = Host(listOf("for t in" to ok("pacman\n")))
+        val other = SshHostSession(plain, device, linux = true)
+        assertFailsWith<DeviceException> { other.run(path, "refresh", emptyMap()).toList() }
+        assertTrue(plain.ran.none { it.startsWith("pacman ") })
     }
 
     @Test
@@ -639,7 +687,7 @@ class LinuxAdminTest {
         session.remove(MenuPath.parse("firewall/nftables"), listOf("inet/filter/input/8", "inet/filter/input/9"))
         val guard = host.ran.single { it.startsWith("B=") }
         assertTrue("{ echo 'add table inet filter; delete table inet filter' && nft list table inet filter; } > \"\$B/rules\" && nft -c -f \"\$B/rules\"" in guard, guard)
-        assertTrue("{ nft -f \"\$1/rules\"; }" in guard && "ruleset" !in guard, guard)
+        assertTrue("( nft -f \"\$1/rules\" )" in guard && "ruleset" !in guard, guard)
 
         session.remove(MenuPath.parse("firewall/nftables/set"), listOf("inet/filter/ports", "ip/rdnat/guests"))
         assertTrue("nft list table inet filter && echo 'add table ip rdnat; delete table ip rdnat' && nft list table ip rdnat; }" in host.ran.last { it.startsWith("B=") }, "${host.ran}")
@@ -682,6 +730,9 @@ class LinuxAdminTest {
         assertEquals("saved, but not loaded at boot: iptables-persistent is not installed or not enabled", rules.message)
         assertEquals("saved, but not loaded at boot: ipset is not installed or not enabled", assertFailsWith<DeviceException> { save("firewall/ipset") }.message)
         assertEquals(emptyList(), save("firewall/ip6tables"))
+        for (command in host.ran.filter { it.startsWith("s=iptables;") || it.startsWith("s=ip6tables;") }) {
+            assertTrue(command.indexOf("DOCKER|f2b|fail2ban") in 1 until command.indexOf("mv \"\$tmp\""), command)
+        }
     }
 
     private val ipsetSave = "create blocked hash:net family inet hashsize 1024 maxelem 65536 timeout 600 bucketsize 12 initval 0x62bbba81\n" +
@@ -752,17 +803,57 @@ class LinuxAdminTest {
         val host = Host(listOf(
             "id -u" to ok("0\n"),
             "ip -j link show lo" to ok("[]"),
-            "ip -j -4 route show table all" to ok("""[{"dst":"192.0.2.0/24","dev":"eth0","gateway":"198.51.100.1","protocol":"static"}]"""),
+            "ip -j -4 route show table all" to ok("""[{"dst":"192.0.2.0/24","dev":"eth0","gateway":"198.51.100.1","protocol":"static","prefsrc":"198.51.100.2","metrics":[{"mtu":1390}]}]"""),
+            "B=\$(mktemp" to ok("4242 /tmp/networkhelm-route.Ab12Cd\n"), "true" to ok(), "kill" to ok(),
             "ip -4 route replace" to ok(),
         ))
         val session = SshHostSession(host, device, linux = true)
         val path = MenuPath.parse("ip/route")
         val id = session.rows("ip/route").single().id
         val changes = mapOf("gateway" to null)
-        val expected = "ip -4 route replace 192.0.2.0/24 dev 'eth0'"
+        val expected = "ip -4 route replace 192.0.2.0/24 dev 'eth0' src 198.51.100.2 proto static mtu 1390"
         assertEquals(expected, session.hostCommand(path, EditKind.Set, listOf(id), changes))
         session.set(path, id, changes)
-        assertEquals(expected, host.ran.last())
+        val backup = host.ran.single { it.startsWith("B=") }
+        assertTrue("ip -4 route save table 'main' exact '192.0.2.0/24'" in backup && "ip -4 route restore" in backup, backup)
+        assertTrue(host.ran.any { it.startsWith("$expected && touch ") })
+        assertTrue(host.ran.last().startsWith("kill 4242; rm "))
+        val refused = assertFailsWith<DeviceException> { session.set(path, id, mapOf("persist" to "true")) }
+        assertEquals(ErrorCategory.Unsupported, refused.category)
+    }
+
+    @Test
+    fun editingTheGatewayDoesNotFlattenMultipathOrDiscardOtherMetrics() = runTest {
+        val host = Host(listOf(
+            "ip -j link show lo" to ok("[]"),
+            "ip -j -4 route show table all" to ok("""[{"dst":"default","nexthops":[{"dev":"eth0"},{"dev":"eth1"}]},
+                {"dst":"192.0.2.0/24","dev":"eth0","metrics":[{"mtu":1390},{"advmss":1300}]},
+                {"dst":"203.0.113.0/24","dev":"eth1","protocol":"dhcp"}]"""),
+        ))
+        val session = SshHostSession(host, device, linux = true)
+        val path = MenuPath.parse("ip/route")
+        val rows = session.rows("ip/route")
+        assertEquals(3, rows.size)
+        for (row in rows) {
+            val failure = assertFailsWith<DeviceException> { session.set(path, row.id, mapOf("gateway" to "198.51.100.1")) }
+            assertEquals(ErrorCategory.Unsupported, failure.category)
+        }
+        assertTrue(host.ran.none { "route replace" in it })
+    }
+
+    @Test
+    fun aFailedRouteAddDoesNotDeleteTheRouteThatBlockedIt() = runTest {
+        val host = Host(listOf(
+            "id -u" to ok("0\n"), "B=\$(mktemp" to ok("4242 /tmp/networkhelm-route.Ab12Cd\n"),
+            "ip -6 route add" to ExecResult("", "File exists", 2), "kill" to ok(),
+        ))
+        val session = SshHostSession(host, device, linux = true)
+        val failure = assertFailsWith<DeviceException> {
+            session.add(MenuPath.parse("ipv6/route"), mapOf("dst-address" to "2001:db8::/64", "interface" to "eth0"))
+        }
+        assertEquals("File exists", failure.message)
+        assertTrue(host.ran.any { it.startsWith("ip -6 route add") && "&& touch " in it })
+        assertTrue("if [ -f \"\$1/added\" ]; then ip -6 route del" in host.ran.last(), host.ran.last())
     }
 
     @Test

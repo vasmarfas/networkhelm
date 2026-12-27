@@ -26,4 +26,5 @@ app/iosApp/Configuration/Local.xcconfig
 lab.properties
 hs_err_pid*.log
 replay_pid*.log
+~syncthing~*.tmp
 __pycache__/

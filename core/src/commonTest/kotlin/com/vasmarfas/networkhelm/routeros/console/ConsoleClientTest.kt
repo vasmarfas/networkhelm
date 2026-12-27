@@ -547,6 +547,7 @@ class ConsoleClientTest {
                 "/interface/eoip/print" in command -> """[{".id":"*1","name":"0","mtu":0,"dscp":256,"tunnel-id":0},{".id":"*2","name":"b","mtu":1400,"dscp":0,"tunnel-id":7}]"""
                 "/interface/wifi/configuration/print" in command -> """[{".id":"*1","datapath.vlan-id":0,"steering.transition-request-count":4294967295}]"""
                 "/interface/bridge/filter/print" in command -> """[{".id":"*1","vlan-id":0}]"""
+                "/interface/bridge/print" in command -> """[{".id":"*1","admin-mac":"00:00:00:00:00:00"},{".id":"*2","admin-mac":"02:00:00:00:00:01"}]"""
                 "/queue/tree/print" in command -> """[{".id":"*1","bucket-size":100}]"""
                 "/system/clock/print" in command -> """{"time":"05:52:31","gmt-offset":7200}"""
                 "/system/clock/manual/print" in command -> """{"time-zone":-12600,"dst-delta":0}"""
@@ -560,6 +561,7 @@ class ConsoleClientTest {
         )
         assertEquals(mapOf(".id" to "*1", "datapath.vlan-id" to "none", "steering.transition-request-count" to "unlimited"), rows("/interface/wifi/configuration").single())
         assertEquals("0", rows("/interface/bridge/filter").single()["vlan-id"], "a rule of the bridge matches VLAN 0")
+        assertEquals(listOf(null, "02:00:00:00:00:01"), rows("/interface/bridge").map { it["admin-mac"] })
         assertEquals("0.1", rows("/queue/tree").single()["bucket-size"])
         assertEquals("+02:00", rows("/system/clock").single()["gmt-offset"])
         assertEquals(mapOf("time-zone" to "-03:30", "dst-delta" to "+00:00"), rows("/system/clock/manual").single())

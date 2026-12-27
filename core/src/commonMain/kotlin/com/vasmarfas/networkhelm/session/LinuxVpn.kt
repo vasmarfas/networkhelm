@@ -148,19 +148,22 @@ internal suspend fun Root.masked(command: String, input: String? = null): String
 // a file written as root through its input: the old file waits beside the new one until the check has passed and comes back when it
 // fails; the new one starts as a copy of the old, so it keeps its owner and mode, or as a file of the mode given. NetworkManager that
 // cannot load a file says so and still exits with 0, so what the check printed counts as well
-internal suspend fun Root.write(path: String, text: String, check: String, mode: String = "600", failed: (String) -> Boolean = { NOT_LOADED in it }) {
+internal suspend fun Root.write(path: String, text: String, check: String, mode: String = "600", restrictOthers: Boolean = false, failed: (String) -> Boolean = { NOT_LOADED in it }) {
     val file = quote(path)
     val dir = path.substringBeforeLast('/')
     val new = quote("$dir/.${path.substringAfterLast('/')}.networkhelm-new")
     val old = quote("$dir/.${path.substringAfterLast('/')}.networkhelm-old")
+    val restrict = if (restrictOthers) " && chmod o-rwx $new" else ""
+    val written = "networkhelm-written\n"
     val result = exec(
-        "umask 077; mkdir -p ${quote(dir)} && rm -f $old $new && { [ ! -e $file ] || { cp -p $file $old && cp -p $file $new; }; } && cat > $new && " +
-            "{ [ -e $old ] || chmod $mode $new; } && mv -f $new $file || { rm -f $new; exit 1; }\n$check",
+        "umask 077; mkdir -p ${quote(dir)} && rm -f $old $new && { [ ! -e $file ] || { cp -p $file $old && cp -p $file $new$restrict; }; } && cat > $new && " +
+            "{ [ -e $old ] || chmod $mode $new; } && mv -f $new $file || { rm -f $new; exit 1; }\nprintf '$written'\n$check",
         text.trimEnd() + "\n",
     )
-    if (result.exitStatus != 0 || failed(result.output)) {
-        masked("if [ -e $old ]; then mv -f $old $file; else rm -f $file; fi")
-        throw DeviceException(ErrorCategory.Api, hidden("${result.output}\n${result.error}".trim()).ifEmpty { "exit ${result.exitStatus}" })
+    val output = result.output.removePrefix(written)
+    if (result.exitStatus != 0 || failed(output)) {
+        if (result.exitStatus == 0 || result.output.startsWith(written)) masked("if [ -e $old ]; then mv -f $old $file; else rm -f $file; fi")
+        throw DeviceException(ErrorCategory.Api, hidden("$output\n${result.error}".trim()).ifEmpty { "exit ${result.exitStatus}" })
     }
     masked("rm -f $old")
 }

@@ -104,16 +104,23 @@ private fun table(text: String): List<Map<String, String>> = when (val json = Js
     else -> emptyList()
 }
 
+private val LITERAL = setOf(
+    "invalid-before", "invalid-after", "last-logged-in", "last-logged-out", "last-link-up-time", "last-link-down-time",
+    "creation-time", "last-modified", "build-time", "next-run", "last-started",
+    "name", "comment", "identity", "description", "ssid", "source", "script", "password", "message",
+)
+
 internal fun row(json: JsonObject): Map<String, String> = buildMap {
-    for ((key, element) in json) text(element)?.let { put(key, it) }
+    for ((key, element) in json) text(element, key in LITERAL)?.let { put(key, it) }
 }
 
 // :serialize writes a time of a day or more as the date that many seconds after 1970
-internal fun text(json: JsonElement): String? = when (json) {
+internal fun text(json: JsonElement, literal: Boolean = true): String? = when (json) {
     is JsonNull -> null
-    is JsonArray -> json.joinToString(",") { text(it).orEmpty() }
+    is JsonArray -> json.joinToString(",") { text(it, literal).orEmpty() }
     is JsonObject -> json.toString()
     is JsonPrimitive -> when {
+        json.isString && literal -> json.content
         json.isString -> sinceEpoch(unmapped(json.content))
         '.' in json.content && !json.content.contains('e', ignoreCase = true) && json.content.toDoubleOrNull() != null -> json.content.trimEnd('0').trimEnd('.')
         else -> json.content

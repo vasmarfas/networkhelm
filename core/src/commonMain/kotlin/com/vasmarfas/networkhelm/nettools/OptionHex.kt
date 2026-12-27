@@ -14,8 +14,8 @@ object OptionHex {
     fun bytes(text: String): List<Int>? {
         val trimmed = text.trim()
         val digits = (if (trimmed.startsWith("0x", ignoreCase = true)) trimmed.substring(2) else trimmed).filterNot { it.isWhitespace() || it == ':' || it == '-' }
-        if (digits.isEmpty() || digits.length % 2 != 0) return null
-        return digits.chunked(2).map { it.toIntOrNull(16) ?: return null }
+        if (digits.isEmpty() || digits.length % 2 != 0 || digits.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) return null
+        return digits.chunked(2).map { it.toInt(16) }
     }
 
     fun format(bytes: List<Int>): String = "0x" + bytes.joinToString("") { it.toString(16).padStart(2, '0').uppercase() }

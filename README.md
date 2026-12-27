@@ -84,7 +84,7 @@ The app uses WebView2 on Windows, WebKit on macOS and iOS, and Android WebView o
 
 **Themes.** Modern, Legacy in the style of WinBox 3, Material with a custom or system colour, and EVA. Each has a light and a dark palette. You can also create your own theme in the editor.
 
-**Updates.** The app tells you when the router sees a new RouterOS and when a new NetworkHelm is out. The RouterOS versions window checks the saved routers and updates the selected ones. If GitHub does not answer, nothing is shown. What goes out for this is in the [privacy policy](privacy-policy.md).
+**Updates.** Click the new version in the toolbar or open About and select NetworkHelm updates. Compare versions and read the changes in the language of the app. Stable shows releases, Testing includes prereleases. Google Play can download the update in the background. Save your changes before restarting. Other stores open the product page. Direct Android and desktop builds verify the download before starting the system installer. Replace a portable copy or an AppImage manually. RouterOS has a separate window for checking and updating saved routers. See the [privacy policy](privacy-policy.md).
 
 ![Themes](.github/screenshots/themes.png)
 
@@ -134,6 +134,8 @@ The client for port 8291 is written from public descriptions of the protocol. It
 ## Building from source
 
 Gradle downloads JDK 21 for the build and the JetBrains Runtime for the desktop app by itself. Android needs the Android SDK, iOS needs a Mac with Xcode.
+
+If GitHub cannot assign a runner in CI or Release, [notify.yml](.github/workflows/notify.yml) checks the cause with [retry_runner.py](tools/release/retry_runner.py). The latest run on the branch gets up to seven attempts including the first. Only unassigned jobs and their dependent stages run again. A manual cancellation or any other failure stops automatic retries.
 
 | What | Command |
 | --- | --- |

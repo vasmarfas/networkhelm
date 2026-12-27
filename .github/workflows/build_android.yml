@@ -1,6 +1,6 @@
 name: Build Android
 
-# Release uploads the AAB to Google Play and the APK to RuStore and the GitHub release
+# Only the APK on GitHub can install updates.
 on:
   workflow_call:
     inputs:
@@ -45,26 +45,32 @@ jobs:
           APP_VERSION_NAME: ${{ inputs.version_name }}
           APP_VERSION_CODE: ${{ inputs.version_code }}
           GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
-        run: sh tools/release/gradle.sh :app:androidApp:bundleRelease :app:androidApp:assembleRelease
+        run: sh tools/release/gradle.sh :app:androidApp:bundleRelease :app:androidApp:assembleDirect :app:androidApp:assembleRustore
 
       - name: Collect artifacts
         env:
           VERSION: ${{ inputs.version_name }}
         run: |
           set -eu
-          mkdir -p out mapping
+          mkdir -p out/rustore mapping
           outputs=app/androidApp/build/outputs
           cp "$outputs"/bundle/release/*.aab "out/NetworkHelm-$VERSION.aab"
-          cp "$outputs"/apk/release/*.apk "out/NetworkHelm-$VERSION.apk"
+          cp "$outputs"/apk/direct/*.apk "out/NetworkHelm-$VERSION.apk"
+          cp "$outputs"/apk/rustore/*.apk "out/rustore/NetworkHelm-$VERSION.apk"
           if [ -f "$outputs/mapping/release/mapping.txt" ]; then
             cp "$outputs/mapping/release/mapping.txt" mapping/mapping.txt
           fi
+          for channel in direct rustore; do
+            if [ -f "$outputs/mapping/$channel/mapping.txt" ]; then
+              cp "$outputs/mapping/$channel/mapping.txt" "mapping/$channel.txt"
+            fi
+          done
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v7
         with:
           name: release-android
-          path: out/*
+          path: out/
           if-no-files-found: error
 
       - name: Upload mapping

@@ -12,8 +12,10 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SkikoComposeUiTest
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.center
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -28,6 +30,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -48,16 +51,25 @@ import com.vasmarfas.networkhelm.model.Platform
 import com.vasmarfas.networkhelm.model.ValueType
 import com.vasmarfas.networkhelm.opnsense.opnsenseCurl
 import com.vasmarfas.networkhelm.packs.MenuEntry
+import com.vasmarfas.networkhelm.packs.PackAction
+import com.vasmarfas.networkhelm.packs.PackLink
+import com.vasmarfas.networkhelm.packs.PackPath
 import com.vasmarfas.networkhelm.packs.bundledPacks
 import com.vasmarfas.networkhelm.pfsense.pfsenseCurl
+import com.vasmarfas.networkhelm.session.DeviceSession
+import com.vasmarfas.networkhelm.session.QUERY_END
+import com.vasmarfas.networkhelm.session.QUERY_PASS
 import com.vasmarfas.networkhelm.ui.kit.Copier
 import com.vasmarfas.networkhelm.ui.kit.HintHost
+import com.vasmarfas.networkhelm.ui.kit.LocalCompact
 import com.vasmarfas.networkhelm.ui.kit.TextMenus
 import com.vasmarfas.networkhelm.ui.kit.copyClipboard
 import com.vasmarfas.networkhelm.ui.kit.readText
 import com.vasmarfas.networkhelm.ui.kit.rememberCopier
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -121,6 +133,114 @@ class CopyTest {
 
     private val titles = listOf("Action", "Chain", "Protocol", "Dst. Port")
 
+    private fun SkikoComposeUiTest.ipScan(clip: FakeClipboard, compact: Boolean = false) {
+        Locale.setDefault(Locale.ENGLISH)
+        val pack = bundledPacks().getValue("tools-ip-scan.json")
+        val path = MenuPath.parse("tool/ip-scan")
+        val schema = MenuSchema(path, NodeKind.Command, emptyList(), emptyList(), listOf(Argument("interface", ValueType.Text())))
+        val tab = WindowTab("IP Scan", path, pack.paths.getValue("tool/ip-scan"), form = pack.forms.getValue("tool"))
+        tab.samples = listOf(
+            Item("", mapOf("address" to "192.0.2.20", "mac-address" to "02:00:00:00:00:20", "time" to "3", ".section" to "99")),
+            Item("", mapOf("address" to "192.0.2.10", "mac-address" to "02:00:00:00:00:10", "time" to "5")),
+        )
+        val router = FakeRouter()
+        setContent {
+            NetworkHelmTheme {
+                CompositionLocalProvider(LocalClipboard provides clip, LocalCompact provides compact) { CommandView(router, tab, schema) }
+            }
+        }
+    }
+
+    @Test
+    fun ipScanCopiesTheCellOrTheVisibleColumnsOfThePointedRow() = runDesktopComposeUiTest(1100, 700) {
+        val clip = FakeClipboard()
+        ipScan(clip)
+        val mac = "02:00:00:00:00:10"
+        assertEquals(mac, copiedBy(clip, "Copy cell", mac))
+        val text = copiedBy(clip, "Copy", "192.0.2.20")
+        assertEquals(2, text.lines().size)
+        assertEquals("192.0.2.20", cell(text, "Address"))
+        assertEquals(6, text.lines().first().split('\t').size)
+        assertEquals("192.0.2.10", cell(copiedBy(clip, "Copy as CSV", mac), "Address", ','))
+        val json = copiedBy(clip, "Copy as JSON", "192.0.2.20")
+        assertTrue("192.0.2.20" in json && ".section" !in json && "192.0.2.10" !in json, json)
+    }
+
+    @Test
+    fun ipScanCopiesTheSameAddressAfterTheOldestResultFallsOff() = runDesktopComposeUiTest(1100, 700) {
+        Locale.setDefault(Locale.ENGLISH)
+        val clip = FakeClipboard()
+        val next = CompletableDeferred<Unit>()
+        val empty = CompletableDeferred<Unit>()
+        val router = object : DeviceSession by FakeRouter() {
+            override fun run(path: MenuPath, command: String, arguments: Map<String, String>) = flow {
+                repeat(1000) { emit(Item("", mapOf("address" to "192.0.${it / 256}.${it % 256}"))) }
+                next.await()
+                emit(Item("", mapOf("address" to "192.0.3.232")))
+                empty.await()
+                emit(Item(QUERY_END, mapOf(QUERY_PASS to "1")))
+            }
+        }
+        val pack = bundledPacks().getValue("tools-ip-scan.json")
+        val path = MenuPath.parse("tool/ip-scan")
+        val schema = MenuSchema(path, NodeKind.Command, emptyList(), emptyList(), listOf(Argument("interface", ValueType.Text())))
+        val tab = WindowTab("IP Scan", path, pack.paths.getValue("tool/ip-scan"), form = pack.forms.getValue("tool"), start = true)
+        setContent { NetworkHelmTheme { CompositionLocalProvider(LocalClipboard provides clip) { CommandView(router, tab, schema) } } }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("192.0.3.230")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("192.0.3.230").performClick()
+        next.complete(Unit)
+        waitForIdle()
+        onNodeWithTag("table").performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.C) } }
+        waitUntil(timeoutMillis = 5_000) { clip.entry != null }
+        assertEquals("192.0.3.230", cell(runBlocking { clip.readText() }.orEmpty(), "Address"))
+        empty.complete(Unit)
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("0 items")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("command-count").assertTextEquals("0 items")
+    }
+
+    @Test
+    fun ipScanCopiesAllRowsInDisplayOrderEvenWithoutIds() = runDesktopComposeUiTest(1100, 700) {
+        val clip = FakeClipboard()
+        ipScan(clip)
+        onNodeWithText("Address").performClick()
+        waitUntil(timeoutMillis = 5_000) {
+            onNodeWithText("192.0.2.10").fetchSemanticsNode().boundsInRoot.top < onNodeWithText("192.0.2.20").fetchSemanticsNode().boundsInRoot.top
+        }
+        onNodeWithText("192.0.2.10").performClick()
+        onNodeWithTag("table").performKeyInput {
+            withKeyDown(Key.CtrlLeft) {
+                pressKey(Key.A)
+                pressKey(Key.C)
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { clip.entry != null }
+        val text = runBlocking { clip.readText() }.orEmpty()
+        assertEquals(listOf("Address", "192.0.2.10", "192.0.2.20"), text.lines().map { it.substringBefore('\t') })
+    }
+
+    @Test
+    fun holdingAnIpScanRowOnThePhoneOffersCopy() = runDesktopComposeUiTest(390, 750) {
+        val clip = FakeClipboard()
+        ipScan(clip, compact = true)
+        onNodeWithText("192.0.2.10").performTouchInput { down(center) }
+        mainClock.advanceTimeBy(700)
+        onNodeWithText("Copy").assertIsDisplayed()
+        onNodeWithText("192.0.2.10").performTouchInput { up() }
+        onNodeWithText("Copy").performClick()
+        waitUntil(timeoutMillis = 5_000) { clip.entry != null }
+        assertEquals("192.0.2.10", cell(runBlocking { clip.readText() }.orEmpty(), "Address"))
+
+        clip.entry = null
+        onNodeWithText("192.0.2.20").performTouchInput { click() }
+        onNodeWithText("192.0.2.20").performTouchInput { down(center) }
+        mainClock.advanceTimeBy(700)
+        onNodeWithText("192.0.2.20").performTouchInput { up() }
+        onNodeWithText("Copy").performClick()
+        waitUntil(timeoutMillis = 5_000) { clip.entry != null }
+        val text = runBlocking { clip.readText() }.orEmpty()
+        assertEquals(listOf("Address", "192.0.2.20", "192.0.2.10"), text.lines().map { it.substringBefore('\t') })
+    }
+
     @Test
     fun theMenuOfARowCopiesItInEveryForm() = runDesktopComposeUiTest(1100, 700) {
         val clip = FakeClipboard()
@@ -170,6 +290,53 @@ class CopyTest {
         onNodeWithText("Copy").performClick()
         waitUntil(timeoutMillis = 5_000) { clip.entry != null }
         assertEquals(listOf("reject", "forward", "", ""), titles.map { cell(runBlocking { clip.readText() }.orEmpty(), it) })
+    }
+
+    @Test
+    fun aReadOnlyUserCanCopyTheCommandAndOpenALinkButCannotDuplicateOrResetTheRule() = runDesktopComposeUiTest(1200, 800) {
+        Locale.setDefault(Locale.ENGLISH)
+        val clip = FakeClipboard()
+        val router = FakeRouter(mapOf(path.toString() to rules), policies = setOf("read", "test"))
+        val shown = PackPath(
+            actions = listOf(PackAction("Reset Counters", "reset-counters", selection = true)),
+            links = listOf(PackLink("Connections", "ip/firewall/connection")),
+        )
+        val counted = MenuSchema(path, NodeKind.List, emptyList(), schema.commands + "reset-counters", schema.arguments)
+        val spec = ItemSpec("Rule", path, rules.first().id, shown, null, emptyMap())
+        var opened = ""
+        setContent {
+            CompositionLocalProvider(LocalClipboard provides clip) {
+                NetworkHelmTheme { HintHost { ItemForm(router, spec, {}, {}, { error("duplicate") }, { opened = it.title }, described = counted) } }
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Copy command")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Copy").assertDoesNotExist()
+        onNodeWithText("Remove").assertDoesNotExist()
+        onNodeWithTag("action-reset-counters").assertDoesNotExist()
+        onNodeWithText("Connections").performClick()
+        assertEquals("Connections", opened)
+        onNodeWithText("Copy command").performClick()
+        waitUntil(timeoutMillis = 5_000) { clip.entry != null }
+        assertEquals("/ip firewall filter add chain=forward action=accept protocol=tcp dst-port=443 comment=web", runBlocking { clip.readText() })
+        assertTrue(router.ran.isEmpty())
+    }
+
+    @Test
+    fun anActionChecksItsOwnPolicyEvenWhenTheUserCanWrite() = runDesktopComposeUiTest(1200, 800) {
+        Locale.setDefault(Locale.ENGLISH)
+        val router = FakeRouter(mapOf(path.toString() to rules), policies = setOf("read", "write", "sniff"))
+        val shown = PackPath(actions = listOf(
+            PackAction("Start Sniffer", "start", path = "tool/sniffer"),
+            PackAction("Reset Counters", "reset-counters", selection = true),
+        ))
+        val counted = MenuSchema(path, NodeKind.List, emptyList(), schema.commands + "reset-counters", schema.arguments)
+        val spec = ItemSpec("Rule", path, rules.last().id, shown, null, emptyMap())
+        setContent { NetworkHelmTheme { ItemForm(router, spec, {}, {}, {}, {}, described = counted) } }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("action-reset-counters")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("action-start").assertDoesNotExist()
+        onNodeWithTag("action-reset-counters").performClick()
+        waitUntil(timeoutMillis = 5_000) { router.ran.isNotEmpty() }
+        assertEquals("ip/firewall/filter/reset-counters" to mapOf("numbers" to rules.last().id), router.ran.single())
     }
 
     @Test

@@ -127,7 +127,7 @@ class LinuxProxyDanteTest {
     fun aFileDantedRefusesComesBackWithItsWords() = runTest {
         val refused = "Nov 17 22:34:57 (1794954897.629483) danted[14784]: error: /etc/danted.conf: problem on line 15 near token \"no\": syntax error.  " +
             "Please see the Dante manual for more information"
-        val host = host("umask 077; mkdir -p" to ExecResult(refused, "", 1))
+        val host = host("umask 077; mkdir -p" to ExecResult("networkhelm-written\n$refused", "", 1))
         val error = assertFailsWith<DeviceException> { SshHostSession(host, device, linux = true).set(MenuPath.parse("proxy/dante"), "dante", mapOf("socksmethod" to "username none")) }
         assertTrue("problem on line 15 near token" in error.message.orEmpty(), error.message)
         assertTrue(host.ran.any { it.startsWith("if [ -e ") }, "the old file comes back: ${host.ran}")
@@ -139,6 +139,7 @@ class LinuxProxyDanteTest {
         assertEquals("carol", SshHostSession(host, device, linux = true).add(user, mapOf("name" to "carol", "password" to "rd-test-carol")))
         assertEquals("rd-test-carol\n", host.given.single())
         assertTrue(host.ran.any { it.startsWith("u='carol'") && "-c networkhelm-socks" in it && "chpasswd" in it }, "${host.ran}")
+        assertTrue(host.ran.single { it.startsWith("u='carol'") }.substringAfter("chpasswd ||").contains("userdel"))
         assertTrue(host.sent.none { "rd-test-carol" in it }, "${host.sent}")
     }
 }

@@ -66,6 +66,26 @@ class ReturnTest {
     }
 
     @Test
+    fun lteItemStopsPollingInTheBackgroundAndResumesOnReturn() = runDesktopComposeUiTest(1000, 620) {
+        val row = Item("*9", mapOf("name" to "lte1", "type" to "lte"))
+        val router = FakeRouter(mapOf(LTE.toString() to listOf(row)), output = mapOf(LTE_MONITOR to listOf(Item("", mapOf("status" to "connected")))))
+        val sight = Sight().apply { registry.currentState = Lifecycle.State.RESUMED }
+        val storage = MemoryStorage()
+        val tab = RouterTab(router, "192.0.2.1", bundledPacks().values, storage, TableLayouts(storage))
+        setContent { CompositionLocalProvider(LocalLifecycleOwner provides sight) { NetworkHelmTheme(dark = true) { MainScreen(tab, onDisconnect = {}) } } }
+        tab.openItem("LTE", LTE, row.id, name = "lte1", listed = row.values)
+        fun readings() = router.ran.count { it.first == LTE_MONITOR }
+        waitUntil(timeoutMillis = 5_000) { readings() > 0 }
+        sight.registry.currentState = Lifecycle.State.CREATED
+        waitForIdle()
+        val before = readings()
+        mainClock.advanceTimeBy(6_000)
+        assertEquals(before, readings())
+        sight.registry.currentState = Lifecycle.State.RESUMED
+        waitUntil(timeoutMillis = 5_000) { readings() > before }
+    }
+
+    @Test
     fun aListThatLostTheConnectionOutOfSightIsReadAgainWhenTheAppIsBack() = runDesktopComposeUiTest(1000, 620) {
         returned("Firewall", "ip/firewall/filter", listOf(Item("*1", mapOf("chain" to "input", "action" to "drop"))), "drop")
     }

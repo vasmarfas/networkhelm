@@ -3,6 +3,8 @@ package com.vasmarfas.networkhelm.routeros.api
 import com.vasmarfas.networkhelm.model.DeviceException
 import com.vasmarfas.networkhelm.model.ErrorCategory
 import com.vasmarfas.networkhelm.model.ValueType
+import com.vasmarfas.networkhelm.session.QUERY_END
+import com.vasmarfas.networkhelm.session.QUERY_PASS
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
@@ -57,11 +59,21 @@ private fun snapshots(words: List<String>, call: suspend (List<String>) -> List<
 
 private fun timed(words: List<String>, seconds: Long, call: suspend (List<String>) -> List<Map<String, String>>): Flow<ApiReply>? {
     val given = words.firstOrNull { it.startsWith(DURATION) }
-    val limit = given?.let { micros(it.removePrefix(DURATION))?.div(1_000_000) ?: return null }?.takeIf { it > 0 }?.let { (it + seconds - 1) / seconds }
-    val asked = words.filter { it != given } + "$DURATION$seconds"
+    val limit = given?.let { micros(it.removePrefix(DURATION)) ?: return null }?.takeIf { it > 0 }
+    val step = seconds * 1_000_000
+    val arguments = words.filterNot { it.startsWith(DURATION) }
+    val asked = arguments + "$DURATION$seconds"
     return flow {
         var round = 0
-        while (limit == null || round < limit) emitTable(afterTheLastRun(asked, call), round++)
+        var left = limit
+        while (left == null || left >= step) {
+            emitTable(afterTheLastRun(asked, call), round++)
+            left = left?.minus(step)
+        }
+        if (left > 0) {
+            val last = if (left % 1_000_000 == 0L) (left / 1_000_000).toString() else routerTime(left)
+            emitTable(afterTheLastRun(arguments + "$DURATION$last", call), round)
+        }
     }
 }
 
@@ -69,8 +81,14 @@ private fun timed(words: List<String>, seconds: Long, call: suspend (List<String
 private fun scans(words: List<String>, call: suspend (List<String>) -> List<Map<String, String>>) = flow {
     var seconds = FIRST_SCAN
     var round = 0
+    var shown = false
     while (true) {
-        emitTable(afterTheLastRun(words + "$DURATION$seconds", call), round++)
+        val rows = afterTheLastRun(words + "$DURATION$seconds", call)
+        if (shown && rows.isEmpty()) {
+            emit(ApiReply("!re", mapOf(".id" to QUERY_END, QUERY_PASS to round.toString()), null))
+        } else emitTable(rows, round)
+        shown = rows.isNotEmpty()
+        round++
         seconds = minOf(seconds * 2, LONGEST_SCAN)
     }
 }

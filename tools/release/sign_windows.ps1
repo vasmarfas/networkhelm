@@ -21,6 +21,10 @@ function Test-NetworkHelmSignature([string] $Path) {
 }
 
 $targets = @($Launcher)
+if (!$Package) {
+    $hostPath = Join-Path (Split-Path -Parent $Launcher) 'app/resources/luci/LuciWeb.exe'
+    if (Test-Path -LiteralPath $hostPath) { $targets += $hostPath }
+}
 if ($Package) {
     $zip = [IO.Compression.ZipFile]::OpenRead("$Package-portable.zip")
     try {

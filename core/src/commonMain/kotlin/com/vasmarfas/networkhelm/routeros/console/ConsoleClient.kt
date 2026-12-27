@@ -528,7 +528,10 @@ class ConsoleClient internal constructor(
         // get of RouterOS 6 gives a decimal number as it is
         val fields = (if (dialect == Dialect.Classic) emptyMap() else scales.value[menu].orEmpty()) + SCALES[menu].orEmpty()
         fun own(name: String, value: String) = fields[name]?.let { scale -> unscaled(value, scale) } ?: word(menu, name, value)
-        return rows.map { row -> if (row.all { (name, value) -> own(name, value) == null }) row else row.mapValues { (name, value) -> own(name, value) ?: value } }
+        return rows.map { raw ->
+            val row = if (menu == "/interface/bridge" && raw["admin-mac"] == "00:00:00:00:00:00") raw - "admin-mac" else raw
+            if (row.all { (name, value) -> own(name, value) == null }) row else row.mapValues { (name, value) -> own(name, value) ?: value }
+        }
     }
 
     private fun asked(call: ConsoleCall, rows: List<Map<String, String>>) =

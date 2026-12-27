@@ -28,7 +28,9 @@ If you select a local command line client, it receives the request and uses its 
 
 ## Check for a new version
 
-The desktop and Android apps ask GitHub (`api.github.com`) for the list of releases of the project when they start. The request carries no data about you or your routers. GitHub sees your IP address and the version of the app in the `User-Agent` header, as any web server would, and handles them under its own privacy policy. If a newer release exists, the toolbar shows a button that opens its page in your browser. With no answer, nothing is shown. The app downloads and installs nothing by itself. The iOS app, whose updates come through the store, and the browser version make no such request. The check is switched off in Settings under "Check for new versions of NetworkHelm". With the setting off the app makes no request at all at start.
+NetworkHelm requests the public list of releases and their notes from GitHub (`api.github.com`) at startup. Turn off "Check for new versions of NetworkHelm" in Settings to skip the startup request. Opening the update dialog can still request the list. The check sends no router or account details. GitHub sees the IP address and the client user agent, which may include the app version. The language and release channel are selected locally.
+
+Downloads only start on request. Android and desktop builds distributed directly can fetch the selected installer from GitHub and its release asset servers. The app verifies the size and SHA-256 digest before handing the file to the system. The Google Play build also checks availability through the Play In-App Updates API and can start the store's update flow. Other store builds open their product page. Opening the release page or a store link connects to that service under its own privacy policy.
 
 The notice about a newer RouterOS comes from the router: the app reads the update state that the router keeps (`/system/package/update`) over the connection you opened. The notice does not ask MikroTik's servers.
 

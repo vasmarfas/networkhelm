@@ -162,8 +162,8 @@ internal fun DemoBuilder.interfacesDemo() {
             *interfacesStatus(null, 0, 0, 0, 0),
         )
         row(
-            "name=lte1", "type=lte", "mtu=1500", "mac-address=00:00:5E:00:53:48", "running=false", "disabled=true", "slave=false", "comment=USB modem, backup uplink",
-            *interfacesStatus(null, 0, 0, 0, 0),
+            "name=lte1", "type=lte", "mtu=1500", "mac-address=00:00:5E:00:53:48", "running=true", "disabled=false", "slave=false", "comment=USB modem, backup uplink",
+            *interfacesStatus("2026-10-27 21:14:08", 1_608_352, 4_930_112, 6_551, 10_405),
         )
         row(
             "name=pppoe-out1", "type=pppoe-out", "mtu=1480", "actual-mtu=1480", "running=false", "disabled=true", "slave=false", "comment=spare provider login",
@@ -367,9 +367,24 @@ internal fun DemoBuilder.interfacesDemo() {
     list("interface/lte") {
         row(
             "name=lte1", "type=lte", "mtu=1500", "mac-address=00:00:5E:00:53:48", "apn-profiles=default", "pin=", "network-mode=lte,3g", "allow-roaming=false", "band=", "modem-init=",
-            "running=false", "disabled=true", "comment=USB modem, backup uplink",
+            "running=true", "disabled=false", "comment=USB modem, backup uplink",
         )
     }
+    list("interface/lte/apn") {
+        row(
+            "name=default", "apn=internet", "use-network-apn=true", "ip-type=ipv4-ipv6", "add-default-route=true",
+            "default-route-distance=2", "use-peer-dns=true", "passthrough-interface=none",
+        )
+    }
+    command("interface/lte/monitor", text("numbers"), run = { arguments ->
+        flow {
+            emit(Item("", mapOf(
+                "name" to arguments["numbers"].orEmpty(), "status" to "connected", "current-operator" to "Demo Mobile", "data-class" to "LTE",
+                "primary-band" to "B20@10MHz", "rsrp" to "-93", "rsrq" to "-9", "sinr" to "16", "rssi" to "-68",
+                "session-uptime" to "1h12m38s", "current-cellid" to "23456789", "phy-cellid" to "147",
+            )))
+        }
+    })
     list("interface/pppoe-client") {
         row(
             "name=pppoe-out1", "type=pppoe-out", "interface=ether1", "user=demo-user", "password=demo-pass", "service-name=", "ac-name=", "profile=default-encryption", "max-mtu=auto", "max-mru=auto",

@@ -40,11 +40,10 @@ class LinuxGuardShellTest {
             setExecutable(true)
         }
 
-        // until the guard has put the file back and thrown its copy away
         fun awaitGuard() {
             val end = System.nanoTime() + 10_000_000_000
-            while (kept().isNotEmpty()) {
-                check(System.nanoTime() < end) { "the guard did not put the file back in 10 s" }
+            while (kept().none { File(it, "restored").exists() || File(it, "failed").exists() }) {
+                check(System.nanoTime() < end) { "the guard did not finish in 10 s" }
                 Thread.sleep(20)
             }
         }
@@ -54,7 +53,9 @@ class LinuxGuardShellTest {
         override suspend fun exec(command: String, input: String): ExecResult {
             if (command == "id -u") return ExecResult("0\n", "", 0)
             val local = command.replace("/tmp/networkhelm-", "./networkhelm-").replace("/etc/", "etc/").replace("sleep 60", "sleep $wait")
-            val process = ProcessBuilder(sh, "-c", "PATH=.:/usr/bin:/bin; $local").directory(directory).start()
+            val script = Files.createTempFile(directory.toPath(), "command", ".sh").toFile()
+            script.writeText("PATH=.:/usr/bin:/bin\n$local\n")
+            val process = ProcessBuilder(sh, script.name).directory(directory).start()
             process.outputStream.use { it.write(input.encodeToByteArray()) }
             val output = process.inputStream.bufferedReader().use { it.readText() }
             return ExecResult(output.replace("./networkhelm-", "/tmp/networkhelm-"), process.errorStream.bufferedReader().use { it.readText() }, process.waitFor())
@@ -71,6 +72,26 @@ class LinuxGuardShellTest {
     private val backup = LinuxGuard.Backup("vpn", "if [ -e wg0.conf ]; then cp -p wg0.conf \"\$B/0\"; fi", "if [ -e \"\$1/0\" ]; then cp -p \"\$1/0\" wg0.conf; else rm -f wg0.conf; fi")
 
     private fun guard(host: Host, login: (suspend () -> Unit)? = null) = LinuxGuard(host, Root(host, null), login)
+
+    @Test
+    fun aFailedBackupDoesNotReplaceTheOriginalWithAPartialCopy() = runTest {
+        val host = Host("1")
+        host.script("cp", "echo partial > \"$3\"; exit 1")
+        assertFailsWith<DeviceException> { Root(host, null).write("./wg0.conf", "changed", "true") }
+        assertEquals(OLD, host.conf.readText())
+    }
+
+    @Test
+    fun aRefusedFileRestoresTheOriginalAndAPrivateWriteClosesPublicRead() = runTest {
+        val host = Host("1")
+        val root = Root(host, null)
+        assertFailsWith<DeviceException> { root.write("./wg0.conf", "bad", "exit 1") }
+        assertEquals(OLD, host.conf.readText())
+        root.masked("chmod 644 ./wg0.conf")
+        root.write("./wg0.conf", "private", "true", restrictOthers = true)
+        assertEquals("private\n", host.conf.readText())
+        if (File.separatorChar == '/') assertEquals("---", root.masked("ls -l ./wg0.conf").substring(7, 10))
+    }
 
     // the host lets a new login in before the first change and none after it
     private fun refused(host: Host): SshHostSession {
@@ -102,6 +123,23 @@ class LinuxGuardShellTest {
             }
         }
         assertEquals(OLD, host.conf.readText())
+    }
+
+    @Test
+    fun whenTheTimerCannotRestoreTheFilesItKeepsTheCopyAndDoesNotRunTwice() = runTest {
+        val host = Host("0.1")
+        val broken = LinuxGuard.Backup("vpn", backup.save, "echo tried >> attempts; echo 'restore refused' >&2; false")
+        val error = assertFailsWith<DeviceException> {
+            guard(host).guarded(broken) {
+                host.conf.writeText(NEW)
+                host.awaitGuard()
+            }
+        }
+        val saved = host.kept().single()
+        assertTrue(saved.name in error.message.orEmpty())
+        assertTrue("restore refused" in error.message.orEmpty())
+        assertEquals(OLD, File(saved, "0").readText())
+        assertEquals(listOf("tried"), File(host.directory, "attempts").readLines())
     }
 
     @Test
@@ -234,10 +272,10 @@ class LinuxGuardShellTest {
         fun rule(family: String, network: String) = "public rich-rule=rule family=$family source address=$network masquerade"
 
         nat.set("firewalld", "wg.home", listOf("10.9.0.0/24", "fd09::1/64"), listOf("500/udp", "esp"), on = true)
-        val service = "service/networkhelm-nat-wg_home"
+        val service = "service/networkhelm-nat-wg_2ehome"
         assertEquals(
             listOf(
-                "trusted interface=wg.home", "$service port=500/udp", "$service protocol=esp", "public service=networkhelm-nat-wg_home", "$service short=networkhelm-nat-wg.home", "$service description=public 10.9.0.0/24 fd09::1/64",
+                "trusted interface=wg.home", "$service port=500/udp", "$service protocol=esp", "public service=networkhelm-nat-wg_2ehome", "$service short=networkhelm-nat-wg.home", "$service description=public 10.9.0.0/24 fd09::1/64",
                 rule("ipv4", "10.9.0.0/24"), rule("ipv6", "fd09::1/64"),
             ),
             kept(),
@@ -250,6 +288,36 @@ class LinuxGuardShellTest {
         File(host.directory, "etc/firewalld/services").mkdir()
         File(host.directory, "etc/firewalld/services/networkhelm-nat-wg_home.xml").writeText("<service>\n  <short>networkhelm-nat-wg.home</short>\n  <description>public 10.9.0.0/24</description>\n</service>\n")
         assertEquals("--nh-nat-- networkhelm-nat-wg.home\n", host.exec(NAT_STATE).output)
+    }
+
+    @Test
+    fun serviceNamesThatUsedToCollideOnlyTakeAwayTheirOwnRules() = runTest {
+        val host = firewalld()
+        val nat = LinuxVpnNat(Root(host, null), { setOf("firewall-cmd") }, guard(host))
+        val kept = File(host.directory, "etc/firewalld/kept")
+        val older = "networkhelm-nat-wg_1"
+        val rule = "public rich-rule=rule family=ipv4 source address=10.9.0.0/24 masquerade"
+        kept.appendText("trusted interface=wg.1\npublic service=$older\nservice/$older short=networkhelm-nat-wg.1\nservice/$older description=public 10.9.0.0/24\n$rule\n")
+        nat.set("firewalld", "wg_1", listOf("10.10.0.0/24"), emptyList(), on = true)
+        assertTrue(rule in kept.readLines())
+        assertTrue("public service=$older" in kept.readLines())
+        nat.set("firewalld", "wg.1", emptyList(), emptyList(), on = false)
+        assertFalse(rule in kept.readLines())
+        assertTrue("public service=networkhelm-nat-wg_5f1" in kept.readLines())
+        nat.set("firewalld", "wg_1", emptyList(), emptyList(), on = false)
+        assertEquals(KEPT, kept.readLines())
+    }
+
+    @Test
+    fun anUnlabelledPortRuleWithAnAmbiguousNameIsLeftAlone() = runTest {
+        val host = firewalld()
+        val nat = LinuxVpnNat(Root(host, null), { setOf("firewall-cmd") }, guard(host))
+        val kept = File(host.directory, "etc/firewalld/kept")
+        val old = "public service=networkhelm-port-wg_1"
+        kept.appendText("$old\n")
+        val error = assertFailsWith<DeviceException> { nat.open("wg.1", listOf("51820/udp")) }
+        assertTrue("networkhelm-port-wg_1" in error.message.orEmpty())
+        assertEquals(KEPT + old, kept.readLines())
     }
 
     private companion object {
@@ -266,6 +334,8 @@ class LinuxGuardShellTest {
                 entry=${word#--*-}
                 case $word in
                     --permanent) list=etc/firewalld/kept ;;
+                    --state) echo running ;;
+                    --info-service=*) grep -qF "service=${word#*=}" $list || exit 101 ;;
                     --zone=*) zone=${word#*=} ;;
                     --reload) cp etc/firewalld/kept now ;;
                     --set-target=*) ;;
@@ -275,6 +345,7 @@ class LinuxGuardShellTest {
                     --get-zones) echo drop public trusted ;;
                     --get-default-zone) echo public ;;
                     --get-description) sed -n "s|^$zone description=||p" $list ;;
+                    --get-short) sed -n "s|^$zone short=||p" $list ;;
                     --set-*) echo "$zone $entry" >> $list ;;
                     --list-all-zones) for zone in drop public; do
                         echo "$zone (active)"

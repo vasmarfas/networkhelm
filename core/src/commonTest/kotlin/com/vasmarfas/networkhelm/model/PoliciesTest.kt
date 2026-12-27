@@ -15,6 +15,8 @@ class PoliciesTest {
         assertEquals(listOf("test", "sniff"), user().lacks(MenuPath.parse("tool/torch")))
         assertEquals(listOf("test"), user("sniff").lacks(MenuPath.parse("tool/torch")))
         assertEquals(emptyList(), user("test", "sniff").lacks(MenuPath.parse("tool/torch")))
+        assertEquals(listOf("test"), user("sniff").lacks(MenuPath.parse("tool/speed-test")))
+        assertEquals(emptyList(), user("test").lacks(MenuPath.parse("tool/speed-test")))
         assertEquals(listOf("reboot"), user("test").lacks(MenuPath.parse("system/reboot")))
         assertEquals(listOf("policy"), user().lacks(MenuPath.parse("user/group")))
         assertEquals(emptyList(), user().lacks(MenuPath.parse("tool/sniffer")), "the settings of the sniffer change with write")

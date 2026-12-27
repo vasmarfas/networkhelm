@@ -31,6 +31,7 @@ import com.vasmarfas.networkhelm.ui.connect.GatewayAnswer
 import com.vasmarfas.networkhelm.ui.connect.GatewayAway
 import com.vasmarfas.networkhelm.ui.connect.GatewayLogin
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
+import com.vasmarfas.networkhelm.update.fetchReleaseList
 import eu.anifantakis.lib.ksafe.KSafe
 import kotlinx.browser.localStorage
 import kotlinx.browser.window
@@ -114,7 +115,7 @@ fun WebApp() {
                     start()
                 }
             }
-            BrowserSession(remember(opened) { gatewayServices(opened) })
+            BrowserSession(remember(opened) { gatewayServices(opened, ::browserReleases) })
         }
         away -> NetworkHelmTheme { GatewayAway() }
         login != null -> NetworkHelmTheme {
@@ -130,6 +131,13 @@ fun WebApp() {
 
 private const val RETRY_MILLIS = 2_000L
 private const val ANSWER_MILLIS = 10_000L
+
+// the JS engine reports a rejected fetch as Error, outside the Exception hierarchy
+private suspend fun browserReleases(): String? = try {
+    fetchReleaseList()
+} catch (e: Error) {
+    throw DeviceException(ErrorCategory.ConnectionLost, e.message.orEmpty(), e)
+}
 
 private sealed interface Served {
     data object Session : Served
@@ -174,6 +182,7 @@ private suspend fun routerServices(): Services {
         scan = null,
         syncLock = null,
         pageRouter = local,
+        releases = ::browserReleases,
         connectOpenWrt = { login, _ ->
             if (login.host != host || login.port != port || login.protocol != protocol.openWrt) {
                 throw DeviceException(ErrorCategory.Unsupported, "this page reaches only $host, the router that served it")
@@ -191,7 +200,7 @@ private suspend fun standaloneServices(): Services {
     val saved = SavedRouters(storage).also { it.load() }
     if (saved.failure == null) seedDemoRouters(storage, saved)
     // passwords and the keys of synchronisation lie in localStorage under a WebCrypto key that never leaves IndexedDB
-    return Services(storage, BrowserTrust(), neighbors = null, secrets = KSafeSecrets(KSafe(fileName = "routers")), scan = null, standalone = true).withDemo()
+    return Services(storage, BrowserTrust(), neighbors = null, secrets = KSafeSecrets(KSafe(fileName = "routers")), scan = null, standalone = true, releases = ::browserReleases).withDemo()
 }
 
 private class BrowserStorage : Storage {
@@ -209,13 +218,14 @@ private class FetchUbusWeb : UbusWeb {
 
     override fun lines(target: String, headers: Map<String, String>): Flow<String> = flow {
         val asked = Headers().apply { headers.forEach { (name, value) -> append(name, value) } }
-        val response = window.fetch(target, requestInit(null, asked, null)).answer()
-        val status = response.status.toInt()
-        if (status != 200) throw DeviceException(if (status == 401 || status == 403) ErrorCategory.PermissionDenied else ErrorCategory.Api, "HTTP $status on $target")
-        val reader = reader(response)
-        val decoder = decoder()
-        val pending = StringBuilder()
+        val controller = AbortController()
         try {
+            val response = window.fetch(target, requestInit(null, asked, null, controller)).answer()
+            val status = response.status.toInt()
+            if (status != 200) throw DeviceException(if (status == 401 || status == 403) ErrorCategory.PermissionDenied else ErrorCategory.Api, "HTTP $status on $target")
+            val reader = reader(response)
+            val decoder = decoder()
+            val pending = StringBuilder()
             while (true) {
                 val chunk = read(reader).answer()
                 if (done(chunk)) break
@@ -228,7 +238,7 @@ private class FetchUbusWeb : UbusWeb {
                 }
             }
         } finally {
-            cancel(reader)
+            controller.abort()
         }
     }
 }
@@ -254,11 +264,13 @@ private fun decoder(): JsAny = js("new TextDecoder()")
 
 private fun decode(decoder: JsAny, chunk: JsAny): String = js("decoder.decode(chunk.value, { stream: true })")
 
-private fun cancel(reader: JsAny): Unit = js("{ reader.cancel(); }")
+private external class AbortController : JsAny {
+    fun abort()
+}
 
 // RequestInit() hands omitted members to fetch as null, which rejects a null cache or mode
-private fun requestInit(method: String?, headers: Headers?, body: String?): RequestInit =
-    js("({ method: method == null ? undefined : method, headers: headers == null ? undefined : headers, body: body == null ? undefined : body })")
+private fun requestInit(method: String?, headers: Headers?, body: String?, controller: AbortController? = null): RequestInit =
+    js("({ method: method == null ? undefined : method, headers: headers == null ? undefined : headers, body: body == null ? undefined : body, signal: controller == null ? undefined : controller.signal })")
 
 private suspend fun logIn(user: String, password: String, code: String): GatewayAnswer = try {
     val body = json.encodeToString(LoginForm.serializer(), LoginForm(user, password, code))

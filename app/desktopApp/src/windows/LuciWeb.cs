@@ -1,10 +1,15 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+
+[assembly: AssemblyTitle("NetworkHelm LuCI WebView2 host")]
+[assembly: AssemblyProduct("NetworkHelm")]
+[assembly: AssemblyDescription("Displays OpenWrt service pages in NetworkHelm windows")]
 
 sealed class LuciWeb : Form {
     [StructLayout(LayoutKind.Sequential)]
@@ -30,9 +35,10 @@ sealed class LuciWeb : Form {
     [STAThread]
     static int Main(string[] args) {
         long handle;
-        uint pid;
+        uint pid, owner;
         Uri url;
         if (args.Length != 2 || !long.TryParse(args[0], out handle) || !uint.TryParse(args[1], out pid) ||
+            handle == 0 || GetWindowThreadProcessId(new IntPtr(handle), out owner) == 0 || owner != pid ||
             !Uri.TryCreate(Console.ReadLine(), UriKind.Absolute, out url) || url.UserInfo.Length != 0 ||
             (url.Scheme != "https" && url.Scheme != "http") ||
             !(url.AbsolutePath.StartsWith("/cgi-bin/luci/", StringComparison.Ordinal) || url.AbsolutePath == "/" || url.AbsolutePath == "/ui/"))

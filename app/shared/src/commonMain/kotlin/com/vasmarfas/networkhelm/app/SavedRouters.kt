@@ -24,6 +24,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -55,7 +56,10 @@ fun folderOf(group: String): String = group.split('/').map { it.trim() }.filter 
 class SavedRouters(private val storage: Storage, clock: HlcClock = HlcClock()) {
     private val list = MutableStateFlow<List<SavedRouter>>(emptyList())
     val routers: StateFlow<List<SavedRouter>> = list.asStateFlow()
-    val records = FileRecords(storage, FILE, "router", clock)
+    // older clients saw a tombstone in place of a switch. Its replacement needs a fresh stamp on every field.
+    val records = FileRecords(storage, FILE, "router", clock) { before, after ->
+        before["protocol"] == JsonPrimitive(Access.SwOs.name) && before["protocol"] != after["protocol"]
+    }
 
     // an edit of the user and the routers of other devices go into the file one after the other
     private val lock = Mutex()

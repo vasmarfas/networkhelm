@@ -138,6 +138,7 @@ import com.vasmarfas.networkhelm.packs.withDefaults
 import com.vasmarfas.networkhelm.packs.withRadios
 import com.vasmarfas.networkhelm.routeros.schema.earlyTables
 import com.vasmarfas.networkhelm.routeros.schema.label
+import com.vasmarfas.networkhelm.session.ConnectionPage
 import com.vasmarfas.networkhelm.session.DeviceSession
 import com.vasmarfas.networkhelm.session.atMostEvery
 import com.vasmarfas.networkhelm.session.onTheSecond
@@ -176,6 +177,7 @@ import com.vasmarfas.networkhelm.ui.kit.copyClipboard
 import com.vasmarfas.networkhelm.ui.kit.dialogPanel
 import com.vasmarfas.networkhelm.ui.kit.fadedEdges
 import com.vasmarfas.networkhelm.ui.kit.hand
+import com.vasmarfas.networkhelm.ui.kit.isShiftInsert
 import com.vasmarfas.networkhelm.ui.kit.readText
 import com.vasmarfas.networkhelm.ui.kit.rememberCopier
 import com.vasmarfas.networkhelm.ui.kit.scrim
@@ -184,6 +186,7 @@ import com.vasmarfas.networkhelm.ui.log.isLog
 import com.vasmarfas.networkhelm.ui.table.CommentMode
 import com.vasmarfas.networkhelm.ui.table.DataTable
 import com.vasmarfas.networkhelm.ui.table.FilterBar
+import com.vasmarfas.networkhelm.ui.table.FilterField
 import com.vasmarfas.networkhelm.ui.table.FilterLine
 import com.vasmarfas.networkhelm.ui.table.RowTone
 import com.vasmarfas.networkhelm.ui.table.SavedSort
@@ -212,6 +215,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
@@ -253,6 +257,8 @@ import networkhelm.app.shared.generated.resources.list_do_not_ask
 import networkhelm.app.shared.generated.resources.list_empty
 import networkhelm.app.shared.generated.resources.list_enable
 import networkhelm.app.shared.generated.resources.list_find
+import networkhelm.app.shared.generated.resources.connections_install
+import networkhelm.app.shared.generated.resources.connections_find_page
 import networkhelm.app.shared.generated.resources.list_find_next
 import networkhelm.app.shared.generated.resources.list_find_previous
 import networkhelm.app.shared.generated.resources.list_items
@@ -378,7 +384,8 @@ private fun PathView(
     val radios = tab.shown?.radios.orEmpty()
     val early = describing && tab.shown == null && path.segments.firstOrNull() == NATIVE_PATHS
     // the final menu replaces the preview tabs while the first page is already on screen
-    val opening = remember(session, path, tab.shown?.where) { window.takeRead(session, tab) }
+    val revision = recall?.revision
+    val opening = remember(session, path, tab.shown?.where, revision) { window.takeRead(session, tab) }
     if (opening != null) DisposableEffect(opening) {
         onDispose { opening.cancel() }
     }
@@ -388,7 +395,7 @@ private fun PathView(
         }
     }
     // the descriptions of the router may bring an open window another pack, and the menu is described as the pack says
-    val described by produceState<Described?>(initial, session, path, tab.shown?.native?.handler, defaults, combos, radios, early) {
+    val described by produceState<Described?>(initial, session, path, tab.shown?.native?.handler, defaults, combos, radios, early, revision) {
         value = try {
             // read the rows before asking the console for the syntax of every field
             if (value == null && session.device.platform == Platform.RouterOs &&
@@ -607,13 +614,18 @@ private fun ListView(
     // RouterOS keeps the bare path its layouts were saved under
     val platform = session.device.platform
     val name = if (platform == Platform.RouterOs) path.toString() else "${platform.packName}:$path"
+    val revision = tab.recall?.revision
     var refresh by remember { mutableIntStateOf(0) }
-    val filter = remember(pack?.where) {
-        pack?.where?.takeIf { it.isNotEmpty() }?.map { (property, values) -> Filter.Or(values.map { Filter.Equals(property, it) }) }?.let(Filter::And)
+    val connections = platform == Platform.Ssh && path == ConnectionPage.path
+    var page by remember(session, path) { mutableStateOf(ConnectionPage()) }
+    val filter = remember(connections, pack?.where, page) {
+        if (connections && (page.index > 0 || page.search.isNotEmpty())) page.filter()
+        else pack?.where?.takeIf { it.isNotEmpty() }?.map { (property, values) -> Filter.Or(values.map { Filter.Equals(property, it) }) }?.let(Filter::And)
     }
     val fixed = pack?.where.orEmpty().filterValues { it.size == 1 }.mapValues { it.value.single() }
     var paused by remember(path) { mutableStateOf(false) }
-    var problem by remember(session, path, filter) { mutableStateOf<String?>(null) }
+    val onScreen = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
+    var problem by remember(session, path, filter, revision) { mutableStateOf<String?>(null) }
     val up = remember(session) { session.link }.collectAsState(LinkState.Up).value == LinkState.Up
     LaunchedEffect(up) {
         if (up && problem == LINK_LOST) {
@@ -621,17 +633,17 @@ private fun ListView(
             refresh++
         }
     }
-    val recall = tab.recall
+    val recall = tab.recall.takeUnless { connections }
     val recalled = remember(name, filter) { "$name|$filter" }
     val sourcePath = remember(name) { relatedPath(name) }
     val started = opening?.takeIf { refresh == 0 && filter == null }
-    val timer = remember(session, recalled, refresh) { started?.timer ?: TableTimer(recall?.age(recalled)) }
+    val timer = remember(session, recalled, refresh, revision) { started?.timer ?: TableTimer(recall?.age(recalled)) }
     var tool by remember(name) { mutableStateOf<TableTool?>(null) }
     var frozen by remember(name, filter) { mutableStateOf<List<Item>?>(null) }
     // a watch that broke off sends no more rows, whatever it had sent before
-    var failed by remember(session, path, filter, refresh) { mutableStateOf(false) }
-    var lost by remember(session, path, filter, refresh) { mutableStateOf(false) }
-    val received = key(session, path, filter, refresh, started) {
+    var failed by remember(session, path, filter, refresh, revision) { mutableStateOf(false) }
+    var lost by remember(session, path, filter, refresh, revision) { mutableStateOf(false) }
+    val received = key(session, path, filter, refresh, revision, started) {
         val source = remember {
             val rows = started?.rows ?: session.watch(path, filter).onEach(timer::record).tableRows(150.milliseconds).flowOn(Dispatchers.Default)
             rows.catch {
@@ -641,12 +653,17 @@ private fun ListView(
                 lost = it is DeviceException && it.category == ErrorCategory.ConnectionLost && it.message != LINK_LOST
             }
         }
-        val web = LocalWebShown.current
-        produceState(started?.initial, source, web) {
-            if (!web) source.collect { value = it }
+        val visible = !LocalWebShown.current && (!connections || onScreen)
+        val once = connections && paused
+        produceState(started?.initial, source, visible, once) {
+            if (!visible || once && value != null) return@produceState
+            (if (once) source.take(1) else source).collect { value = it }
         }.value
     }
-    val current = key(session, recalled, refresh) { received.heldWhile(paused && received != null) }
+    val current = key(session, recalled, refresh, revision) { received.heldWhile(paused && received != null) }
+    var matches by remember(session, path) { mutableIntStateOf(0) }
+    if (connections) current?.total?.let { total -> SideEffect { matches = total } }
+    val paging = connections && (matches > ConnectionPage.SIZE || page.index > 0 || page.search.isNotEmpty())
     val arrived = current?.items ?: recall?.previous(recalled)
     val reading = current?.progress?.takeUnless { failed }
     val partial = current?.progress != null
@@ -690,6 +707,9 @@ private fun ListView(
     val first = remember(rows.firstOrNull()) { rows.firstOrNull()?.values?.keys.orEmpty() - ABOUT }
     var chosen by remember(name, saved) { mutableStateOf(saved?.columns?.takeIf { it.isNotEmpty() }) }
     val letters = remember(pack) { pack.letters() }
+    val flagLegend = remember(letters, tab.labels, schema) {
+        if (letters.any { it.first == "seen-reply" }) letters.map { (property, letter) -> letter to named(property) } else emptyList()
+    }
     val defaults = remember(name, pack, schema, first) { listColumns(name, pack, schema, first) }
     val visible = chosen ?: remember(tab, schema, first, defaults) {
         defaults.map { column -> older.entries.firstOrNull { it.value == column }?.key ?: column }.filter { it !in lacking }.takeIf { it.isNotEmpty() }
@@ -732,27 +752,31 @@ private fun ListView(
     val copier = rememberCopier()
     var pointed by remember { mutableStateOf<Pair<String, String>?>(null) }
     val join = pack?.join
-    val joined = remember(session, join, refresh) {
+    val joined = remember(session, join, refresh, revision) {
         if (join == null) flowOf(emptyList()) else session.watch(MenuPath.parse(join)).rows().drop(1).atMostEvery(150.milliseconds).flowOn(Dispatchers.Default).catch {
             // the values of the join stand still once their watch has ended: one that lost its connection is asked again with the list
             if ((it as? DeviceException)?.category == ErrorCategory.ConnectionLost && it.message != LINK_LOST) lost = true
         }
     }.collectAsState(emptyList()).value.heldWhile(paused)
     val monitor = pack?.monitor
-    // the counters and the monitor of a window stop while the app is out of sight
-    val onScreen = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
     val names = remember(rows, monitor, fresh) { if (monitor == null || !fresh) emptyList() else rows.mapNotNull { it["name"] } }
-    var monitored by remember(session, path, filter) { mutableStateOf<Map<String, Map<String, String>>>(emptyMap()) }
+    val radio = if (platform == Platform.RouterOs && path == LTE) {
+        lteRows(session, rows.filter { it["disabled"] != "true" }.mapNotNull { it["name"] }, fresh && up && !paused && onScreen, pack?.readonly.orEmpty())
+    } else emptyMap()
+    var traffic by remember(session, path, filter) { mutableStateOf<Map<String, Map<String, String>>>(emptyMap()) }
     LaunchedEffect(session, monitor, names, up, paused, onScreen) {
         val argument = monitor?.argument
         if (monitor == null || argument == null || names.isEmpty() || !up || paused || !onScreen) return@LaunchedEffect
         val command = MenuPath.parse(monitor.command)
         try {
             session.run(command.parent ?: MenuPath.Root, command.segments.last(), mapOf(argument to names.joinToString(",")))
-                .rounds { it["name"] }.onTheSecond().collect { monitored = it }
+                .rounds { it["name"] }.onTheSecond().collect { traffic = it }
         } catch (e: DeviceException) {
             problem = e.message
         }
+    }
+    val monitored = remember(traffic, radio) {
+        if (radio.isEmpty()) traffic else traffic + radio.mapValues { (name, values) -> traffic[name].orEmpty() + values }
     }
     val halfOf = remember(pairs) { pairs.flatMap { (pair, halves) -> halves.map { it to pair } }.toMap() }
     val counters = remember(visible, halfOf, pack, monitored.values.firstOrNull()?.keys) {
@@ -778,8 +802,23 @@ private fun ListView(
     val text = query.text.toString().trim()
     val byName = remember(joined) { joined.associateBy { it["name"] } }
     val hide = LocalSettings.current.hidePasswords
-    val filterable = remember(available, schema, hide) {
-        if (hide) available.filterNot { schema.argument(it)?.sensitive() ?: sensitive(it) } else available
+    val filterFlags = remember(pack, name, platform) {
+        buildSet<String> {
+            if (platform == Platform.RouterOs || connections) pack?.flags?.mapTo(this) { it.property }
+            if (name == "ip/dhcp-server/lease") add("dynamic")
+        }
+    }
+    val filterable = remember(available, schema, hide, filterFlags) {
+        val columns = (available + filterFlags).distinct()
+        if (hide) columns.filterNot { schema.argument(it)?.sensitive() ?: sensitive(it) } else columns
+    }
+    val filterFields = remember(filterable, schema, platform, filterFlags, lines.isEmpty()) {
+        if (lines.isEmpty()) return@remember emptyMap()
+        val boolean = setOf("dynamic", "disabled", "invalid", "running", "inactive", "slave", "hw-offloaded")
+        filterable.associateWith { column ->
+            val flag = platform == Platform.RouterOs && column in boolean || column in filterFlags && column != "private-key"
+            FilterField(schema.argument(column), flag, connection = connections)
+        }
     }
     val searched = remember(visible, schema, filterable) {
         (visible.filter { it in filterable } + "comment").distinct().map { column -> column to schema.argument(column)?.labels }
@@ -796,7 +835,7 @@ private fun ListView(
         if (choice == null && conditions.isEmpty() && text.isEmpty()) return all
         return all.filter { row ->
             (quick == null || choice == null || row[quick]?.let { if (',' in it) choice in it.splitToSequence(',') else it == choice } == true) &&
-                conditions.all { it.matches(row[it.column]) } &&
+                conditions.all { it.matches(row[it.column], filterFields[it.column]) } &&
                 (text.isEmpty() || searched.any { (column, labels) ->
                     row[column]?.let { value -> value.contains(text, ignoreCase = true) || labels?.get(value)?.contains(text, ignoreCase = true) == true } == true
                 })
@@ -805,8 +844,8 @@ private fun ListView(
     val shown = when {
         blocked -> emptyList()
         pairs.isEmpty() && joined.isEmpty() && live.isEmpty() && monitored.isEmpty() && picked == null && conditions.isEmpty() && text.isEmpty() -> rows
-        rows.size <= 1000 -> remember(rows, joined, live, monitored, choice, conditions, text, searched, quick, pairs) { merged() }
-        else -> key(choice, conditions, text, searched, quick) {
+        rows.size <= 1000 -> remember(rows, joined, live, monitored, choice, conditions, filterFields, text, searched, quick, pairs) { merged() }
+        else -> key(choice, conditions, filterFields, text, searched, quick) {
             produceState(emptyList<Item>(), rows, joined, live, monitored, pairs) {
                 value = withContext(Dispatchers.Default) { merged() }
             }.value
@@ -856,7 +895,7 @@ private fun ListView(
     val canWrite = writable && (current != null || arrived == null && !failed)
     val switch = switchOf(schema)
     val canSwitch = canWrite && switch?.readOnly == false
-    val canRemove = canWrite && "remove" in schema.commands
+    val canRemove = canWrite && "remove" in schema.commands && (!connections || fresh && up)
     val canAdd = canWrite && "add" in schema.commands
     val kinds by produceState(emptyList<String>(), session, pack, canWrite, canAdd) {
         if (canAdd || !canWrite) return@produceState
@@ -907,7 +946,12 @@ private fun ListView(
                     each.isNotEmpty() -> it.split(',').filter(String::isNotEmpty).joinToString(", ") { part -> each[part] ?: part }
                     else -> argument?.labels?.get(it) ?: cell(pack, column, it)
                 }
-            }, widest = if (rate) "1999.9 Mbps" else null, icon = { row, value ->
+            }, widest = when {
+                rate -> "1999.9 Mbps"
+                connections && column == "tcp-state" -> "established"
+                path == LTE -> lteSamples[column]
+                else -> null
+            }, icon = { row, value ->
                 icons["value/$column=$value"]?.takeIf { column != pack?.iconBy } ?: pack?.iconBy?.takeIf { place == 0 }?.let { property -> row[property]?.let { icons["value/$property=$it"] } }
             }) { row ->
                 when {
@@ -945,8 +989,13 @@ private fun ListView(
     val confirm = LocalSettings.current.confirmRemoval
     // a host that counts its rows gives the number of a removed one to the next, which the next press would remove
     fun drop(ids: List<String>) = act {
-        session.remove(path, ids)
-        state.selected -= ids.toSet()
+        var clear = platform == Platform.Pfsense
+        try {
+            session.remove(path, ids)
+            clear = true
+        } finally {
+            if (clear) state.selected -= ids.toSet()
+        }
     }
 
     fun remove(ids: List<String>) {
@@ -959,8 +1008,9 @@ private fun ListView(
         val row = if (id == null) null else shown.firstOrNull { it.id == id }
         if (row == null) emptyList() else clientEntries(clientTitle, sourcePath, row.values)
     }
-    val removable = remember(shown, selected) {
-        selected.isNotEmpty() && shown.count { it.id in selected && it["default"] != "true" } == selected.size
+    val removable = remember(shown, selected, if (connections) rows else null) {
+        selected.isNotEmpty() && shown.count { it.id in selected && it["default"] != "true" } == selected.size &&
+            (!connections || shown === rows || rows.count { it.id in selected } == selected.size)
     }
 
     val currentRows by rememberUpdatedState(shown)
@@ -1011,9 +1061,9 @@ private fun ListView(
         when {
             ctrl && event.isShiftPressed && event.key == Key.C && state.selected.isNotEmpty() -> copyRows(::rowsAsTabs)
             ctrl && event.key == Key.C && state.selected.isNotEmpty() -> copy()
-            ctrl && event.key == Key.V && canAdd && session.device.platform == Platform.RouterOs -> paste()
+            (ctrl && event.key == Key.V || event.isShiftInsert) && canAdd && session.device.platform == Platform.RouterOs -> paste()
             event.key == Key.Delete && canRemove && removable -> remove(state.selected.toList())
-            (event.key == Key.Insert || ctrl && event.key == Key.N) && canAdd -> onOpenItem(tab.title, path, null, null, fixed, first.toList(), emptyMap())
+            (event.key == Key.Insert && !event.isShiftPressed && !ctrl && !event.isAltPressed || ctrl && event.key == Key.N) && canAdd -> onOpenItem(tab.title, path, null, null, fixed, first.toList(), emptyMap())
             ctrl && event.key == Key.M && canComment && state.selected.isNotEmpty() -> comment()
             ctrl && event.key == Key.E && canSwitch -> enable(!event.isShiftPressed)
             ctrl && event.key == Key.F -> find.requestFocus()
@@ -1039,7 +1089,7 @@ private fun ListView(
                     }
                     true
                 }
-                TextField(query, field.focusRequester(find).then(keys).testTag("find"), placeholder = stringResource(Res.string.list_find))
+                TextField(query, field.focusRequester(find).then(keys).testTag("find"), placeholder = stringResource(if (paging) Res.string.connections_find_page else Res.string.list_find))
                 if (text.isNotEmpty()) {
                     IconButton(Lucide.ChevronDown, stringResource(Res.string.list_find_next), { findStep(1) }, Modifier.testTag("find-next"), enabled = shown.isNotEmpty())
                     IconButton(Lucide.ChevronUp, stringResource(Res.string.list_find_previous), { findStep(-1) }, Modifier.testTag("find-previous"), enabled = shown.isNotEmpty())
@@ -1241,7 +1291,13 @@ private fun ListView(
             if (compact) {
                 Row(Modifier.fillMaxWidth().background(palette.raised).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) { search(Modifier.weight(1f)) }
             }
-            if (lines.isNotEmpty()) FilterBar(lines, filterable, ::named) { column -> rows.firstNotNullOfOrNull { it[column]?.takeIf(String::isNotEmpty) } }
+            if (paging) ConnectionPages(page, matches, compact) {
+                state.clearSelection()
+                frozen = null
+                problem = null
+                page = it
+            }
+            if (lines.isNotEmpty()) FilterBar(lines, filterable, filterFields, ::named) { column -> rows.firstNotNullOfOrNull { it[column]?.takeIf(String::isNotEmpty) } }
             // a lambda, not a local function, which Compose would keep with the rows of the composition it was made in
             val openRow: (Item) -> Unit = { row ->
                 val owner = pack?.owner
@@ -1265,6 +1321,7 @@ private fun ListView(
                     state = state,
                     onOpen = openRow,
                     flags = { flags(it, switch, letters) },
+                    flagLegend = flagLegend,
                     tone = { tone(it, switch) },
                     caption = { row -> row["comment"]?.takeIf { it.isNotEmpty() && comments == CommentMode.Above }?.let { if (classic) ";;; $it" else it } },
                     notice = { row -> row[ABOUT]?.takeIf { it.isNotEmpty() }?.replace(JOINED_LINES, ", ") },
@@ -1322,7 +1379,7 @@ private fun ListView(
                         pointed?.let { (_, column) -> ChartLines(tableProbes(path, pack, shown.filter { it.id in state.selected }, column, named(column), rows, live, monitored), close, separated = true) }
                         val pastes = canAdd && session.device.platform == Platform.RouterOs
                         if (pastes || canSwitch || canComment || canRemove && removable || actions.any(::available)) MenuSeparator()
-                        if (pastes) MenuLine(stringResource(Res.string.list_paste), "Ctrl+V") { pick(::paste) }
+                        if (pastes) MenuLine(stringResource(Res.string.list_paste), "Ctrl+V / Shift+Ins") { pick(::paste) }
                         if (canSwitch) {
                             val off = shown.filter { it.id in state.selected }.map { off(it, switch) }.toSet()
                             if (true in off) MenuLine(stringResource(Res.string.list_enable), "Ctrl+E") { pick { enable(true) } }
@@ -1492,15 +1549,23 @@ private fun ListView(
                 }
             }) {
                 removing = null
-                if (quiet) scope.launch { store?.arrange { it.copy(confirmRemoval = false) } }
                 table.requestFocus()
+                if (connections && (!canRemove || !removable || state.selected != ids.toSet())) return@Confirm
+                if (quiet) scope.launch { store?.arrange { it.copy(confirmRemoval = false) } }
                 drop(ids)
             }
         }
         confirming?.let { (action, ids) ->
             // the rows the action goes to, with the packages an overview puts in
             val named = rows.filter { it.id in ids }.map { row -> listOfNotNull(visible.firstOrNull()?.let(row::get), row["packages"]).filter { it.isNotEmpty() }.joinToString(": ") }.filter { it.isNotEmpty() }
-            val listed: (@Composable () -> Unit)? = if (named.isEmpty()) null else ({ Text(named.joinToString("\n"), Modifier.verticalScroll(rememberScrollState()), style = Theme.type.mono) })
+            val listed: (@Composable () -> Unit)? = when {
+                connections && action.command in listOf("install", "install-tools") -> ({
+                    val target = if (action.command == "install") "conntrack" else "conntrack-tools"
+                    Text(stringResource(Res.string.connections_install, session.device.identity, target), Modifier.widthIn(max = 420.dp), style = Theme.type.body)
+                })
+                named.isEmpty() -> null
+                else -> ({ Text(named.joinToString("\n"), Modifier.verticalScroll(rememberScrollState()), style = Theme.type.mono) })
+            }
             Confirm(stringResource(Res.string.command_question, action.title), action.title, onCancel = {
                 confirming = null
                 table.requestFocus()
@@ -1633,7 +1698,7 @@ internal fun <T> ActionsMenu(
 }
 
 @Composable
-private fun MenuLine(title: String, keys: String, onClick: () -> Unit) {
+internal fun MenuLine(title: String, keys: String, onClick: () -> Unit) {
     val compact = LocalCompact.current
     DropdownItem(onClick) {
         Row(Modifier.widthIn(min = 220.dp), verticalAlignment = Alignment.CenterVertically) {

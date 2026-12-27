@@ -66,4 +66,55 @@ class ReleasesTest {
     fun aVersionTheAppCannotReadOffersNothing() {
         assertNull(newerRelease(listing(entry("v1.0.0")), "dev"))
     }
+
+    @Test
+    fun testingIncludesTheStableReleaseAndStableSkipsAnUnmarkedCandidate() {
+        val channels = assertNotNull(releaseChannels(listing(entry("v2.1.0-rc3"), entry("v2.0.0"), entry("v2.2.0", draft = true))))
+        assertEquals("2.0.0", channels.latest(false)?.version)
+        assertEquals("2.1.0-rc3", channels.latest(true)?.version)
+        assertEquals("2.0.0", releaseChannels(listing(entry("v2.0.0"), entry("v2.0.0-rc9", prerelease = true)))?.testing?.version)
+    }
+
+    @Test
+    fun notesSkipDownloadsReportsAndTheOtherLanguage() {
+        val body = """
+            | APK | EXE |
+            <details>
+            VirusTotal
+            </details>
+            [English](#english) | [Русский](#русский)
+            ## English
+            - **Faster** login
+            ---
+            ## Русский
+            - Ускорен [вход](https://example.org)
+            **Full Changelog**: compare
+        """.trimIndent()
+        val release = Release("2.0.0", "", body)
+        assertEquals("- Faster login", release.notes("en"))
+        assertEquals("- Ускорен вход", release.notes("ru-RU"))
+        assertEquals("- Faster login", release.notes("de"))
+        val rc = Release("2.0.0-rc2", "", "## What's new since RC1\r\nFix\r\n## Что изменилось с RC1\r\nПравка")
+        assertEquals("Правка", rc.notes("ru"))
+        assertEquals("Fix", rc.notes("en"))
+        assertEquals("Fix", Release("2.0.0", "", "## English\nFix").notes("ru"))
+        val report = Release("2.0.0", "", "<a id=\"ru\"></a>\n| Протокол | Время |\n| --- | ---: |\n| API | 41 мс |")
+        assertEquals("Протокол: API, Время: 41 мс", report.notes("ru"))
+    }
+
+    @Test
+    fun installationRequiresTheMatchingRepositoryTagNameAndDigest() {
+        val base = "https://github.com/vasmarfas/networkhelm/releases"
+        val name = "NetworkHelm-2.0.0.apk"
+        val hash = "sha256:" + "a".repeat(64)
+        val url = "$base/download/v2.0.0/$name"
+        fun asset(path: String = url, digest: String? = hash) = ReleaseAsset(name, path, 12, digest)
+        fun release(vararg files: ReleaseAsset) = Release("2.0.0", "$base/tag/v2.0.0", assets = files.toList())
+        assertNotNull(release(asset()).installer(name))
+        assertNull(release(asset(), asset()).installer(name))
+        assertNull(release(asset(digest = null)).installer(name))
+        assertNull(release(asset(url.replace("2.0.0/", "2.0.1/"))).installer(name))
+        assertNull(release(asset(url.replace("github.com", "example.com"))).installer(name))
+        assertNull(release(asset()).installer("other.apk"))
+    }
 }

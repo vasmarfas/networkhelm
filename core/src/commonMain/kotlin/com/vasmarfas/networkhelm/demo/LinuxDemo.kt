@@ -365,7 +365,7 @@ private fun DemoBuilder.linuxFirewallDemo() {
         connection("ipv4 2 tcp 6 71 TIME_WAIT src=198.51.100.23 dst=192.168.10.20 sport=40112 dport=443 packets=14 bytes=2210 src=172.18.0.3 dst=198.51.100.23 sport=443 dport=40112 packets=12 bytes=9120 [ASSURED] mark=0 delta-time=52 use=1", "direction=forward", "orig-rate=0", "repl-rate=0")
         connection("ipv4 2 tcp 6 src=10.10.10.14 dst=203.0.113.80 sport=44120 dport=443 packets=88120 bytes=6120433 src=203.0.113.80 dst=192.168.10.20 sport=443 dport=44120 packets=402118 bytes=512004338 [OFFLOAD] mark=0 delta-time=611 use=2", "direction=forward", "orig-rate=402000", "repl-rate=48300000")
         connection("ipv4 2 tcp 6 299 ESTABLISHED src=10.10.10.14 dst=198.51.100.90 sport=51212 dport=21 packets=18 bytes=1204 src=198.51.100.90 dst=192.168.10.20 sport=21 dport=51212 packets=16 bytes=1988 [ASSURED] mark=0 helper=ftp delta-time=77 use=2", "direction=forward", "orig-rate=0", "repl-rate=0")
-        connection("ipv4 2 tcp 6 431990 ESTABLISHED src=10.8.0.2 dst=192.168.10.5 sport=53122 dport=445 packets=31877 bytes=4120338 src=192.168.10.5 dst=192.168.10.20 sport=445 dport=53122 packets=70211 bytes=91330214 [ASSURED] mark=16 delta-time=1840 use=1", "direction=forward", "orig-rate=52000", "repl-rate=2100000")
+        connection("ipv4 2 tcp 6 431990 ESTABLISHED src=10.8.0.2 dst=192.168.10.5 sport=53122 dport=445 packets=31877 bytes=4120338 src=192.168.10.5 dst=192.168.10.20 sport=445 dport=53122 packets=70211 bytes=91330214 [ASSURED] mark=16 delta-time=1840 use=1 labels=Office users,Remote", "direction=forward", "orig-rate=52000", "repl-rate=2100000")
         connection("ipv4 2 udp 17 28 src=172.18.0.4 dst=192.168.10.1 sport=38211 dport=53 packets=1 bytes=71 src=192.168.10.1 dst=192.168.10.20 sport=53 dport=38211 packets=1 bytes=135 mark=0 delta-time=2 use=1", "direction=forward", "orig-rate=0", "repl-rate=0")
         connection("ipv4 2 udp 17 119 src=198.51.100.41 dst=192.168.10.20 sport=51820 dport=51820 packets=402331 bytes=61204433 src=192.168.10.20 dst=198.51.100.41 sport=51820 dport=51820 packets=711204 bytes=880412033 [ASSURED] mark=0 delta-time=86120 use=1", "direction=in", "orig-rate=61000", "repl-rate=2200000")
         connection("ipv4 2 udp 17 117 src=192.168.10.20 dst=198.51.100.71 sport=41641 dport=41641 packets=12044 bytes=1510332 src=198.51.100.71 dst=192.168.10.20 sport=41641 dport=41641 packets=11980 bytes=1488201 [ASSURED] mark=0 delta-time=40211 use=1", "direction=out", "process=tailscaled (1102)", "orig-rate=900", "repl-rate=900")
@@ -383,7 +383,6 @@ private fun DemoBuilder.linuxFirewallDemo() {
         "dropped=0", "early-dropped=0", "insert-failed=12", "invalid=40213",
         fields = listOf(Argument("persist", ValueType.YesNo, optional = true)),
     )
-    command("firewall/connection/install", run = { linuxAnswer("output=conntrack is already the newest version (1:1.4.7-1+b2).") })
     list("firewall/ufw", ordered = true) {
         row(".id=1", "number=1", "action=allow", "direction=in", "protocol=tcp", "to=any", "to-port=22", "from=192.168.10.0/24", "from-port=any", "interface=", "comment=SSH from the LAN", "v6=false")
         row(".id=2", "number=2", "action=limit", "direction=in", "protocol=tcp", "to=any", "to-port=22", "from=any", "from-port=any", "interface=", "comment=SSH from outside, rate limited", "v6=false")

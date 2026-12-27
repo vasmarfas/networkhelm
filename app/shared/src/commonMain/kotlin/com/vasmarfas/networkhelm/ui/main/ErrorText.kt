@@ -30,7 +30,12 @@ import networkhelm.app.shared.generated.resources.error_connection_lost
 import networkhelm.app.shared.generated.resources.error_connections_alike
 import networkhelm.app.shared.generated.resources.error_connections_limit
 import networkhelm.app.shared.generated.resources.error_connections_no_tool
-import networkhelm.app.shared.generated.resources.error_connections_too_many
+import networkhelm.app.shared.generated.resources.error_connections_no_source
+import networkhelm.app.shared.generated.resources.error_connections_page
+import networkhelm.app.shared.generated.resources.error_connections_incomplete
+import networkhelm.app.shared.generated.resources.error_connections_ssh
+import networkhelm.app.shared.generated.resources.error_connections_matches
+import networkhelm.app.shared.generated.resources.error_connections_install
 import networkhelm.app.shared.generated.resources.error_connections_untracked
 import networkhelm.app.shared.generated.resources.error_connections_zone_mark
 import networkhelm.app.shared.generated.resources.error_console_file_cut
@@ -86,6 +91,7 @@ import networkhelm.app.shared.generated.resources.error_field_unset
 import networkhelm.app.shared.generated.resources.error_field_value
 import networkhelm.app.shared.generated.resources.error_field_vrf
 import networkhelm.app.shared.generated.resources.error_firewall_managed
+import networkhelm.app.shared.generated.resources.error_firewall_transient
 import networkhelm.app.shared.generated.resources.error_firewalld_no_command
 import networkhelm.app.shared.generated.resources.error_firewalld_no_zone
 import networkhelm.app.shared.generated.resources.error_fstab_exists
@@ -359,6 +365,16 @@ import networkhelm.app.shared.generated.resources.error_openwrt_passwd
 import networkhelm.app.shared.generated.resources.error_openwrt_password_ssh
 import networkhelm.app.shared.generated.resources.error_openwrt_passwords_differ
 import networkhelm.app.shared.generated.resources.error_openwrt_peer_interface
+import networkhelm.app.shared.generated.resources.error_openwrt_cron_denied
+import networkhelm.app.shared.generated.resources.error_openwrt_cron_exit
+import networkhelm.app.shared.generated.resources.error_openwrt_cron_failed
+import networkhelm.app.shared.generated.resources.error_openwrt_file_denied
+import networkhelm.app.shared.generated.resources.error_openwrt_file_incomplete
+import networkhelm.app.shared.generated.resources.error_openwrt_file_invalid
+import networkhelm.app.shared.generated.resources.error_openwrt_file_missing_data
+import networkhelm.app.shared.generated.resources.error_openwrt_file_read
+import networkhelm.app.shared.generated.resources.error_openwrt_file_size
+import networkhelm.app.shared.generated.resources.error_openwrt_file_write
 import networkhelm.app.shared.generated.resources.error_openwrt_public_key
 import networkhelm.app.shared.generated.resources.error_openwrt_ra_interval
 import networkhelm.app.shared.generated.resources.error_openwrt_rate
@@ -393,6 +409,8 @@ import networkhelm.app.shared.generated.resources.error_package_instead
 import networkhelm.app.shared.generated.resources.error_package_name
 import networkhelm.app.shared.generated.resources.error_package_name_needed
 import networkhelm.app.shared.generated.resources.error_packages_no_command
+import networkhelm.app.shared.generated.resources.error_pacman_update
+import networkhelm.app.shared.generated.resources.error_proxy_installed
 import networkhelm.app.shared.generated.resources.error_password_unchangeable
 import networkhelm.app.shared.generated.resources.error_path_list
 import networkhelm.app.shared.generated.resources.error_path_missing
@@ -430,6 +448,7 @@ import networkhelm.app.shared.generated.resources.error_ros_no_text
 import networkhelm.app.shared.generated.resources.error_ros_unknown_menu
 import networkhelm.app.shared.generated.resources.error_ros_window_disagrees
 import networkhelm.app.shared.generated.resources.error_route_kind
+import networkhelm.app.shared.generated.resources.error_route_complex
 import networkhelm.app.shared.generated.resources.error_route_source
 import networkhelm.app.shared.generated.resources.error_route_via
 import networkhelm.app.shared.generated.resources.error_router_closed
@@ -447,11 +466,13 @@ import networkhelm.app.shared.generated.resources.error_rule_parts
 import networkhelm.app.shared.generated.resources.error_rule_within_chain
 import networkhelm.app.shared.generated.resources.error_rules_cut
 import networkhelm.app.shared.generated.resources.error_rules_late
+import networkhelm.app.shared.generated.resources.error_rules_legacy_service
 import networkhelm.app.shared.generated.resources.error_rules_lost
 import networkhelm.app.shared.generated.resources.error_rules_lost_detail
 import networkhelm.app.shared.generated.resources.error_rules_not_back
 import networkhelm.app.shared.generated.resources.error_rules_not_back_kept
 import networkhelm.app.shared.generated.resources.error_rules_rollback
+import networkhelm.app.shared.generated.resources.error_rules_unconfirmed
 import networkhelm.app.shared.generated.resources.error_secrets_locked
 import networkhelm.app.shared.generated.resources.error_server_closed_no_answer
 import networkhelm.app.shared.generated.resources.error_session_closed
@@ -686,7 +707,17 @@ internal val errorTemplates: List<Pair<String, StringResource>> = listOf(
     "no task %1\$s" to Res.string.error_openwrt_no_task,
     "a time of cron is one word, a command one line" to Res.string.error_openwrt_cron_format,
     "dropbear of OpenWrt keeps the keys of root only" to Res.string.error_openwrt_dropbear_root,
-    "a public key is a line such as ssh-ed25519 AAAA… comment" to Res.string.error_openwrt_public_key,
+    "this login cannot restart cron" to Res.string.error_openwrt_cron_denied,
+    "cron restart ended with %1\$s" to Res.string.error_openwrt_cron_exit,
+    "cron restart failed" to Res.string.error_openwrt_cron_failed,
+    "this login cannot read %1\$s" to Res.string.error_openwrt_file_denied,
+    "incomplete read of %1\$s" to Res.string.error_openwrt_file_incomplete,
+    "invalid text in %1\$s" to Res.string.error_openwrt_file_invalid,
+    "no data returned for %1\$s" to Res.string.error_openwrt_file_missing_data,
+    "cannot read %1\$s" to Res.string.error_openwrt_file_read,
+    "%1\$s is too large for rpcd" to Res.string.error_openwrt_file_size,
+    "%1\$s was not written" to Res.string.error_openwrt_file_write,
+    "a public key is one line such as ssh-ed25519 AAAA... comment" to Res.string.error_openwrt_public_key,
     "%1\$s %2\$s ended with %3\$s" to Res.string.error_openwrt_command_exit,
     "date ended with %1\$s" to Res.string.error_openwrt_date_exit,
     "no profile %1\$s" to Res.string.error_mixomo_no_profile,
@@ -813,12 +844,17 @@ internal val errorTemplates: List<Pair<String, StringResource>> = listOf(
     "a rule moves within its chain" to Res.string.error_rule_within_chain,
     "%1\$s is no rule of the chain" to Res.string.error_not_chain_rule,
     "ufw or firewalld keeps the rules of this host and writes them again when it starts" to Res.string.error_firewall_managed,
+    "iptables includes Docker or fail2ban chains, boot rules unchanged" to Res.string.error_firewall_transient,
+    "on Arch use Upgrade All, refresh needs checkupdates" to Res.string.error_pacman_update,
+    "the proxy or its service is already installed, its files have not been replaced" to Res.string.error_proxy_installed,
     "%1\$s has no rule %2\$s" to Res.string.error_no_rule,
     "a rule needs its matches and its action, as -p tcp --dport 22 -j ACCEPT" to Res.string.error_rule_parts,
     "%1\$s has no chain %2\$s" to Res.string.error_no_chain,
     "the host did not keep what it had before the change: %1\$s" to Res.string.error_rules_lost_detail,
     "the host did not keep what it had before the change" to Res.string.error_rules_lost,
-    "the host stopped answering after the change: what it had comes back in %1\$s s" to Res.string.error_rules_rollback,
+    "the host stopped answering. Check the rollback after %1\$s s" to Res.string.error_rules_rollback,
+    "rollback not confirmed. Check %1\$s on the host" to Res.string.error_rules_unconfirmed,
+    "check which server owns the firewalld service %1\$s before changing its ports" to Res.string.error_rules_legacy_service,
     "the connection was lost during the change: what the host had is back" to Res.string.error_rules_cut,
     "the change took longer than %1\$s s, and the host put back what it had" to Res.string.error_rules_late,
     "the host did not put back what it had before the change: %1\$s" to Res.string.error_rules_not_back,
@@ -848,6 +884,7 @@ internal val errorTemplates: List<Pair<String, StringResource>> = listOf(
     "this session came to %1\$s, and it would end with it" to Res.string.error_session_to,
     "dst-address: %1\$s is not a network, as 192.0.2.0/24" to Res.string.error_dst_network,
     "gateway: %1\$s is no address" to Res.string.error_gateway_address,
+    "this route has attributes that cannot be changed here" to Res.string.error_route_complex,
     "routes with a source prefix are read-only" to Res.string.error_route_source,
     "a route goes through a gateway or an interface" to Res.string.error_route_via,
     "the host has no route %1\$s" to Res.string.error_host_no_route,
@@ -859,8 +896,13 @@ internal val errorTemplates: List<Pair<String, StringResource>> = listOf(
     "the host has no neighbour %1\$s" to Res.string.error_host_no_neighbor,
     "the host has no connection %1\$s" to Res.string.error_host_no_connection,
     "the kernel of this host tracks no connections, as no rule of a firewall or of NAT asks for them" to Res.string.error_connections_untracked,
-    "the host tracks %1\$s connections, more than the %2\$s this table shows" to Res.string.error_connections_too_many,
-    "this needs conntrack, which the host lacks: the button Install conntrack adds it" to Res.string.error_connections_no_tool,
+    "invalid connection page" to Res.string.error_connections_page,
+    "incomplete connection list" to Res.string.error_connections_incomplete,
+    "cannot identify the current SSH connection" to Res.string.error_connections_ssh,
+    "too many matching connections to identify one safely" to Res.string.error_connections_matches,
+    "conntrack installation is unavailable" to Res.string.error_connections_install,
+    "this needs conntrack, which is unavailable on the host" to Res.string.error_connections_no_tool,
+    "The host does not expose /proc/net/nf_conntrack. Install the Netfilter utility conntrack on this Linux host to read connections." to Res.string.error_connections_no_source,
     "conntrack cannot tell this connection from another one between the same addresses" to Res.string.error_connections_alike,
     "conntrack sets no mark on a connection in a zone" to Res.string.error_connections_zone_mark,
     "max-entries: %1\$s is not above the %2\$s connections tracked now" to Res.string.error_connections_limit,

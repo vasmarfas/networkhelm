@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.ui.sync
 
+import com.vasmarfas.networkhelm.app.Access
 import com.vasmarfas.networkhelm.app.AppSettings
 import com.vasmarfas.networkhelm.app.FileStorage
 import com.vasmarfas.networkhelm.app.MemorySecrets
@@ -90,12 +91,15 @@ class SyncStoresTest {
         var between: suspend () -> Unit = {}
         lateinit var sync: Synchronizer
 
-        suspend fun start(): Device {
+        suspend fun start(legacy: Boolean = false): Device {
             settings.load()
             routers.load()
             snippets.load()
             templates.load()
             val local = object : SyncLocal by stores {
+                override fun toState(records: List<Record>) = if (legacy) records else stores.toState(records)
+                override fun fromState(records: List<Record>) = if (legacy) records else stores.fromState(records)
+
                 override suspend fun apply(records: List<Record>) {
                     between()
                     stores.apply(records)
@@ -104,6 +108,71 @@ class SyncStoresTest {
             sync = Synchronizer(service, keys, newDevice(), DeviceContent("test", "test", "1.4.0", 0), local, storage)
             return this
         }
+    }
+
+    @Test
+    fun anOlderDeviceKeepsTheSwitchInItsStateWithoutOpeningItAsAnotherProtocol() = runTest {
+        vault()
+        val a = Device().start()
+        val older = Device().start(legacy = true)
+        val router = SavedRouter("192.0.2.19", "", Access.Snmp, comment = "uplink")
+        val switch = router.copy(protocol = Access.SwOs)
+        a.routers.save(router)
+        a.sync.round()
+        older.sync.round()
+        assertEquals(listOf(router), older.routers.routers.value)
+        a.sync.round()
+        a.routers.save(switch)
+        a.sync.round()
+        older.sync.round()
+        assertTrue(older.routers.routers.value.isEmpty())
+        assertFalse(a.sync.round().wrote)
+        assertFalse(older.sync.round().wrote)
+        val b = Device().start()
+        b.sync.round()
+        assertEquals(listOf(switch), b.routers.routers.value)
+        b.routers.save(switch.copy(comment = "switch"))
+        b.sync.round()
+        older.sync.round()
+        a.sync.round()
+        assertEquals(listOf(switch.copy(comment = "switch")), a.routers.routers.value)
+        a.routers.save(router)
+        a.sync.round()
+        older.sync.round()
+        b.sync.round()
+        assertEquals(listOf(router), older.routers.routers.value)
+        assertEquals(listOf(router), b.routers.routers.value)
+        b.routers.save(switch)
+        b.sync.round()
+        older.sync.round()
+        a.sync.round()
+        assertEquals(listOf(switch), a.routers.routers.value)
+        a.routers.remove(switch)
+        a.sync.round()
+        older.sync.round()
+        b.sync.round()
+        assertTrue(b.routers.routers.value.isEmpty())
+        assertFalse(a.sync.round().wrote)
+        assertTrue(Device().start().also { it.sync.round() }.routers.routers.value.isEmpty())
+    }
+
+    @Test
+    fun switchingTheVaultFormatKeepsTheOriginalStampAndOneEntry() = runTest {
+        vault()
+        val switch = SavedRouter("192.0.2.12", "", Access.SwOs)
+        val previous = Device().start(legacy = true)
+        previous.routers.save(switch)
+        previous.sync.round()
+        val initial = previous.routers.records.all.single()
+        val current = Device().start()
+        current.sync.round()
+        assertEquals(listOf(switch), current.routers.routers.value)
+        assertEquals(initial, current.routers.records.all.single())
+        assertFalse(current.sync.round().wrote)
+        val next = Device().start()
+        next.sync.round()
+        assertEquals(listOf(switch), next.routers.routers.value)
+        assertEquals(initial, next.routers.records.all.single())
     }
 
     @Test

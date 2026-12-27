@@ -7,6 +7,12 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class ConsoleClassicTest {
+    @Test
+    fun lteReadsOneModemOnBothConsoleDialects() {
+        assertEquals(recordLine("/interface lte info \"lte 1\" once as-value"), call("/interface/lte/info", "=number=lte 1", "=once=").line)
+        assertEquals(recordLine("/interface lte monitor \"lte1\" once as-value"), call("/interface/lte/monitor", "=numbers=lte1", "=once=").line)
+    }
+
     private fun call(vararg words: String, yesNo: Set<String> = setOf("disabled"), refused: Map<String, Set<String>> = emptyMap()) = classicCall(words.toList(), yesNo, refused)
 
     @Test

@@ -97,7 +97,7 @@ internal class LinuxProxyDante(private val root: Root, private val tools: suspen
         root.proxied(
             $$"""u=$${quote(name)}
 if command -v useradd >/dev/null 2>&1; then useradd -M -s "$(command -v nologin || echo /sbin/nologin)" -c $$USER_MARK "$u"; else adduser -D -H -s /sbin/nologin -g $$USER_MARK "$u"; fi || exit 1
-$$PASSWORD""",
+$$PASSWORD || { $$REMOVE_USER; exit 1; }""",
             "$password\n",
         )
         return name
@@ -115,7 +115,7 @@ $$PASSWORD""",
         val users = state().users
         ids.firstOrNull { it !in users }?.let { throw DeviceException(ErrorCategory.MissingItem, "Dante has no user $it") }
         root.proxied(
-            $$"""for u in $${ids.joinToString(" ") { quote(it) }}; do if command -v userdel >/dev/null 2>&1; then userdel "$u"; else deluser "$u"; fi || exit 1; done""",
+            $$"""for u in $${ids.joinToString(" ") { quote(it) }}; do $$REMOVE_USER || exit 1; done""",
         )
     }
 
@@ -290,7 +290,8 @@ private const val ANY = "0.0.0.0/0"
 private const val RULE_LOG = "log: error connect disconnect"
 
 // the password comes as the first line of the input and goes to chpasswd beside the name, never on a command line
-private const val PASSWORD = $$"""IFS= read -r p; printf '%s:%s\n' "$u" "$p" | chpasswd"""
+private const val PASSWORD = $$"""IFS= read -r p && printf '%s:%s\n' "$u" "$p" | chpasswd"""
+private const val REMOVE_USER = $$"""if command -v userdel >/dev/null 2>&1; then userdel "$u"; else deluser "$u"; fi"""
 
 private val RULE_START = Regex("^\\s*(client|socks)\\s+(pass|block)\\s*\\{")
 private val FORBIDDEN = setOf('\n', '\r', '#', '{', '}')

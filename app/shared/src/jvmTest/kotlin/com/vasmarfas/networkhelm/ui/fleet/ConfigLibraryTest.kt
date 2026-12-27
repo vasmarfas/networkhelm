@@ -42,6 +42,19 @@ class ConfigLibraryTest {
     private fun library(store: Storage, vault: Secrets = secrets) = ConfigLibrary(Services(store, MemoryTrustStore(), neighbors = null, secrets = vault))
 
     @Test
+    fun aPartialExportDoesNotReplaceAGoodCopy() = runTest {
+        val copies = library(storage)
+        assertEquals(Result.Saved, copies.save(tab))
+        val first = copies.entries.single()
+        val partial = object : DeviceSession by router {
+            override suspend fun export(path: MenuPath) = text + "#error exporting /ip firewall filter"
+        }
+        assertEquals(Result.Incomplete, copies.save("demo", partial) { true })
+        assertEquals(listOf(first), copies.entries)
+        assertEquals(text, copies.read(first))
+    }
+
+    @Test
     fun twoOpenLibrariesSeeNewEntriesAndDoNotRestoreRemovedOnes() = runTest {
         val folder = createTempDirectory("networkhelm-copies").toFile()
         val left = library(FileStorage(folder))
