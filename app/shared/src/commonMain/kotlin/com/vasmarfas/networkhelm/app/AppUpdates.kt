@@ -45,6 +45,8 @@ class AppUpdates(private val services: Services, private val settings: AppSettin
     val newer get() = latest?.takeIf { it.isNewerThan(appVersion) }
     val store get() = services.store
     val play = services.playUpdates?.takeIf { services.store == Store.Play }
+    private val releases = services.releases.takeIf { store == null }
+    val canCheck = play != null || releases != null
     val playAvailable get() = when (play?.status) {
         PlayStatus.Available, PlayStatus.Downloading, PlayStatus.Ready, PlayStatus.Installing, PlayStatus.Starting -> true
         else -> false
@@ -72,7 +74,7 @@ class AppUpdates(private val services: Services, private val settings: AppSettin
         }
         if (checking || progress != null) return
         play?.check()
-        val fetch = services.releases ?: return
+        val fetch = releases ?: return
         checking = true
         failed = false
         result = null
@@ -91,7 +93,7 @@ class AppUpdates(private val services: Services, private val settings: AppSettin
     }
 
     suspend fun select(testing: Boolean) {
-        if (progress != null) return
+        if (store != null || progress != null) return
         result = null
         settings.arrange { it.copy(testingUpdates = testing) }
     }

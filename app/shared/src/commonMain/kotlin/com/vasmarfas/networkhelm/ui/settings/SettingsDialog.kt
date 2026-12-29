@@ -44,6 +44,7 @@ import com.composables.icons.lucide.X
 import com.composeunstyled.Text
 import com.composeunstyled.UnstyledIcon
 import com.vasmarfas.networkhelm.app.AppSettings
+import com.vasmarfas.networkhelm.app.AppUpdates
 import com.vasmarfas.networkhelm.app.BackgroundTabs
 import com.vasmarfas.networkhelm.app.BarItem
 import com.vasmarfas.networkhelm.app.BrowserAccess
@@ -116,6 +117,7 @@ import networkhelm.app.shared.generated.resources.settings_bar_traffic
 import networkhelm.app.shared.generated.resources.settings_bar_up
 import networkhelm.app.shared.generated.resources.settings_bar_uptime
 import networkhelm.app.shared.generated.resources.settings_browser_access
+import networkhelm.app.shared.generated.resources.settings_check_play_updates_hint
 import networkhelm.app.shared.generated.resources.settings_check_updates
 import networkhelm.app.shared.generated.resources.settings_check_updates_hint
 import networkhelm.app.shared.generated.resources.settings_close
@@ -193,7 +195,7 @@ fun SettingsDialog(
     onSync: (() -> Unit)? = null,
     syncOn: Boolean = false,
     themeEditor: MutableState<ThemeFile?> = remember { mutableStateOf(null) },
-    updates: Boolean = true,
+    updates: AppUpdates? = null,
     rendering: Boolean = false,
     tables: TableLayouts? = null,
     onGuide: (() -> Unit)? = null,
@@ -408,8 +410,9 @@ fun SettingsDialog(
                 Toggle(current.probe, stringResource(Res.string.settings_probe), stringResource(Res.string.settings_probe_hint), "probe") { on ->
                     act { settings.change { it.copy(probe = on) } }
                 }
-                if (updates) {
-                    Toggle(current.checkUpdates, stringResource(Res.string.settings_check_updates), stringResource(Res.string.settings_check_updates_hint), "check-updates") { on ->
+                if (updates?.canCheck == true) {
+                    val hint = if (updates.play != null) Res.string.settings_check_play_updates_hint else Res.string.settings_check_updates_hint
+                    Toggle(current.checkUpdates, stringResource(Res.string.settings_check_updates), stringResource(hint), "check-updates") { on ->
                         act { settings.change { it.copy(checkUpdates = on) } }
                     }
                 }

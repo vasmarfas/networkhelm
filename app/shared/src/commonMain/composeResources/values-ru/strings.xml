@@ -388,11 +388,10 @@
     <string name="workspace_create">Создать</string>
     <string name="main_offline">Файл, только чтение</string>
     <string name="update_router">Доступна RouterOS %1$s</string>
-    <string name="update_app">Доступна версия NetworkHelm %1$s</string>
+    <string name="update_app">Доступно обновление NetworkHelm (%1$s)</string>
     <string name="update_app_title">Обновления NetworkHelm</string>
     <string name="update_app_installed">Установлена версия %1$s</string>
     <string name="update_app_latest">Последняя версия %1$s</string>
-    <string name="update_app_github_version">На GitHub %1$s</string>
     <string name="update_app_current">В этом канале нет версии новее</string>
     <string name="update_app_check">Проверить ещё раз</string>
     <string name="update_app_checking">Проверка обновлений...</string>
@@ -406,13 +405,15 @@
     <string name="update_app_installing">Подготовка обновления...</string>
     <string name="update_app_progress">Загрузка %1$s</string>
     <string name="update_app_store">Открыть %1$s</string>
+    <string name="update_app_store_hint">Откройте %1$s, чтобы проверить наличие обновлений.</string>
+    <string name="update_app_store_failed">Не удалось открыть %1$s.</string>
     <string name="update_app_play">Обновить через Google Play</string>
     <string name="update_app_play_build">Сборка Google Play %1$s</string>
     <string name="update_app_play_install">Перезапустить и установить</string>
     <string name="update_app_play_ready">Обновление загружено. Сохраните изменения перед перезапуском.</string>
     <string name="update_app_play_pending">Google Play загружает обновление.</string>
     <string name="update_app_play_failed">Не удалось обновить приложение. Повторите проверку или откройте Google Play.</string>
-    <string name="update_app_delay">Обновление в магазине может появиться позже. Testing включает предварительные выпуски на GitHub.</string>
+    <string name="update_app_play_none">Google Play не предлагает обновление внутри приложения.</string>
     <string name="update_app_failed">Не удалось скачать или запустить обновление. Повторите попытку или откройте GitHub.</string>
     <string name="update_app_unsafe">Файл не прошёл проверку. Установка отменена.</string>
     <string name="update_app_permission">Разрешите установку из NetworkHelm в настройках Android и повторите попытку.</string>
@@ -919,6 +920,7 @@
     <string name="settings_winbox_mode_hint">По TCP 8291 меню, окна, вкладки и поля берутся только из описаний, которые роутер даёт WinBox, а окна читают и пишут по тому же порту, как WinBox. Окон и доработок NetworkHelm в этом режиме нет: его журнала, файлов и окна обновлений, копирования командой, быстрых фильтров, графиков и остального. Без галочки окна NetworkHelm со всеми доработками, а их формы берут виды простых полей из описаний и спрашивают у консоли остальное. Переключение перечитывает меню.</string>
     <string name="settings_check_updates">Проверять новые версии NetworkHelm</string>
     <string name="settings_check_updates_hint">При запуске проверять на GitHub, вышла ли новая версия в выбранном канале. GitHub видит ваш IP-адрес и может видеть версию программы. Если выключить, проверить вручную можно в разделе "О программе".</string>
+    <string name="settings_check_play_updates_hint">При запуске проверять наличие обновлений в Google Play. Проверить вручную можно в разделе "О программе".</string>
     <string name="windows_legacy_notice">Версия Legacy для Windows 7 и 8 рисует интерфейс на процессоре. На этом ПК обычная версия может работать быстрее.</string>
     <string name="settings_software_rendering">Программная отрисовка (CPU)</string>
     <string name="settings_software_rendering_hint">По умолчанию режим выбирается автоматически. Включите, если есть проблемы с видеодрайвером. На широких таблицах прокрутка может замедлиться. Для смены режима перезапустите программу.</string>

@@ -53,13 +53,11 @@ import networkhelm.app.shared.generated.resources.update_app_cancel
 import networkhelm.app.shared.generated.resources.update_app_check
 import networkhelm.app.shared.generated.resources.update_app_checking
 import networkhelm.app.shared.generated.resources.update_app_current
-import networkhelm.app.shared.generated.resources.update_app_delay
 import networkhelm.app.shared.generated.resources.update_app_download
 import networkhelm.app.shared.generated.resources.update_app_download_file
 import networkhelm.app.shared.generated.resources.update_app_empty
 import networkhelm.app.shared.generated.resources.update_app_failed
 import networkhelm.app.shared.generated.resources.update_app_github
-import networkhelm.app.shared.generated.resources.update_app_github_version
 import networkhelm.app.shared.generated.resources.update_app_installed
 import networkhelm.app.shared.generated.resources.update_app_installing
 import networkhelm.app.shared.generated.resources.update_app_latest
@@ -71,12 +69,15 @@ import networkhelm.app.shared.generated.resources.update_app_play
 import networkhelm.app.shared.generated.resources.update_app_play_build
 import networkhelm.app.shared.generated.resources.update_app_play_failed
 import networkhelm.app.shared.generated.resources.update_app_play_install
+import networkhelm.app.shared.generated.resources.update_app_play_none
 import networkhelm.app.shared.generated.resources.update_app_play_pending
 import networkhelm.app.shared.generated.resources.update_app_play_ready
 import networkhelm.app.shared.generated.resources.update_app_progress
 import networkhelm.app.shared.generated.resources.update_app_saved
 import networkhelm.app.shared.generated.resources.update_app_stable
 import networkhelm.app.shared.generated.resources.update_app_store
+import networkhelm.app.shared.generated.resources.update_app_store_failed
+import networkhelm.app.shared.generated.resources.update_app_store_hint
 import networkhelm.app.shared.generated.resources.update_app_testing
 import networkhelm.app.shared.generated.resources.update_app_title
 import networkhelm.app.shared.generated.resources.update_app_unavailable
@@ -104,7 +105,7 @@ internal fun AppUpdateDialog(updates: AppUpdates, onClose: () -> Unit) {
         }
     }
     LaunchedEffect(updates) {
-        if (latest == null) updates.check(manual = true) else play?.check()
+        if (updates.canCheck && latest == null) updates.check(manual = true)
     }
     Box(Modifier.fillMaxSize().scrim(palette.workspace.copy(alpha = 0.6f), onClose), contentAlignment = Alignment.Center) {
         Column(
@@ -115,29 +116,33 @@ internal fun AppUpdateDialog(updates: AppUpdates, onClose: () -> Unit) {
                 Text(stringResource(Res.string.update_app_title), Modifier.weight(1f), style = Theme.type.strong)
                 IconButton(Lucide.X, stringResource(Res.string.about_close), onClose, Modifier.testTag("updates-close"))
             }
-            TabStrip(listOf("Stable", "Testing"), if (updates.testing) 1 else 0, { index ->
-                if (progress == null) scope.launch { updates.select(index == 1) }
-            })
+            if (store == null) {
+                TabStrip(listOf("Stable", "Testing"), if (updates.testing) 1 else 0, { index ->
+                    if (progress == null) scope.launch { updates.select(index == 1) }
+                })
+            }
             key(latest, updates.testing) {
-                ScrollArea(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(if (updates.testing) Res.string.update_app_testing else Res.string.update_app_stable), color = palette.muted)
+                ScrollArea(Modifier.weight(1f, fill = store == null).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (store == null) Text(stringResource(if (updates.testing) Res.string.update_app_testing else Res.string.update_app_stable), color = palette.muted)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text(stringResource(Res.string.update_app_installed, appVersion))
                         if (latest != null) {
-                            val label = if (store == null) Res.string.update_app_latest else Res.string.update_app_github_version
-                            Text(stringResource(label, latest.version), color = palette.accent, style = Theme.type.strong)
+                            Text(stringResource(Res.string.update_app_latest, latest.version), color = palette.accent, style = Theme.type.strong)
                         }
                         if (updates.playAvailable) play?.versionCode?.let {
                             Text(stringResource(Res.string.update_app_play_build, it.toString()), color = palette.accent)
                         }
                     }
                     when {
+                        store != null -> {
+                            if (play == null) Text(stringResource(Res.string.update_app_store_hint, store.label))
+                            else if (play.status == PlayStatus.Idle) Text(stringResource(Res.string.update_app_play_none))
+                        }
                         updates.checking -> Text(stringResource(Res.string.update_app_checking))
                         updates.failed -> Text(stringResource(Res.string.update_app_unavailable), color = palette.danger)
                         latest == null -> Text(stringResource(Res.string.update_app_empty))
                         else -> {
-                            if (updates.newer == null && !updates.playAvailable) Text(stringResource(Res.string.update_app_current))
-                            if (store != null) Text(stringResource(Res.string.update_app_delay), color = palette.muted, style = Theme.type.small)
+                            if (updates.newer == null) Text(stringResource(Res.string.update_app_current))
                             if (updates.asset != null) Text(stringResource(Res.string.update_app_warning), color = palette.muted, style = Theme.type.small)
                             val missing = stringResource(Res.string.update_app_missing)
                             val text = remember(latest, language, missing) { latest.notes(language).ifBlank { missing } }
@@ -174,7 +179,9 @@ internal fun AppUpdateDialog(updates: AppUpdates, onClose: () -> Unit) {
                 PlayStatus.Failed -> Text(stringResource(Res.string.update_app_play_failed), color = palette.danger)
                 else -> Unit
             }
-            if (result != null) {
+            if (linkFailed && store != null) {
+                Text(stringResource(Res.string.update_app_store_failed, store.label), color = palette.danger)
+            } else if (result != null) {
                 val message = when (result) {
                     InstallResult.Opened -> Res.string.update_app_opened
                     InstallResult.Saved -> Res.string.update_app_saved
@@ -203,13 +210,17 @@ internal fun AppUpdateDialog(updates: AppUpdates, onClose: () -> Unit) {
                             download = scope.launch { updates.install() }
                         }, Modifier.testTag("update-install"), enabled = !updates.checking, primary = true)
                     }
-                    Button(stringResource(Res.string.update_app_github), {
-                        open(latest?.url ?: "https://github.com/vasmarfas/networkhelm/releases")
-                    }, Modifier.testTag("update-github"))
-                    Button(stringResource(Res.string.update_app_check), {
-                        linkFailed = false
-                        scope.launch { updates.check(manual = true) }
-                    }, Modifier.testTag("update-refresh"), enabled = !updates.checking)
+                    if (store == null) {
+                        Button(stringResource(Res.string.update_app_github), {
+                            open(latest?.url ?: "https://github.com/vasmarfas/networkhelm/releases")
+                        }, Modifier.testTag("update-github"))
+                    }
+                    if (updates.canCheck && !updates.playAvailable) {
+                        Button(stringResource(Res.string.update_app_check), {
+                            linkFailed = false
+                            scope.launch { updates.check(manual = true) }
+                        }, Modifier.testTag("update-refresh"), enabled = !updates.checking && play?.status != PlayStatus.Checking)
+                    }
                 }
             }
         }

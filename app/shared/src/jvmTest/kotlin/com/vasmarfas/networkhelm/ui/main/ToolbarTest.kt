@@ -311,14 +311,16 @@ class ToolbarTest {
             override fun complete() { status = PlayStatus.Installing }
         }
         val shell = Shell(Services(MemoryStorage(), MemoryTrustStore(), null, store = Store.Play,
-            playUpdates = play, releases = { null }), TestScope())
+            playUpdates = play, releases = { error("Unexpected GitHub request") }), TestScope())
         setContent {
             CompositionLocalProvider(LocalCompact provides true) {
                 NetworkHelmTheme(dark = true) { AppUpdateDialog(shell.updates) {} }
             }
         }
-        waitUntil(timeoutMillis = 5_000) { shell.updates.failed }
+        waitUntil(timeoutMillis = 5_000) { play.status == PlayStatus.Available }
+        assertFalse(shell.updates.failed)
         assertEquals(Store.Play.label, shell.updateLabel)
+        onNodeWithTag("update-github").assertDoesNotExist()
         onNodeWithText("2000199", substring = true).assertExists()
         onNodeWithTag("update-install").assertDoesNotExist()
         onNodeWithTag("play-update").performClick()
@@ -329,11 +331,15 @@ class ToolbarTest {
         assertEquals(PlayStatus.Installing, play.status)
         onNodeWithTag("play-install").assertDoesNotExist()
         runOnIdle { play.status = PlayStatus.Failed }
+        assertEquals(null, shell.updateLabel)
         onNodeWithTag("update-store").assertExists()
+        onNodeWithTag("update-refresh").performClick()
+        waitUntil(timeoutMillis = 5_000) { play.status == PlayStatus.Available }
+        onNodeWithTag("play-update").assertExists()
     }
 
     @Test
-    fun storeUpdatesShowTestingNotesAndOpenOnlyTheStoreOnDownload() = runDesktopComposeUiTest(360, 640) {
+    fun storeUpdatesIgnoreGithubAndOpenTheOriginalStore() = runDesktopComposeUiTest(360, 640) {
         Locale.setDefault(Locale.ENGLISH)
         val opened = mutableListOf<String>()
         val browser = object : UriHandler {
@@ -341,8 +347,34 @@ class ToolbarTest {
                 opened += uri
             }
         }
+        var requests = 0
+        val shell = Shell(Services(MemoryStorage(), MemoryTrustStore(), null, store = Store.RuStore, releases = {
+            requests++
+            """[{"tag_name":"v99.0.0","html_url":"https://github.com/vasmarfas/networkhelm/releases/tag/v99.0.0"}]"""
+        }), TestScope())
+        runBlocking { shell.checkRelease() }
+        setContent {
+            CompositionLocalProvider(LocalCompact provides true, LocalUriHandler provides browser) {
+                NetworkHelmTheme(dark = true) { AppUpdateDialog(shell.updates) {} }
+            }
+        }
+        onNodeWithText("Open RuStore to check for updates.").assertExists()
+        onNodeWithText("Testing").assertDoesNotExist()
+        onNodeWithTag("update-refresh").assertDoesNotExist()
+        onNodeWithTag("update-install").assertDoesNotExist()
+        onNodeWithTag("update-github").assertDoesNotExist()
+        assertEquals(0, requests)
+        assertEquals(null, shell.updateLabel)
+        picture("app-update-store-phone")
+        onNodeWithTag("update-store").performClick()
+        assertEquals(listOf(Store.RuStore.url), opened)
+    }
+
+    @Test
+    fun directUpdatesShowTestingNotesOnAPhone() = runDesktopComposeUiTest(360, 640) {
+        Locale.setDefault(Locale.ENGLISH)
         val url = "https://github.com/vasmarfas/networkhelm/releases/tag"
-        val shell = Shell(Services(MemoryStorage(), MemoryTrustStore(), null, store = Store.Play, releases = {
+        val shell = Shell(Services(MemoryStorage(), MemoryTrustStore(), null, releases = {
             """[{"tag_name":"v99.0.0","html_url":"$url/v99.0.0","body":"Stable notes"},
                 {"tag_name":"v99.1.0-rc1","html_url":"$url/v99.1.0-rc1","prerelease":true,
                 "body":"## English\n### RouterOS\nFaster login on RouterOS 6.\n## Русский\nУскорен вход"}]"""
@@ -352,17 +384,15 @@ class ToolbarTest {
             shell.updates.select(false)
         }
         setContent {
-            CompositionLocalProvider(LocalCompact provides true, LocalUriHandler provides browser) {
+            CompositionLocalProvider(LocalCompact provides true) {
                 NetworkHelmTheme(dark = true) { AppUpdateDialog(shell.updates) {} }
             }
         }
         onNodeWithText("Stable notes").assertExists()
         onNodeWithText("Testing").performClick()
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("RouterOS\nFaster login on RouterOS 6.")).fetchSemanticsNodes().isNotEmpty() }
-        picture("app-update-store-phone")
-        onNodeWithTag("update-install").assertDoesNotExist()
-        onNodeWithTag("update-store").performClick()
-        assertEquals(listOf(Store.Play.url), opened)
+        onNodeWithTag("update-github").assertExists()
+        onNodeWithTag("update-store").assertDoesNotExist()
     }
 
     @Test

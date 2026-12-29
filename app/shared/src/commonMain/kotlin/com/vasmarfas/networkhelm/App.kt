@@ -370,7 +370,7 @@ private fun Routers(shell: Shell, tabsInTitle: Boolean) {
         }
         if (tab != null) shell.questions.question?.let { TrustDialog(it) }
         if (shell.updatesShown) AppUpdateDialog(shell.updates) { shell.updatesShown = false }
-        if (shell.about) AboutDialog(onUpdates = if (shell.services.releases == null) null else ({
+        if (shell.about) AboutDialog(onUpdates = if (!shell.updates.canCheck && shell.updates.store == null) null else ({
             shell.about = false
             shell.updatesShown = true
         }), onGuide = {
@@ -391,7 +391,7 @@ private fun Routers(shell: Shell, tabsInTitle: Boolean) {
             }, onSync = if (shell.services.syncLock == null) null else ({
                 shell.settingsShown = false
                 shell.syncShown = true
-            }), syncOn = shell.synchronisation.setup.collectAsState().value != null, themeEditor = shell.themeEditor, updates = shell.services.releases != null, rendering = shell.services.renderChoice, tables = shell.tables) { shell.settingsShown = false }
+            }), syncOn = shell.synchronisation.setup.collectAsState().value != null, themeEditor = shell.themeEditor, updates = shell.updates, rendering = shell.services.renderChoice, tables = shell.tables) { shell.settingsShown = false }
         }
         if (shell.toolsShown) ToolsDialog(router = tab?.session?.takeIf { it.device.platform == Platform.RouterOs && wifiStacks(it.device.packages).isNotEmpty() }) { shell.toolsShown = false }
         if (shell.accessShown) shell.services.browserAccess?.let { BrowserAccessDialog(it) { shell.accessShown = false } }

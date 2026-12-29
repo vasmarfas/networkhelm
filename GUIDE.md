@@ -8,6 +8,8 @@ This is what you need to get started: how to install the program, how to connect
 
 Links to the stores and files for every system are on https://networkhelm.vasmarfas.com/download, the page offers the file for your device by itself.
 
+Direct downloads check GitHub for updates. Google Play builds check Google Play. In builds from RuStore, Microsoft Store and the App Store, open the app's store page from the About window.
+
 ### Windows
 
 Run `windows-setup.exe` and choose whether to install NetworkHelm or run it without installing. The `/PORTABLE` switch and filenames ending in `-portable.exe` start portable mode directly. You can also unpack `windows-portable.zip` and run `NetworkHelm.exe`. NetworkHelm is also in the Microsoft Store.

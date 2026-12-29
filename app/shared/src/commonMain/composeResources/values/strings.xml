@@ -392,7 +392,6 @@
     <string name="update_app_title">NetworkHelm updates</string>
     <string name="update_app_installed">Installed: %1$s</string>
     <string name="update_app_latest">Latest: %1$s</string>
-    <string name="update_app_github_version">GitHub: %1$s</string>
     <string name="update_app_current">No newer version on this channel</string>
     <string name="update_app_check">Check again</string>
     <string name="update_app_checking">Checking for updates...</string>
@@ -406,13 +405,15 @@
     <string name="update_app_installing">Preparing the update...</string>
     <string name="update_app_progress">Downloading %1$s</string>
     <string name="update_app_store">Open %1$s</string>
+    <string name="update_app_store_hint">Open %1$s to check for updates.</string>
+    <string name="update_app_store_failed">Could not open %1$s.</string>
     <string name="update_app_play">Update via Google Play</string>
     <string name="update_app_play_build">Google Play build %1$s</string>
     <string name="update_app_play_install">Restart and install</string>
     <string name="update_app_play_ready">Update downloaded. Save your changes before restarting.</string>
     <string name="update_app_play_pending">Google Play is downloading the update.</string>
     <string name="update_app_play_failed">In-app update unavailable. Try again or open Google Play.</string>
-    <string name="update_app_delay">Store updates may arrive later. Testing includes prereleases on GitHub.</string>
+    <string name="update_app_play_none">No in-app update is available from Google Play.</string>
     <string name="update_app_failed">Could not download or start the update. Try again or open GitHub.</string>
     <string name="update_app_unsafe">The file failed verification. Installation cancelled.</string>
     <string name="update_app_permission">Allow installation from NetworkHelm in Android settings, then try again.</string>
@@ -917,6 +918,7 @@
     <string name="settings_winbox_mode_hint">Over TCP 8291 the menu, the windows, their tabs and fields come only from the descriptions the router gives WinBox, and the windows read and write over the same port, as WinBox does. The windows and additions of NetworkHelm are left out: its Log, Files and update windows, copying as commands, quick filters, charts and the rest. Off: the windows of NetworkHelm with all its additions, whose forms take the kinds of plain fields from the descriptions and ask the console the rest. Turning the box reads the menu again.</string>
     <string name="settings_check_updates">Check for new versions of NetworkHelm</string>
     <string name="settings_check_updates_hint">Check GitHub at startup for a newer version in the selected channel. GitHub sees your IP address and may see the app version. If disabled, you can still check manually in About.</string>
+    <string name="settings_check_play_updates_hint">Check Google Play at startup for an update. You can also check manually in About.</string>
     <string name="windows_legacy_notice">The Legacy build for Windows 7 and 8 uses CPU rendering. The standard build may run faster on this PC.</string>
     <string name="settings_software_rendering">Software rendering (CPU)</string>
     <string name="settings_software_rendering_hint">Automatic by default. Turn this on if you have graphics driver issues. Scrolling wide tables may be slower. Restart the app to change modes.</string>

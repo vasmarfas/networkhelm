@@ -27,6 +27,7 @@ import com.vasmarfas.networkhelm.app.BarItem
 import com.vasmarfas.networkhelm.app.FileStorage
 import com.vasmarfas.networkhelm.app.MemoryStorage
 import com.vasmarfas.networkhelm.app.Services
+import com.vasmarfas.networkhelm.app.Store
 import com.vasmarfas.networkhelm.app.drawsInMemory
 import com.vasmarfas.networkhelm.app.softwareDisplay
 import com.vasmarfas.networkhelm.model.Item
@@ -135,13 +136,30 @@ class SettingsDialogTest {
     @Test
     fun theCheckForNewVersionsOfTheProgramIsOnAndCanBeSwitchedOff() = runDesktopComposeUiTest(900, 1000) {
         Locale.setDefault(Locale.ENGLISH)
-        val settings = AppSettings(MemoryStorage())
-        setContent { NetworkHelmTheme { SettingsDialog(settings) {} } }
+        val shell = Shell(Services(MemoryStorage(), MemoryTrustStore(), null, releases = { null }), TestScope())
+        val settings = shell.settings
+        setContent { NetworkHelmTheme { SettingsDialog(settings, updates = shell.updates) {} } }
         assertTrue(settings.current.checkUpdates)
         onNodeWithTag("check-updates").performScrollTo().performClick()
         waitUntil(timeoutMillis = 5_000) { !settings.current.checkUpdates }
         onNodeWithTag("check-updates").performScrollTo().performClick()
         waitUntil(timeoutMillis = 5_000) { settings.current.checkUpdates }
+    }
+
+    @Test
+    fun aStoreWithoutAnUpdateApiHasAManualLinkInAboutInsteadOfTheStartupCheck() = runDesktopComposeUiTest(900, 1000) {
+        val shell = Shell(Services(MemoryStorage(), MemoryTrustStore(), null, store = Store.Apple), TestScope())
+        shell.settingsShown = true
+        setContent { App(shell) }
+        onNodeWithTag("probe").assertExists()
+        onNodeWithTag("check-updates").assertDoesNotExist()
+        runOnIdle {
+            shell.settingsShown = false
+            shell.about = true
+        }
+        onNodeWithTag("about-updates").performClick()
+        onNodeWithTag("update-store").assertExists()
+        onNodeWithTag("update-refresh").assertDoesNotExist()
     }
 
     @Test

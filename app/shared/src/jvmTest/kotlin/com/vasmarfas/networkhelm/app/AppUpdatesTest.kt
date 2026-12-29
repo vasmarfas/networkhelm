@@ -54,9 +54,15 @@ class AppUpdatesTest {
         for (store in Store.entries) {
             val client = updates(store)
             client.check()
+            client.check(manual = true)
+            client.select(true)
+            assertNull(client.latest)
+            assertFalse(client.failed)
             assertNull(client.asset)
             client.install()
         }
+        assertEquals(false, settings.current.testingUpdates)
+        assertEquals(1, requests)
         assertEquals(1, installs)
     }
 
