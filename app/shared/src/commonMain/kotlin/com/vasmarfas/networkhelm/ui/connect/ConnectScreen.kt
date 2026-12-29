@@ -869,17 +869,18 @@ private fun Form(
         }
         val details: @Composable () -> Unit = {
             Labeled(stringResource(Res.string.connect_group)) {
-                val groups = remember(saved) { saved.flatMap { lineOf(folderOf(it.group)) }.distinct().sortedWith(naturalOrder) }
+                val groups = remember(saved) { saved.flatMap { lineOf(folderOf(it.group)) }.distinct().sortedWith(naturalOrder) + "" }
                 var expanded by remember(state) { mutableStateOf(false) }
                 TextField(state.group, field.testTag("connect-group"), placeholder = stringResource(Res.string.connect_group_hint)) {
-                    if (groups.isNotEmpty()) UnstyledDropdownMenu(
+                    if (groups.size > 1 || state.group.text.isNotEmpty()) UnstyledDropdownMenu(
                         expanded = expanded,
                         onExpandedChange = { expanded = it },
                         panel = {
-                            ChoiceList(groups, state.group.text.toString(), { it }, { choice ->
+                            val noGroup = stringResource(Res.string.connect_no_group)
+                            ChoiceList(groups, state.group.text.toString(), { it.ifEmpty { noGroup } }, { choice ->
                                 state.group.setTextAndPlaceCursorAtEnd(choice)
                                 expanded = false
-                            })
+                            }, apart = { it.isEmpty() })
                         },
                         anchor = { IconButton(Lucide.ChevronDown, stringResource(Res.string.form_choices), { expanded = !expanded }) },
                     )
@@ -1178,11 +1179,12 @@ private fun SavedTable(
 ) {
     var selected by remember { mutableStateOf<SavedRouter?>(null) }
     val labels = savedLabels()
-    val words = remember(routers, labels) { routers.map(labels::words) }
+    val byAddress = remember(routers) { routers.sortedWith(compareBy(naturalOrder, SavedRouter::address)) }
+    val words = remember(byAddress, labels) { byAddress.map(labels::words) }
     val text = state.savedFilter.text.toString().trim()
-    val visible = remember(routers, words, text) {
+    val visible = remember(byAddress, words, text) {
         val query = text.lowercase()
-        if (query.isEmpty()) routers else routers.filterIndexed { index, _ -> query in words[index] }
+        if (query.isEmpty()) byAddress else byAddress.filterIndexed { index, _ -> query in words[index] }
     }
     val compact = LocalCompact.current
     val removable = selected?.takeIf { it in visible }

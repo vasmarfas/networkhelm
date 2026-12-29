@@ -47,7 +47,7 @@
     <string name="connect_group">Group</string>
     <string name="connect_in_groups">In groups</string>
     <string name="connect_no_group">No group</string>
-    <string name="connect_group_hint">folder/subfolder</string>
+    <string name="connect_group_hint">No group (folder/subfolder)</string>
     <string name="connect_tree">As a tree of folders</string>
     <string name="connect_tree_filter">Filter</string>
     <string name="connect_saved_filter">Search saved connections</string>
@@ -917,6 +917,7 @@
     <string name="settings_winbox_mode_hint">Over TCP 8291 the menu, the windows, their tabs and fields come only from the descriptions the router gives WinBox, and the windows read and write over the same port, as WinBox does. The windows and additions of NetworkHelm are left out: its Log, Files and update windows, copying as commands, quick filters, charts and the rest. Off: the windows of NetworkHelm with all its additions, whose forms take the kinds of plain fields from the descriptions and ask the console the rest. Turning the box reads the menu again.</string>
     <string name="settings_check_updates">Check for new versions of NetworkHelm</string>
     <string name="settings_check_updates_hint">Check GitHub at startup for a newer version in the selected channel. GitHub sees your IP address and may see the app version. If disabled, you can still check manually in About.</string>
+    <string name="windows_legacy_notice">The Legacy build for Windows 7 and 8 uses CPU rendering. The standard build may run faster on this PC.</string>
     <string name="settings_software_rendering">Software rendering (CPU)</string>
     <string name="settings_software_rendering_hint">Automatic by default. Turn this on if you have graphics driver issues. Scrolling wide tables may be slower. Restart the app to change modes.</string>
     <string name="settings_background">Tabs of other routers</string>

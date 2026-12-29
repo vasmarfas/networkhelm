@@ -72,6 +72,7 @@ class Services(
     val store: Store? = null,
     val playUpdates: PlayUpdates? = null,
     val installer: AppInstaller? = null,
+    val standardWindowsDownload: String? = null,
     val changelog: (suspend (version: String) -> String?)? = null,
     val standalone: Boolean = false,
     val pageRouter: SavedRouter? = null,

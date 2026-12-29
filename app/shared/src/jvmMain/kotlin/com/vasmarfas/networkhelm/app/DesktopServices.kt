@@ -64,6 +64,7 @@ fun desktopServices(directory: File): Services {
     val secrets = FolderSecrets(vault) { KSafe(fileName = "routers", baseDir = vault) }
     val schemas = FileSchemaCache(File(directory, "schema"))
     val store = desktopStore()
+    val installer = if (store == null) desktopInstaller() else null
     return Services(
         storage,
         trust,
@@ -82,11 +83,23 @@ fun desktopServices(directory: File): Services {
         connectRomon = { host, port, user, pass, target, encoding, scope -> connectNativeHost(host, port, user, pass, encoding, scope, schemaCache = schemas, via = target) },
         releases = ::fetchReleases,
         store = store,
-        installer = if (store == null) desktopInstaller() else null,
+        installer = installer,
+        standardWindowsDownload = installer?.let { standardWindowsDownload(System.getProperty("os.version"), it.file(appVersion)) },
         changelog = ::fetchChangelog,
         syncLock = syncLock(directory),
         syncFolder = ::bookmarkedFolder,
     )
+}
+
+internal fun standardWindowsDownload(osVersion: String, installer: String): String? {
+    val major = osVersion.substringBefore('.').toIntOrNull() ?: return null
+    if (major < 10) return null
+    val name = when (installer) {
+        "NetworkHelm-$appVersion-windows-legacy-portable.zip" -> "NetworkHelm-$appVersion-windows-portable.zip"
+        "NetworkHelm-$appVersion-windows-legacy-setup.exe" -> "NetworkHelm-$appVersion-windows-setup.exe"
+        else -> return null
+    }
+    return "https://github.com/vasmarfas/networkhelm/releases/download/v$appVersion/$name"
 }
 
 // a mask is taken in the name of the file only, as config.d/*

@@ -59,6 +59,7 @@ import com.composables.icons.lucide.Network
 import com.composables.icons.lucide.Package
 import com.composables.icons.lucide.Server
 import com.composables.icons.lucide.SquareTerminal
+import com.composables.icons.lucide.X
 import com.composeunstyled.Text
 import com.composeunstyled.UnstyledIcon
 import com.vasmarfas.networkhelm.app.BackgroundTabs
@@ -137,6 +138,7 @@ import networkhelm.app.shared.generated.resources.fleet_title
 import org.jetbrains.compose.resources.stringResource
 import networkhelm.app.shared.generated.resources.Res
 import networkhelm.app.shared.generated.resources.files_download
+import networkhelm.app.shared.generated.resources.form_close
 import networkhelm.app.shared.generated.resources.main_collapse_connections
 import networkhelm.app.shared.generated.resources.main_connect_another
 import networkhelm.app.shared.generated.resources.main_connect_another_short
@@ -146,6 +148,8 @@ import networkhelm.app.shared.generated.resources.main_tab_apart
 import networkhelm.app.shared.generated.resources.main_tab_rejoin
 import networkhelm.app.shared.generated.resources.main_web_version
 import networkhelm.app.shared.generated.resources.nardy_title
+import networkhelm.app.shared.generated.resources.openwrt_web_external_error
+import networkhelm.app.shared.generated.resources.windows_legacy_notice
 import kotlin.time.Duration.Companion.seconds
 
 // the panel of connections takes 265 dp, and the toolbar of a router window needs about 930 dp beside it
@@ -264,6 +268,7 @@ private fun RouterTabs(shell: Shell, modifier: Modifier = Modifier, onApart: ((R
 @Composable
 private fun Routers(shell: Shell, tabsInTitle: Boolean) {
     val tab = shell.routers.getOrNull(shell.selected)
+    var windowsDownload by remember(shell) { mutableStateOf(shell.services.standardWindowsDownload) }
     val focus = LocalFocusManager.current
     var nardy by remember { mutableStateOf(false) }
     val nardyTitle = stringResource(Res.string.nardy_title)
@@ -303,6 +308,30 @@ private fun Routers(shell: Shell, tabsInTitle: Boolean) {
                             lit = Theme.palette.accent,
                         )
                     }
+                }
+            }
+            if (tab == null) windowsDownload?.let { url ->
+                val browser = LocalUriHandler.current
+                var failed by remember { mutableStateOf(false) }
+                Row(
+                    Modifier.fillMaxWidth().background(Theme.palette.raised).padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(if (failed) Res.string.openwrt_web_external_error else Res.string.windows_legacy_notice),
+                        Modifier.weight(1f),
+                        color = if (failed) Theme.palette.danger else Theme.palette.text,
+                    )
+                    ToolbarButton(stringResource(Res.string.files_download), Lucide.Download, {
+                        try {
+                            browser.openUri(url)
+                            windowsDownload = null
+                        } catch (e: Exception) {
+                            failed = true
+                        }
+                    }, Modifier.testTag("standard-windows-download"), iconOnly = LocalCompact.current)
+                    IconButton(Lucide.X, stringResource(Res.string.form_close), { windowsDownload = null }, Modifier.testTag("dismiss-legacy"))
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {

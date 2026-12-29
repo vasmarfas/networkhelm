@@ -47,7 +47,7 @@
     <string name="connect_group">Группа</string>
     <string name="connect_in_groups">Группами</string>
     <string name="connect_no_group">Без группы</string>
-    <string name="connect_group_hint">папка/подпапка</string>
+    <string name="connect_group_hint">Без группы (папка/подпапка)</string>
     <string name="connect_tree">Деревом папок</string>
     <string name="connect_tree_filter">Фильтр</string>
     <string name="connect_saved_filter">Поиск по сохранённым подключениям</string>
@@ -919,6 +919,7 @@
     <string name="settings_winbox_mode_hint">По TCP 8291 меню, окна, вкладки и поля берутся только из описаний, которые роутер даёт WinBox, а окна читают и пишут по тому же порту, как WinBox. Окон и доработок NetworkHelm в этом режиме нет: его журнала, файлов и окна обновлений, копирования командой, быстрых фильтров, графиков и остального. Без галочки окна NetworkHelm со всеми доработками, а их формы берут виды простых полей из описаний и спрашивают у консоли остальное. Переключение перечитывает меню.</string>
     <string name="settings_check_updates">Проверять новые версии NetworkHelm</string>
     <string name="settings_check_updates_hint">При запуске проверять на GitHub, вышла ли новая версия в выбранном канале. GitHub видит ваш IP-адрес и может видеть версию программы. Если выключить, проверить вручную можно в разделе "О программе".</string>
+    <string name="windows_legacy_notice">Версия Legacy для Windows 7 и 8 рисует интерфейс на процессоре. На этом ПК обычная версия может работать быстрее.</string>
     <string name="settings_software_rendering">Программная отрисовка (CPU)</string>
     <string name="settings_software_rendering_hint">По умолчанию режим выбирается автоматически. Включите, если есть проблемы с видеодрайвером. На широких таблицах прокрутка может замедлиться. Для смены режима перезапустите программу.</string>
     <string name="settings_background">Вкладки других роутеров</string>

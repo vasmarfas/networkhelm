@@ -24,6 +24,17 @@ class SavedRoutersTest {
     }
 
     @Test
+    fun forwardedPortsOfTheSameHostAndLoginStaySeparate() = runTest {
+        val storage = MemoryStorage()
+        val routers = SavedRouters(storage)
+        for (port in listOf(2022, 22, 1022)) {
+            routers.save(SavedRouter("192.168.99.50:$port", "admin", Access.Ssh, "Main_Work/Velsk"))
+        }
+        val reread = SavedRouters(storage).also { it.load() }
+        assertEquals(setOf("192.168.99.50:22", "192.168.99.50:1022", "192.168.99.50:2022"), reread.routers.value.map { it.address }.toSet())
+    }
+
+    @Test
     fun aSaveReadsTheListAgainFirst() = runTest {
         val storage = MemoryStorage()
         val desktop = SavedRouters(storage).also { it.load() }

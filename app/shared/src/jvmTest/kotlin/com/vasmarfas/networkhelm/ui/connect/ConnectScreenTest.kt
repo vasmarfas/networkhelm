@@ -1056,6 +1056,12 @@ class ConnectScreenTest {
         onNodeWithTag("address").performTextInput("192.0.2.47")
         onNodeWithContentDescription("Variants").performClick()
         onNodeWithText("West").performClick()
+        onNodeWithTag("connect-group").assertTextContains("West")
+        onNodeWithContentDescription("Variants").performClick()
+        onNodeWithText("No group").performClick()
+        onNodeWithTag("connect-group").assertTextContains("")
+        onNodeWithContentDescription("Variants").performClick()
+        onNodeWithText("West").performClick()
         onNodeWithTag("connect-group").performTextInput("/New")
         onNodeWithText("Save").performClick()
         waitUntil(timeoutMillis = 5_000) { saved.routers.value.size == 2 }

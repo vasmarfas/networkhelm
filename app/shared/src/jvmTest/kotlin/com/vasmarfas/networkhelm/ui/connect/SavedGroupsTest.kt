@@ -103,6 +103,30 @@ class SavedGroupsTest {
     }
 
     @Test
+    fun theGroupedTableOrdersAddressesNumericallyBeforeAHeaderClick() = runDesktopComposeUiTest(1200, 800) {
+        Locale.setDefault(Locale.ENGLISH)
+        val storage = MemoryStorage()
+        val addresses = listOf("10", "11", "12", "2", "3", "4", "50:1022", "50:2022", "50:22")
+        val book = addresses.joinToString(prefix = "[", postfix = "]") {
+            """{"address":"192.168.250.$it","user":"admin","group":"Via_250"}"""
+        }
+        val saved = SavedRouters(storage)
+        runBlocking {
+            storage.write(SavedRouters.FILE, book)
+            saved.load()
+        }
+        val tables = TableLayouts(storage)
+        tables["connect/saved"] = TableLayout(categories = true)
+        val services = services(storage)
+        setContent { NetworkHelmTheme { ConnectScreen(services, saved, rememberCoroutineScope(), tables) { _, _, _ -> } } }
+        waitUntil(timeoutMillis = 5_000) { top(header("Via_250")) != null }
+        val expected = listOf("2", "3", "4", "10", "11", "12", "50:22", "50:1022", "50:2022")
+        val positions = expected.map { tops(hasText("192.168.250.$it")).single() }
+        assertEquals(positions.sorted(), positions)
+        assertEquals(book, runBlocking { storage.read(SavedRouters.FILE) })
+    }
+
+    @Test
     fun foldedGroupsStayFoldedForTheNextStartAndRoutersWithoutAGroupComeLast() = runDesktopComposeUiTest(1100, 760) {
         Locale.setDefault(Locale.ENGLISH)
         val storage = MemoryStorage()

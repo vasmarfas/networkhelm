@@ -16,7 +16,7 @@ If the file has no publisher signature, Windows shows "Windows protected your PC
 
 The portable version keeps settings, routers and passwords in the `NetworkHelm data` folder next to `NetworkHelm.exe` and writes nothing to the user profile.
 
-If the installer says the program does not support this version of Windows, you have Windows 7, 8 or 8.1. For 64-bit Windows 7 SP1 and 8 there are files marked `legacy`.
+On Windows 10 and 11, use the standard build. Files marked `legacy` are for 64-bit Windows 7 SP1, 8 and 8.1. They use CPU rendering. On Windows 10 and later the Legacy build offers a link above the connection form to the standard build of the same version. The link opens a ZIP for portable copies and the setup program for installed copies.
 
 ### macOS
 
@@ -95,7 +95,9 @@ Click "Save" to add a router to the "Saved" tab. Click a row to fill the form or
 
 If the address and login match an existing entry, the app asks before replacing it. This also applies when you change the protocol or connect through another router. Cancel keeps the old entry and password.
 
-Type a path in "Group" or select an existing folder and append a subfolder. Drag column headers to change their order, for example to put "Comment" before the address.
+Type a path in "Group" or select an existing folder and append a subfolder. Choose "No group" to clear the field.
+
+By default, addresses and ports within a group sort numerically. For example, 192.168.250.2 comes before 192.168.250.10. For services that share an IP address, include the port in each address and put the service name in the comment. Drag the "Comment" header before the address to see names in the first column.
 
 The group of each router has its own column. The "In groups" checkbox next to the "Import" button puts the routers under group headers, routers without a group go last. A click on a header folds and unfolds the group. The program keeps both until the next start.
 
