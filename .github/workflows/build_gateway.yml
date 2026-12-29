@@ -48,13 +48,30 @@ jobs:
           name: web-bundle
           path: app/webApp/build/bundle
 
+      - name: Read the gateway JDK version
+        id: runtime
+        run: |
+          version=$(tr -d '\r' < server/Dockerfile | sed -nE 's/^FROM eclipse-temurin:([0-9.]+)_([0-9]+)-jdk AS runtime$/\1+\2/p')
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up the gateway JDK
+        id: gateway_jdk
+        if: matrix.system != 'windows-arm64'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '${{ steps.runtime.outputs.version }}'
+
       - uses: ./.github/actions/setup-build
+        id: build_jdks
 
       # the archive carries the jar, which carries the web app, and a Java runtime of this system: jlink writes the
       # runtime of the JDK that runs it, so each system builds its own archive. Gradle on Windows on ARM timed out waiting
       # for its own workers with the configuration cache on
       - name: Build the archive
         env:
+          GATEWAY_JDK: ${{ matrix.system == 'windows-arm64' && steps.build_jdks.outputs.jbr_home || steps.gateway_jdk.outputs.path }}
           APP_VERSION_NAME: ${{ inputs.version_name }}
           APP_VERSION_CODE: ${{ inputs.version_code }}
         run: sh tools/release/gradle.sh ${{ matrix.system == 'windows-arm64' && '--no-configuration-cache --max-workers=2' || '' }} -x :app:webApp:webAppBundle :server:gatewayArchive
@@ -71,6 +88,11 @@ jobs:
           if [ "$SYSTEM" = linux ]; then
             cp server/build/libs/networkhelm-gateway.jar "out/NetworkHelm-gateway-$VERSION.jar"
           fi
+
+      - name: Bundle the Java sources
+        env:
+          GATEWAY_JDK: ${{ matrix.system == 'windows-arm64' && steps.build_jdks.outputs.jbr_home || steps.gateway_jdk.outputs.path }}
+        run: python3 tools/release/runtime_sources.py "$GATEWAY_JDK/release" "out/jvm-sources-gateway-${{ matrix.system }}.tar.gz"
 
       - name: Upload
         uses: actions/upload-artifact@v7

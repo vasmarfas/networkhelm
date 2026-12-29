@@ -160,6 +160,8 @@ Commercial use, including work for an employer or client, requires prior written
 For exceptions such as reuse with attribution or a commercial license, [open an issue](https://github.com/vasmarfas/networkhelm/issues) or email [admin@vasmarfas.com](mailto:admin@vasmarfas.com).
 See [earlier contributions](NOTICE.md) and [third-party licenses](THIRD-PARTY-NOTICES.md).
 
+For desktop builds, see the [Java source offer](THIRD-PARTY-NOTICES.md#written-offer-for-the-java-runtimes). Release workflows package the matching JDK sources with tools/release/runtime_sources.py.
+
 ## Contributing
 
 Pull requests are welcome. We credit authors in the commit history and the [contributors list](https://github.com/vasmarfas/networkhelm/graphs/contributors).

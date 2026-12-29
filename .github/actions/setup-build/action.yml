@@ -7,6 +7,11 @@ inputs:
     required: false
     default: '25'
 
+outputs:
+  jbr_home:
+    description: JDK used for desktop builds and the Windows ARM64 gateway
+    value: ${{ steps.jbr.outputs.path }}
+
 runs:
   using: composite
   steps:
@@ -16,6 +21,7 @@ runs:
     # gradle/gradle-daemon-jvm.properties
     # the releases of the runtime are listed through the API of GitHub, which limits calls without a token
     - name: Set up the JetBrains Runtime
+      id: jbr
       uses: actions/setup-java@v6
       env:
         GITHUB_TOKEN: ${{ github.token }}

@@ -204,6 +204,10 @@ jobs:
           & "$kit\signtool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint $package
           Export-Certificate -Cert $cert -FilePath "out/NetworkHelm-$env:VERSION-windows$env:FLAVOR.cer" | Out-Null
 
+      - name: Bundle the Java sources
+        shell: bash
+        run: python3 tools/release/runtime_sources.py "app/desktopApp/${{ matrix.build }}/jvm-release" "out/jvm-sources-windows-${{ matrix.name }}.tar.gz"
+
       - name: Upload
         uses: actions/upload-artifact@v7
         with:
@@ -281,6 +285,10 @@ jobs:
           mkdir -p out
           cp app/desktopApp/build/compose/binaries/main/deb/*.deb "out/NetworkHelm-$VERSION-linux-$DEB_ARCH.deb"
           cp app/desktopApp/build/compose/binaries/main/rpm/*.rpm "out/NetworkHelm-$VERSION-linux-$RPM_ARCH.rpm"
+
+      - name: Bundle the Java sources
+        shell: bash
+        run: python3 tools/release/runtime_sources.py "app/desktopApp/build/jvm-release" "out/jvm-sources-linux-${{ matrix.arch }}.tar.gz"
 
       - name: Upload
         uses: actions/upload-artifact@v7
@@ -410,6 +418,10 @@ jobs:
             fi
             xcrun stapler staple "$dmg"
           done
+
+      - name: Bundle the Java sources
+        shell: bash
+        run: python3 tools/release/runtime_sources.py "app/desktopApp/build/jvm-release" "out/jvm-sources-macos-${{ matrix.arch }}.tar.gz"
 
       - name: Upload
         uses: actions/upload-artifact@v7

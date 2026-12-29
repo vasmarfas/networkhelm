@@ -4,6 +4,8 @@ Last updated 29 December 2026
 
 These terms cover the NetworkHelm apps for Windows, macOS, Linux, Android and iOS, the web app and the browser gateway. By installing or using the app you agree to them. The [vasmarfas Personal Use License 1.0](LICENSE) governs the use and distribution of the covered code and builds. See [NOTICE.md](NOTICE.md) for earlier contributions and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for third-party components. These terms do not withdraw existing permissions.
 
+For the Java runtime included with a desktop or gateway package, see the [source offer](THIRD-PARTY-NOTICES.md#written-offer-for-the-java-runtimes) and [release files](https://github.com/vasmarfas/networkhelm/releases).
+
 ## What the app is
 
 NetworkHelm reads and changes the configuration of network devices you connect it to: routers on MikroTik RouterOS, OpenWrt and its derivatives, OPNsense, pfSense, VyOS, Keenetic and Netcraze, Linux hosts over SSH, and devices that answer SNMP, UPnP or TR-064. It runs commands in their terminals, transfers files to and from them, opens SSH tunnels through them, and, if you turn it on, serves itself to a browser through its gateway.

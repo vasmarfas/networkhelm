@@ -251,11 +251,13 @@ Extract the AppImage with `--appimage-extract` to find the license files in `app
 
 | Component | Copyright |
 |---|---|
-| JetBrains Runtime 25 for desktop installers and JetBrains Runtime 17 for the legacy Windows builds | Oracle and/or its affiliates, JetBrains s.r.o. |
-| Java 21 runtime built with jlink for gateway archives in CI using Azul Zulu | Oracle and/or its affiliates, Azul Systems, Inc. |
+| JetBrains Runtime 25 for desktop installers and the Windows ARM64 gateway, JetBrains Runtime 17 for legacy Windows builds | Oracle and/or its affiliates, JetBrains s.r.o. |
+| Java 21 runtime built with jlink for gateway archives using Eclipse Temurin or Azul Zulu | Oracle and/or its affiliates, Eclipse Adoptium and Azul Systems, Inc. |
 | Eclipse Temurin 21 runtime built with jlink for the Ubuntu-based Docker image of the gateway | Oracle and/or its affiliates, the Eclipse Adoptium project |
 
 See [GPL version 2](licenses/GPL-2.0.txt) and the [Classpath Exception](licenses/Classpath-exception-2.0.txt). Each runtime carries its own notices in the `legal/` directory under its Java home. The gateway JAR includes this file and the license texts in `META-INF/networkhelm/`.
+
+For releases with source bundles, download the matching jvm-sources archive from [GitHub Releases](https://github.com/vasmarfas/networkhelm/releases). The Linux and Windows x64 gateway archives use the same Temurin version as the container. The Windows ARM64 gateway uses JetBrains Runtime 25. Each bundle includes the JDK version, source archive, checksum and packaging configuration.
 
 ### Written offer for the Java runtimes
 

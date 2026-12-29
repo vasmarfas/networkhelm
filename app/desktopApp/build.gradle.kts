@@ -1009,6 +1009,10 @@ if (System.getProperty("os.name") == "Linux") {
 tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDistributable" }.configureEach {
     val appDir = layout.buildDirectory.dir("compose/binaries/${if (name == "createDistributable") "main" else "main-release"}/app/NetworkHelm/app")
     val patchWin7 = legacy
+    val jdkRelease = javaToolchains.launcherFor(jetBrainsRuntime).map { it.metadata.installationPath.file("release") }
+    val sourceInfo = layout.buildDirectory.file("jvm-release")
+    inputs.file(jdkRelease)
+    outputs.file(sourceInfo)
     val bundle = appDir.map { it.asFile.parentFile.parentFile }
     doLast {
         val os = System.getProperty("os.name")
@@ -1018,6 +1022,7 @@ tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDi
             else -> "NetworkHelm/lib/runtime"
         })
         check(runtime.resolve("legal/java.base/LICENSE").isFile) { "Missing Java license in $runtime" }
+        jdkRelease.get().asFile.copyTo(sourceInfo.get().asFile, overwrite = true)
         if (!os.startsWith("Windows")) return@doLast
         val dir = appDir.get().asFile
         val config = dir.resolve("NetworkHelm.cfg")

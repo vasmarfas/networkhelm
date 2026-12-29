@@ -98,7 +98,8 @@ val gatewayRuntime = tasks.register<Exec>("gatewayRuntime") {
     group = "distribution"
     description = "Makes the Java runtime of the gateway with jlink"
     val runtime = layout.buildDirectory.dir("gateway/runtime")
-    val jdk = javaToolchains.launcherFor(java.toolchain).map { it.metadata.installationPath.asFile }
+    val jdk = providers.environmentVariable("GATEWAY_JDK").map { File(it) }
+        .orElse(javaToolchains.launcherFor(java.toolchain).map { it.metadata.installationPath.asFile })
     val jlink = if (windows) "bin/jlink.exe" else "bin/jlink"
     inputs.property("modules", gatewayModules)
     inputs.file(jdk.map { it.resolve("release") })

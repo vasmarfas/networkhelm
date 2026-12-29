@@ -160,6 +160,8 @@ Copyright (c) 2026 vasmarfas
 Чтобы согласовать исключение, например использование кода с указанием авторства, или получить коммерческую лицензию, [откройте задачу](https://github.com/vasmarfas/networkhelm/issues) или напишите на [admin@vasmarfas.com](mailto:admin@vasmarfas.com).
 См. [условия для прежних вкладов](NOTICE.md) и [лицензии сторонних компонентов](THIRD-PARTY-NOTICES.md).
 
+Для настольных сборок действует [предложение исходников Java](THIRD-PARTY-NOTICES.md#written-offer-for-the-java-runtimes). При выпуске tools/release/runtime_sources.py упаковывает исходники той версии JDK, которая использовалась для сборки.
+
 ## Как внести изменения
 
 PR приветствуются. Авторы указаны в истории коммитов и [списке участников](https://github.com/vasmarfas/networkhelm/graphs/contributors).

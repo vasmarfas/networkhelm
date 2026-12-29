@@ -69,7 +69,7 @@ jobs:
 
   ios:
     name: iOS app
-    runs-on: xcode-27
+    runs-on: ${{ github.run_attempt == '1' && 'xcode-27' || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v7
 

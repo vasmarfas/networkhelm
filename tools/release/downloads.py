@@ -67,6 +67,8 @@ blocks = [
     ),
 ]
 openwrt = links(("OpenWrt (TAR.GZ)", f"networkhelm-openwrt-{version}.tar.gz"))
+if any(folder.glob("jvm-sources-*.tar.gz")):
+    blocks.append("Java source bundles are listed below under Assets as `jvm-sources-*.tar.gz`.")
 if openwrt:
     blocks.append(f"{openwrt} | [Installation](https://github.com/{repository}/blob/v{version}/app/webApp/README.md)")
 if images:
