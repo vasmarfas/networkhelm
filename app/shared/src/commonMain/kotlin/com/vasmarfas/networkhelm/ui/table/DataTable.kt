@@ -317,19 +317,6 @@ fun <T, K : Any> DataTable(
             choose(selection().filterTo(LinkedHashSet()) { it in present }, anchor()?.takeIf { it in present })
         }
     }
-    fun dropColumn(index: Int, shift: Dp) {
-        var at = index
-        var rest = shift
-        while (at < columns.lastIndex && rest > width(columns[at + 1]) / 2) {
-            at++
-            rest -= width(columns[at])
-        }
-        while (at > 0 && -rest > width(columns[at - 1]) / 2) {
-            at--
-            rest += width(columns[at])
-        }
-        if (at != index) onMoveColumn?.invoke(columns[index].key, at)
-    }
     val flagStyle = Theme.type.small
     val flagWidth = remember(flagLegend, measurer, flagStyle, density) {
         if (flagLegend.isEmpty()) 38.dp else with(density) {
@@ -400,15 +387,32 @@ fun <T, K : Any> DataTable(
     val leadPx = with(density) {
         (if (numbers == null) 0 else numberWidth.roundToPx()) + if (flags == null) 0 else flagWidth.roundToPx()
     }
-    val visibleColumns by remember(drawnWidths, density, leadPx, sideways) {
-        val ends = with(density) {
+    val ends = remember(drawnWidths, density, leadPx) {
+        with(density) {
             var x = leadPx
             IntArray(drawnWidths.size) { i ->
                 x += drawnWidths[i].roundToPx()
                 x
             }
         }
+    }
+    val visibleColumns by remember(ends, sideways) {
         derivedStateOf { columnRange(ends, sideways.value, viewport) }
+    }
+    var columnMark by remember(ends, onMoveColumn != null) { mutableIntStateOf(-1) }
+    fun dragColumn(index: Int, shift: Float, drop: Boolean) {
+        if (shift == 0f) {
+            columnMark = -1
+            return
+        }
+        fun edge(gap: Int) = if (gap == 0) leadPx else ends[gap - 1]
+        var gap = if (shift > 0f) index + 1 else index
+        val x = edge(gap) + shift
+        while (gap < ends.size && x > (edge(gap) + edge(gap + 1)) / 2f) gap++
+        while (gap > 0 && x < (edge(gap) + edge(gap - 1)) / 2f) gap--
+        val at = if (gap > index) gap - 1 else gap
+        columnMark = if (drop || at == index) -1 else edge(gap)
+        if (drop && at != index) onMoveColumn?.invoke(columns[index].key, at)
     }
     fun step(to: Int) = rowKeys.getOrNull(to.coerceIn(0, (order.size - 1).coerceAtLeast(0)))?.let { choose(setOf(it), it) }
     fun page() = (list.layoutInfo.visibleItemsInfo.size - 1).coerceAtLeast(1)
@@ -474,7 +478,17 @@ fun <T, K : Any> DataTable(
                             separators -> Modifier.drawBehind { drawLine(palette.line, Offset(size.width - 0.5f, 0f), Offset(size.width - 0.5f, size.height), 1f) }
                             else -> Modifier
                         }
-                        Row(Modifier.fillMaxWidth().height(metrics.row).background(palette.raised).then(headerFrame), verticalAlignment = Alignment.CenterVertically) {
+                        val insertion = if (onMoveColumn == null) Modifier else Modifier.drawWithContent {
+                            drawContent()
+                            if (columnMark < 0) return@drawWithContent
+                            val px = 1.dp.toPx()
+                            val x = columnMark.toFloat().coerceAtLeast(1.5f * px)
+                            drawLine(palette.raised, Offset(x, 0f), Offset(x, size.height), 5f * px)
+                            drawLine(palette.accent, Offset(x, 0f), Offset(x, size.height), 3f * px)
+                            drawRect(palette.accent, Offset(x - 4f * px, 0f), Size(8f * px, 3f * px))
+                            drawRect(palette.accent, Offset(x - 4f * px, size.height - 3f * px), Size(8f * px, 3f * px))
+                        }
+                        Row(Modifier.fillMaxWidth().height(metrics.row).background(palette.raised).then(insertion).then(headerFrame), verticalAlignment = Alignment.CenterVertically) {
                             if (numbers != null) {
                                 Box(
                                     Modifier.width(numberWidth).fillMaxHeight().then(headerDivider).clickable { state.sort = emptyList() }.hand().padding(horizontal = 6.dp),
@@ -491,7 +505,9 @@ fun <T, K : Any> DataTable(
                             }
                             columns.forEachIndexed { index, column ->
                                 key(column.key) {
-                                    DisableSelection { Header(column, drawn(column), state, separators, { state.widths[column.key] = it }, onMoveColumn?.let { { shift -> dropColumn(index, shift) } }) }
+                                    DisableSelection {
+                                        Header(column, drawn(column), state, separators, { state.widths[column.key] = it }, onMoveColumn?.let { { shift, drop -> dragColumn(index, shift, drop) } })
+                                    }
                                 }
                             }
                         }
@@ -819,7 +835,7 @@ private fun Modifier.sunkenEnd(palette: Palette): Modifier = drawWithContent {
 }
 
 @Composable
-private fun <T> Header(column: TableColumn<T>, width: Dp, state: TableState<*>, separators: Boolean, onResize: (Dp) -> Unit, onDrop: ((Dp) -> Unit)?) {
+private fun <T> Header(column: TableColumn<T>, width: Dp, state: TableState<*>, separators: Boolean, onResize: (Dp) -> Unit, onDrag: ((Float, Boolean) -> Unit)?) {
     val palette = Theme.palette
     val eva = evangelionActive()
     val density = LocalDensity.current
@@ -830,7 +846,7 @@ private fun <T> Header(column: TableColumn<T>, width: Dp, state: TableState<*>, 
     }
     var shift by remember { mutableStateOf(false) }
     var dragged by remember { mutableFloatStateOf(0f) }
-    val drop by rememberUpdatedState(onDrop)
+    val drag by rememberUpdatedState(onDrag)
     val classic = Theme.classic
     val divider = when {
         eva -> Modifier.evaDivider(palette)
@@ -854,35 +870,37 @@ private fun <T> Header(column: TableColumn<T>, width: Dp, state: TableState<*>, 
                         }
                     }
                 }
-                .pointerInput(column.key, onDrop != null) {
-                    if (onDrop == null) return@pointerInput
+                .pointerInput(column.key, onDrag != null) {
+                    if (onDrag == null) return@pointerInput
                     // a mouse starts a drag after a pixel, and the drag cancels the click that sorts: the column moves after the slop of a finger
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        var travel = 0f
-                        while (true) {
-                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
-                            if (change == null || !change.pressed) return@awaitEachGesture
-                            travel += change.positionChange().x
-                            if (abs(travel) > viewConfiguration.touchSlop) {
-                                change.consume()
-                                break
-                            }
-                        }
-                        dragged = travel
-                        // the pointer leaves a narrow header at once, and the drag goes on to the release
+                        var moving = false
                         try {
                             while (true) {
-                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (change.isConsumed) break
+                                val travel = change.position.x - down.position.x
+                                if (!moving) {
+                                    if (!change.pressed) break
+                                    if (abs(travel) <= viewConfiguration.touchSlop) continue
+                                    moving = true
+                                }
+                                val near = change.position.y in -size.height.toFloat()..size.height * 2f
+                                dragged = if (near) travel else 0f
                                 if (!change.pressed) {
-                                    drop?.invoke(with(density) { dragged.toDp() })
+                                    if (event.type == PointerEventType.Release && near) drag?.invoke(dragged, true)
                                     break
                                 }
-                                dragged += change.positionChange().x
+                                drag?.invoke(dragged, false)
                                 change.consume()
                             }
                         } finally {
-                            dragged = 0f
+                            if (moving) {
+                                dragged = 0f
+                                drag?.invoke(0f, false)
+                            }
                         }
                     }
                 }

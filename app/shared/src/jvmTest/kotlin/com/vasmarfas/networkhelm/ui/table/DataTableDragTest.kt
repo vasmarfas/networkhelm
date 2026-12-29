@@ -4,18 +4,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import com.vasmarfas.networkhelm.ui.theme.DarkPalette
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class DataTableDragTest {
@@ -57,6 +61,86 @@ class DataTableDragTest {
         }
         waitForIdle()
         assertEquals(260.dp, state.widths["name"])
+    }
+
+    @Test
+    fun theInsertionMarkFollowsTheDrawnHeadersAndOnlyReleaseMovesTheColumn() = runDesktopComposeUiTest(640, 300) {
+        val state = TableState<String>()
+        val original = listOf(
+            TableColumn<String>("a", "First", 160.dp) { it },
+            TableColumn<String>("b", "Second", 60.dp) { "" },
+            TableColumn<String>("c", "Third", 120.dp) { "" },
+            TableColumn<String>("d", "Last", 80.dp) { "" },
+        )
+        var columns by mutableStateOf(original)
+        setContent {
+            NetworkHelmTheme(dark = true) {
+                DataTable(
+                    listOf("row"), columns, key = { it }, state = state, numbers = { "1" },
+                    onMoveColumn = { key, at ->
+                        val source = columns.single { it.key == key }
+                        columns = (columns - source).toMutableList().apply { add(at, source) }
+                    },
+                )
+            }
+        }
+        val table = onNodeWithTag("table")
+        fun marked(x: Int): Boolean {
+            waitForIdle()
+            return captureToImage().toPixelMap()[x, 10] == DarkPalette.accent
+        }
+        table.performMouseInput {
+            moveTo(Offset(120f, 10f))
+            press()
+            moveBy(Offset(55f, 0f))
+        }
+        assertTrue(marked(260))
+        table.performMouseInput { moveBy(Offset(190f, 0f)) }
+        assertTrue(marked(380))
+        assertFalse(marked(260))
+        table.performMouseInput { moveBy(Offset(120f, 0f)) }
+        assertTrue(marked(612))
+        assertEquals(original, columns)
+        table.performMouseInput { release() }
+        assertFalse(marked(612))
+        assertEquals(listOf("b", "c", "d", "a"), columns.map { it.key })
+        table.performMouseInput {
+            moveTo(Offset(420f, 10f))
+            press()
+            moveBy(Offset(-275f, 0f))
+        }
+        assertTrue(marked(40))
+        table.performMouseInput { release() }
+        assertFalse(marked(40))
+        assertEquals(original, columns)
+        assertTrue(state.sort.isEmpty())
+        assertTrue(state.widths.isEmpty())
+    }
+
+    @Test
+    fun droppingFarBelowTheHeaderClearsTheMarkAndCancelsTheMove() = runDesktopComposeUiTest(600, 300) {
+        val state = TableState<String>()
+        val columns = listOf(TableColumn<String>("a", "First", 200.dp) { it }, TableColumn<String>("b", "Last", 120.dp) { "" })
+        setContent {
+            NetworkHelmTheme(dark = true) {
+                DataTable(listOf("row"), columns, key = { it }, state = state, onMoveColumn = { _, _ -> error("cancelled") })
+            }
+        }
+        val table = onNodeWithTag("table")
+        table.performMouseInput {
+            moveTo(Offset(100f, 10f))
+            press()
+            moveBy(Offset(240f, 18f))
+        }
+        waitForIdle()
+        assertEquals(DarkPalette.accent, captureToImage().toPixelMap()[572, 10])
+        table.performMouseInput { moveBy(Offset(0f, 130f)) }
+        waitForIdle()
+        assertFalse(captureToImage().toPixelMap()[572, 10] == DarkPalette.accent)
+        table.performMouseInput { release() }
+        waitForIdle()
+        assertTrue(state.sort.isEmpty())
+        assertTrue(state.widths.isEmpty())
     }
 
     @Test

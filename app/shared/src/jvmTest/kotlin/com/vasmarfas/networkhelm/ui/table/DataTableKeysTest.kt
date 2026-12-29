@@ -188,7 +188,7 @@ class DataTableKeysTest {
         onNodeWithText("Limit ▲").performMouseInput {
             moveTo(center)
             press()
-            moveBy(Offset(150f, 0f))
+            moveBy(Offset(220f, 0f))
             release()
         }
         waitUntil(timeoutMillis = 5_000) { moved.isNotEmpty() }

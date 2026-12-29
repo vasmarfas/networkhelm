@@ -99,7 +99,7 @@ If the address and login match an existing entry, the app asks before replacing 
 
 Type a path in "Group" or select an existing folder and append a subfolder. Choose "No group" to clear the field.
 
-By default, addresses and ports within a group sort numerically. For example, 192.168.250.2 comes before 192.168.250.10. For services that share an IP address, include the port in each address and put the service name in the comment. Drag the "Comment" header before the address to see names in the first column.
+By default, addresses and ports within a group sort numerically. For example, 192.168.250.2 comes before 192.168.250.10. For services that share an IP address, include the port in each address and put the service name in the comment. Drag the "Comment" header before the address to see names in the first column. The line between headers shows where the column will land when you release the mouse button.
 
 The group of each router has its own column. The "In groups" checkbox next to the "Import" button puts the routers under group headers, routers without a group go last. A click on a header folds and unfolds the group. The program keeps both until the next start.
 
