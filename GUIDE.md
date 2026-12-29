@@ -1426,7 +1426,9 @@ The program writes its own messages in the language of the interface: with an En
 
 On desktop, drag to select text. Ctrl+Shift+C or Ctrl+Insert copies it. Ctrl+Shift+V or Shift+Insert pastes. On macOS use Command+C and Command+V. To copy on selection, turn on "Copy selected terminal text to the clipboard" in settings. By default, selecting text leaves the clipboard unchanged.
 
-Scroll with the mouse wheel or Shift+PageUp and Shift+PageDown. If the remote program uses the mouse, hold Shift while selecting text.
+On Windows, Linux and macOS, a wrapped command copies as a single line. Resizing the window reflows shell output and keeps explicit line breaks.
+
+If a remote program such as mc requests mouse events, it receives the wheel input. Hold Shift to select text. To scroll through shell history, use Shift with the wheel or press Shift+PageUp and Shift+PageDown.
 
 ## Terminal snippets
 

@@ -17,7 +17,7 @@ internal class TerminalScreen(columns: Int, rows: Int, history: Int, private val
         private set
     var rows = rows.coerceAtLeast(1)
         private set
-    private val scrollback = ArrayDeque<Array<Cell>>()
+    private val scrollback = ArrayDeque<Line>()
     var offset = 0
         private set
     var limit = history.coerceAtLeast(0)
@@ -38,36 +38,118 @@ internal class TerminalScreen(columns: Int, rows: Int, history: Int, private val
     private var graphics = false
     private var g0 = false
     private var g1 = false
-    private var pending = false
+    private var pending: Boolean
+        get() = page.pending
+        set(value) { page.pending = value }
+
+    private class Line(width: Int) {
+        var cells = Array(width) { SPACE }
+        var wrapAt = 0
+        val length get() = if (wrapAt > 0) wrapAt else cells.indexOfLast { it !== SPACE } + 1
+    }
 
     private inner class Page {
-        val lines = ArrayDeque<Array<Cell>>().apply { repeat(rows) { addLast(blank()) } }
+        val lines = ArrayDeque<Line>().apply { repeat(rows) { addLast(Line(columns)) } }
+        val below = ArrayDeque<Line>()
+        var pending = false
         var x = 0
         var y = 0
         var savedX = 0
         var savedY = 0
         var savedStyle = Rendition()
 
+        private fun reflow(width: Int) {
+            val source = scrollback.size
+            val cursor = source + y
+            val saved = source + savedY
+            val result = ArrayDeque<Line>()
+            var used = 0
+            var first = 0
+            for (i in 0 until source + lines.size) {
+                if (i <= source) {
+                    while (result.size > limit + 1) result.removeFirst()
+                    if (i == source) first = if (used == 0) result.size else result.lastIndex
+                }
+                val old = if (i < source) scrollback[i] else lines[i - source]
+                val caret = if (i != cursor) -1 else if (pending) x + 1 else x
+                val mark = if (i == saved) savedX else -1
+                val length = maxOf(old.length, caret, mark)
+                if (used == 0 && old.wrapAt == 0 && length <= width) {
+                    if (i == cursor) {
+                        y = result.size
+                        pending = caret == width
+                        x = caret.coerceAtMost(width - 1)
+                    }
+                    if (i == saved) {
+                        savedY = result.size
+                        savedX = mark.coerceAtMost(width - 1)
+                    }
+                    result.addLast(old)
+                    continue
+                }
+                if (used == 0) result.addLast(Line(width))
+                var pos = 0
+                while (pos <= length) {
+                    val wide = pos + 1 < length && old.cells.getOrNull(pos + 1)?.text == ""
+                    if (pos < length && (used == width || wide && used == width - 1 && used > 0)) {
+                        result.last().wrapAt = used
+                        result.addLast(Line(width))
+                        used = 0
+                    }
+                    if (pos == caret) {
+                        y = result.lastIndex
+                        pending = used == width
+                        x = used.coerceAtMost(width - 1)
+                    }
+                    if (pos == mark) {
+                        savedY = result.lastIndex
+                        savedX = used.coerceAtMost(width - 1)
+                    }
+                    if (pos == length) break
+                    result.last().cells[used++] = old.cells.getOrNull(pos) ?: SPACE
+                    pos++
+                }
+                if (old.wrapAt == 0) used = 0
+            }
+            scrollback.clear()
+            lines.clear()
+            repeat(first) { scrollback.addLast(result.removeFirst()) }
+            y -= first
+            savedY -= first
+            lines.addAll(result)
+        }
+
         fun resize(width: Int, height: Int, primary: Boolean) {
+            lines.addAll(below)
+            below.clear()
+            if (primary && width != columns) reflow(width)
             while (lines.size > height) {
-                if (y < lines.lastIndex) {
-                    lines.removeLast()
+                if (y < lines.lastIndex && (!primary || y == 0 || lines.last().length == 0)) {
+                    val last = lines.removeLast()
+                    if (last.length > 0 || below.isNotEmpty()) below.addFirst(last)
                 } else {
                     val first = lines.removeFirst()
                     if (primary) rememberLine(first)
                     y--
+                    savedY--
                 }
             }
             if (primary) while (lines.size < height && scrollback.isNotEmpty()) {
                 lines.addFirst(scrollback.removeLast())
                 y++
+                savedY++
             }
-            for (i in lines.indices) {
-                val line = lines[i]
-                if (line.size != width) lines[i] = Array(width) { line.getOrNull(it) ?: SPACE }
+            for (line in lines) {
+                val cells = line.cells
+                if (cells.size < width || primary && cells.size > width) {
+                    line.cells = Array(width) { cells.getOrNull(it) ?: SPACE }
+                }
             }
-            while (lines.size < height) lines.addLast(Array(width) { SPACE })
+            while (lines.size < height) lines.addLast(Line(width))
             x = x.coerceAtMost(width - 1)
+            savedY = savedY.coerceIn(0, height - 1)
+            savedX = savedX.coerceAtMost(width - 1)
+            if (!primary) pending = false
         }
     }
 
@@ -85,7 +167,6 @@ internal class TerminalScreen(columns: Int, rows: Int, history: Int, private val
         rows = height
         top = 0
         bottom = rows - 1
-        pending = false
         trim()
     }
 
@@ -93,10 +174,12 @@ internal class TerminalScreen(columns: Int, rows: Int, history: Int, private val
         if (!alternate) offset = (offset + lines).coerceIn(0, scrollback.size)
     }
 
-    operator fun get(x: Int, y: Int): Cell {
+    private fun line(y: Int): Line {
         val index = y - offset
-        return if (index >= 0) page.lines[index][x] else scrollback[scrollback.size + index].getOrNull(x) ?: SPACE
+        return if (index >= 0) page.lines[index] else scrollback[scrollback.size + index]
     }
+
+    operator fun get(x: Int, y: Int): Cell = line(y).cells.getOrNull(x) ?: SPACE
 
     fun selection(start: Int, end: Int): String = buildString {
         val first = minOf(start, end)
@@ -105,20 +188,22 @@ internal class TerminalScreen(columns: Int, rows: Int, history: Int, private val
         for (y in first / columns..last / columns) {
             val left = if (y == first / columns) first % columns else 0
             val right = if (y == last / columns) last % columns else columns - 1
-            if (y > first / columns) append('\n')
-            for (x in left..right) append(get(x, y).text)
-            while (lastOrNull() == ' ') setLength(length - 1)
+            val wrapAt = line(y).wrapAt
+            val stop = if (wrapAt > 0) minOf(right + 1, wrapAt) else right + 1
+            for (x in left until stop) append(get(x, y).text)
+            if (wrapAt == 0 || y == last / columns) {
+                while (lastOrNull() == ' ') setLength(length - 1)
+                if (y < last / columns) append('\n')
+            }
         }
     }
-
-    private fun blank() = Array(columns) { SPACE }
 
     private fun trim() {
         while (scrollback.size > limit) scrollback.removeFirst()
         offset = offset.coerceAtMost(scrollback.size)
     }
 
-    private fun rememberLine(line: Array<Cell>) {
+    private fun rememberLine(line: Line) {
         if (limit == 0) return
         scrollback.addLast(line)
         if (offset > 0) offset++
@@ -127,19 +212,22 @@ internal class TerminalScreen(columns: Int, rows: Int, history: Int, private val
 
     private fun erase(y: Int, from: Int = 0, until: Int = columns) {
         val empty = if (style.background == null) SPACE else Cell(style = Rendition(background = style.background))
-        page.lines[y].fill(empty, from, until)
+        val line = page.lines[y]
+        if (until == columns) line.wrapAt = 0
+        line.cells.fill(empty, from, if (until == columns) line.cells.size else until)
     }
 
     private fun shift(first: Int, count: Int, up: Boolean) {
+        page.below.clear()
         repeat(count.coerceIn(0, bottom - first + 1)) {
             if (up) {
                 val line = page.lines.removeAt(first)
                 if (first == 0 && bottom == rows - 1 && !alternate) rememberLine(line)
-                page.lines.add(bottom, blank())
+                page.lines.add(bottom, Line(columns))
                 erase(bottom)
             } else {
                 page.lines.removeAt(bottom)
-                page.lines.add(first, blank())
+                page.lines.add(first, Line(columns))
                 erase(first)
             }
         }
@@ -151,7 +239,8 @@ internal class TerminalScreen(columns: Int, rows: Int, history: Int, private val
         pending = false
     }
 
-    private fun lineFeed() {
+    private fun lineFeed(wrapAt: Int = 0) {
+        page.lines[row].wrapAt = wrapAt
         if (row == bottom) shift(top, 1, true) else move(column, row + 1)
         pending = false
     }
@@ -168,13 +257,13 @@ internal class TerminalScreen(columns: Int, rows: Int, history: Int, private val
     }
 
     private fun shiftCells(count: Int, right: Boolean) {
-        val line = page.lines[row]
+        val line = page.lines[row].cells
         val n = minOf(columns - column, count)
         if (right) {
             line.copyInto(line, column + n, column, columns - n)
             erase(row, column, column + n)
         } else {
-            line.copyInto(line, column, column + n)
+            line.copyInto(line, column, column + n, columns)
             erase(row, columns - n)
         }
     }
@@ -185,21 +274,24 @@ internal class TerminalScreen(columns: Int, rows: Int, history: Int, private val
         if (Character.getType(point) == Character.NON_SPACING_MARK.toInt() || point == 0x200d) {
             val x = if (pending) column else column - 1
             if (x >= 0) {
-                val previous = page.lines[row][x]
-                if (previous.text.length < 16) page.lines[row][x] = previous.copy(text = previous.text + Character.toString(point))
+                val previous = page.lines[row].cells[x]
+                if (previous.text.length < 16) page.lines[row].cells[x] = previous.copy(text = previous.text + Character.toString(point))
             }
             return
         }
         val wide = columns > 1 && (point in 0x2e80..0xa4cf || point in 0xac00..0xd7a3 || point in 0xf900..0xfaff ||
             point in 0xff01..0xff60 || point in 0x1f300..0x1faff || point in 0x20000..0x3fffd)
         if (wrap && (pending || wide && column == columns - 1)) {
+            val used = if (pending) columns else column
             page.x = 0
-            lineFeed()
+            lineFeed(used)
         }
         val width = if (wide && column < columns - 1) 2 else 1
         if (insert) shiftCells(width, true)
-        page.lines[row][column] = if (point in 32..126 && style == DEFAULT) ASCII[point - 32] else Cell(Character.toString(point), style)
-        if (width == 2) page.lines[row][column + 1] = Cell("", style)
+        val line = page.lines[row]
+        line.cells[column] = if (point in 32..126 && style == DEFAULT) ASCII[point - 32] else Cell(Character.toString(point), style)
+        if (width == 2) line.cells[column + 1] = Cell("", style)
+        if (line.wrapAt > 0) line.wrapAt = maxOf(line.wrapAt, column + width)
         pending = column + width >= columns
         page.x = (column + width).coerceAtMost(columns - 1)
     }
@@ -319,6 +411,7 @@ internal class TerminalScreen(columns: Int, rows: Int, history: Int, private val
             'H', 'f' -> move(((args.getOrNull(1) ?: 1) - 1).coerceAtLeast(0), home + n - 1)
             'J' -> when (args.first()) {
                 0 -> {
+                    page.below.clear()
                     erase(row, column)
                     for (y in row + 1 until rows) erase(y)
                 }
@@ -326,7 +419,10 @@ internal class TerminalScreen(columns: Int, rows: Int, history: Int, private val
                     for (y in 0 until row) erase(y)
                     erase(row, until = column + 1)
                 }
-                2 -> repeat(rows) { erase(it) }
+                2 -> {
+                    page.below.clear()
+                    repeat(rows) { erase(it) }
+                }
                 3 -> {
                     scrollback.clear()
                     offset = 0
@@ -377,8 +473,7 @@ internal class TerminalScreen(columns: Int, rows: Int, history: Int, private val
                 offset = 0
                 top = 0
                 bottom = rows - 1
-                pending = false
-                if (number == 1049 && !on) restore()
+                if (number == 1049 && !on) style = page.savedStyle
             }
             2004 -> bracketedPaste = on
         }
@@ -423,7 +518,7 @@ internal class TerminalScreen(columns: Int, rows: Int, history: Int, private val
     private companion object {
         val DEFAULT = Rendition()
         val ASCII = Array(95) { Cell((it + 32).toChar().toString(), DEFAULT) }
-        val SPACE = ASCII[0]
+        val SPACE = Cell()
         const val GRAPHICS = "\u25c6\u2592\u2409\u240c\u240d\u240a\u00b0\u00b1\u2424\u240b\u2518\u2510\u250c\u2514\u253c\u23ba" +
             "\u23bb\u2500\u23bc\u23bd\u251c\u2524\u2534\u252c\u2502\u2264\u2265\u03c0\u2260\u00a3\u00b7"
         val COLORS = intArrayOf(

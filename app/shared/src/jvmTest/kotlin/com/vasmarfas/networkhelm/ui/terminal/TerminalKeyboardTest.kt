@@ -268,6 +268,53 @@ class TerminalKeyboardTest {
     }
 
     @Test
+    fun mcGetsTheWheelUnlessShiftIsHeld() = runDesktopComposeUiTest(1000, 700) {
+        val shell = Typed("\u001b[?1049h\u001b[?1002;1006h")
+        val kept = KeptShell(shell, NoSsh)
+        console(kept)
+        waitUntil(timeoutMillis = 5_000) { kept.modes.wanted }
+        val node = onNodeWithTag("console")
+        node.performMouseInput {
+            moveTo(center)
+            scroll(-1f)
+        }
+        node.performKeyInput { keyDown(Key.ShiftLeft) }
+        node.performMouseInput { scroll(-1f) }
+        node.performKeyInput { keyUp(Key.ShiftLeft) }
+        node.performMouseInput {
+            moveTo(center)
+            scroll(1f)
+        }
+        assertTrue(shell.got("\u001b[<65;"), shell.text.toString())
+        val report = Regex("\u001b\\[<64;([1-9]\\d*;[1-9]\\d*)M\u001b\\[<65;\\1M")
+        assertTrue(report.matches(shell.text), shell.text.toString())
+    }
+
+    @Test
+    fun scrollingThroughHistoryDoesNotSendMouseReports() = runDesktopComposeUiTest(1000, 700) {
+        val shell = Typed("line\r\n".repeat(80) + "\u001b[?1h")
+        val kept = KeptShell(shell, NoSsh)
+        console(kept)
+        waitUntil(timeoutMillis = 5_000) { kept.modes.cursorKeys }
+        val node = onNodeWithTag("console")
+        node.performMouseInput {
+            moveTo(center)
+            scroll(-1f)
+        }
+        waitForIdle()
+        kept.modes.read("\u001b[?1000h")
+        node.performMouseInput {
+            moveTo(center)
+            scroll(1f)
+            scroll(1f)
+        }
+        node.performKeyInput { pressKey(Key.Z) }
+        assertTrue(shell.got("z"), shell.text.toString())
+        assertEquals("\u001b[Ma", shell.text.take(4).toString())
+        assertEquals(7, shell.text.length)
+    }
+
+    @Test
     fun aConsoleKeepsTheKeyboardWhenItsWindowIsResized() = runDesktopComposeUiTest(1000, 700) {
         val shell = Typed()
         val workspace = console(shell)

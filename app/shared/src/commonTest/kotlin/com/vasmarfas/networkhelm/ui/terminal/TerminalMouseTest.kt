@@ -39,6 +39,17 @@ class TerminalMouseTest {
     }
 
     @Test
+    fun wheelReportsUseTheCurrentEncodingWithoutARelease() {
+        val mouse = TerminalMouse()
+        mouse.feed("\u001b[?1002;1006h")
+        assertEquals("\u001b[<64;250;5M", mouse.wheel(250, 5, down = false).decodeToString())
+        assertEquals("\u001b[<65;10;12M", mouse.wheel(10, 12, down = true).decodeToString())
+        mouse.feed("\u001b[?1006l")
+        assertContentEquals(byteArrayOf(0x1b, 0x5b, 0x4d, 96, 42, 37), mouse.wheel(10, 5, down = false))
+        assertContentEquals(byteArrayOf(0x1b, 0x5b, 0x4d, 97, 255.toByte(), 44), mouse.wheel(250, 12, down = true))
+    }
+
+    @Test
     fun otherPrivateModesLeaveTheMouseAlone() {
         val mouse = TerminalMouse()
         mouse.feed("\u001b[?25l\u001b[?2004h\u001b[?1049h")

@@ -43,7 +43,38 @@ class TerminalScreenTest {
         screen.write("123456\rA")
         assertEquals("A23456", screen.selection(0, 5))
         screen.write("\u001b[6Gxy")
-        assertEquals("A2345x\ny", screen.selection(11, 0))
+        assertEquals("A2345xy", screen.selection(11, 0))
+    }
+
+    @Test
+    fun copyAndPasteKeepACommandOnOneLineAcrossReads() {
+        val display = TerminalScreen(8, 3, 10)
+        display.write("echo 123")
+        display.write("4567")
+        assertEquals("echo 1234567", display.paste(display.selection(0, 11)))
+    }
+
+    @Test
+    fun spacesAcrossAWrapAndExplicitNewlinesStayDistinct() {
+        screen.write("hello world!\r\nnext")
+        assertEquals("hello world!\nnext", screen.selection(17, 0))
+        assertEquals("o wor", screen.selection(4, 8))
+    }
+
+    @Test
+    fun historyRemembersWhetherALineWrapped() {
+        screen.write("0123456789\r\nabc\r\ndef")
+        screen.scroll(1)
+        assertEquals("0123456789\nabc", screen.selection(0, 17))
+        screen.resize(10, 3)
+        screen.scroll(-1)
+        assertEquals("0123456789\nabc\ndef", screen.selection(0, 29))
+    }
+
+    @Test
+    fun erasedLinesLoseTheirWrap() {
+        screen.write("1234567\u001b[2J\u001b[HA\u001b[2;1HB")
+        assertEquals("A\nB", screen.selection(0, 11))
     }
 
     @Test
@@ -65,11 +96,85 @@ class TerminalScreenTest {
     fun resizingRetainsTheCursorLineAndRestoresHistoryOnGrowth() {
         screen.write("one\r\ntwo\r\nthree")
         screen.resize(4, 2)
-        assertEquals("two\nthre", screen.selection(0, 7))
-        assertEquals(3, screen.column)
+        assertEquals("three", screen.selection(0, 7))
+        assertEquals(1, screen.column)
         screen.resize(7, 4)
-        assertEquals("one\ntwo\nthre", screen.selection(0, 20))
+        assertEquals("one\ntwo\nthree", screen.selection(0, 20))
         assertEquals(2, screen.row)
+        assertEquals(5, screen.column)
+        screen.write("!")
+        assertEquals("three!", screen.selection(14, 20))
+    }
+
+    @Test
+    fun resizingAtTheMarginKeepsTheNextWriteAfterTheText() {
+        screen.write("abcdef")
+        screen.resize(3, 3)
+        screen.write("g")
+        screen.resize(9, 3)
+        screen.write("h")
+        assertEquals("abcdefgh", screen.selection(0, 8))
+    }
+
+    @Test
+    fun wideCharactersAndStylesSurviveReflowWithoutPadding() {
+        screen.write("abcde\u001b[1m界x")
+        assertEquals("abcde界x", screen.selection(0, 11))
+        screen.resize(4, 3)
+        assertEquals("abcde界x", screen.selection(0, 7))
+        screen.resize(9, 3)
+        assertEquals("界", screen[5, 0].text)
+        assertTrue(screen[5, 0].style.bold)
+        assertEquals(8, screen.column)
+    }
+
+    @Test
+    fun alternateScreenRetainsCoordinatesAndTheSavedShellCursor() {
+        screen.write("shell\u001b[?1049habcdef\u001b[2;1Hnext")
+        screen.resize(4, 3)
+        assertEquals("abcd\nnext", screen.selection(0, 7))
+        screen.resize(8, 3)
+        assertEquals("abcdef\nnext", screen.selection(0, 15))
+        screen.write("\u001b[?1049l!")
+        assertEquals("shell!", screen.selection(0, 7))
+    }
+
+    @Test
+    fun resizingWithTheCursorAtHomeRetainsTheEndOfTheCommand() {
+        val display = TerminalScreen(8, 2, 20)
+        display.write("abcdefg\r")
+        display.resize(3, 2)
+        display.resize(2, 2)
+        display.resize(8, 2)
+        assertEquals("abcdefg", display.selection(0, 7))
+        assertEquals(0, display.column)
+    }
+
+    @Test
+    fun aShellPromptAtTheNewRightEdgeStillWrapsAfterLeavingMc() {
+        screen.write("abcd\u001b[?1049h")
+        screen.resize(4, 3)
+        screen.write("\u001b[?1049l!")
+        assertEquals("abcd!", screen.selection(0, 4))
+    }
+
+    @Test
+    fun overwritingTheGapBeforeAWideCharacterExtendsTheWrappedLine() {
+        val display = TerminalScreen(4, 3, 10)
+        display.write("abc界\u001b[1;4HX")
+        assertEquals("abcX", display.selection(0, 3))
+        display.resize(6, 3)
+        assertEquals("abcX界", display.selection(0, 5))
+    }
+
+    @Test
+    fun longOutputCanBeRewrappedRepeatedly() {
+        val display = TerminalScreen(40, 4, 100)
+        val command = "echo " + "abc def ".repeat(9) + "xyz"
+        display.write(command)
+        for (width in listOf(10, 5, 3, 1, 7, 20, 40)) display.resize(width, 4)
+        display.write("!")
+        assertEquals(command + "!", display.selection(0, 119))
     }
 
     @Test

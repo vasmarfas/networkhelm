@@ -174,11 +174,13 @@ fun DesktopTerminal(shell: ShellChannel, modifier: Modifier) {
                         val column = (change.position.x / width).toInt().coerceIn(0, screen.columns - 1)
                         val row = (change.position.y / height).toInt().coerceIn(0, screen.rows - 1)
                         val index = row * screen.columns + column
+                        val report = console.modes.wanted && !event.keyboardModifiers.isShiftPressed && screen.offset == 0
                         when (event.type) {
                             PointerEventType.Scroll -> {
                                 val delta = change.scrollDelta.y
                                 if (delta == 0f) continue
-                                console.scroll(if (delta > 0) -3 else 3)
+                                if (report) console.keys.trySend(console.modes.wheel(column + 1, row + 1, down = delta > 0))
+                                else console.scroll(if (delta > 0) -3 else 3)
                             }
                             PointerEventType.Press -> {
                                 focus.requestFocus()
@@ -186,8 +188,7 @@ fun DesktopTerminal(shell: ShellChannel, modifier: Modifier) {
                                 when {
                                     event.buttons.isSecondaryPressed -> if (console.start >= 0) copy() else paste()
                                     !event.buttons.isPrimaryPressed -> continue
-                                    console.modes.wanted && !event.keyboardModifiers.isShiftPressed && screen.offset == 0 ->
-                                        console.keys.trySend(console.modes.click(column + 1, row + 1))
+                                    report -> console.keys.trySend(console.modes.click(column + 1, row + 1))
                                     else -> {
                                         console.scroll(0)
                                         anchor = index

@@ -45,11 +45,21 @@ class TerminalMouse {
     fun click(column: Int, row: Int): ByteArray = if (sgr) {
         "\u001b[<0;$column;${row}M\u001b[<0;$column;${row}m".encodeToByteArray()
     } else {
-        // the old form carries each number in one byte past 32, so a cell beyond 223 cannot be told
-        val x = (32 + column.coerceAtMost(223)).toByte()
-        val y = (32 + row.coerceAtMost(223)).toByte()
+        val x = legacy(column)
+        val y = legacy(row)
         byteArrayOf(0x1b, '['.code.toByte(), 'M'.code.toByte(), 32, x, y, 0x1b, '['.code.toByte(), 'M'.code.toByte(), 35, x, y)
     }
+
+    fun wheel(column: Int, row: Int, down: Boolean): ByteArray {
+        val button = if (down) 65 else 64
+        return if (sgr) {
+            "\u001b[<$button;$column;${row}M".encodeToByteArray()
+        } else {
+            byteArrayOf(0x1b, '['.code.toByte(), 'M'.code.toByte(), legacy(button), legacy(column), legacy(row))
+        }
+    }
+
+    private fun legacy(value: Int) = (32 + value.coerceAtMost(223)).toByte()
 
     private companion object {
         val MODE = Regex("\u001b\\[\\?([0-9;]+)([hl])")
