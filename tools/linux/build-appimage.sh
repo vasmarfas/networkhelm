@@ -49,6 +49,22 @@ trap 'rm -rf "$work"' EXIT
 appdir=$work/NetworkHelm.AppDir
 mkdir "$appdir"
 cp -a "$image" "$appdir/NetworkHelm"
+notices=$appdir/appimage-licenses
+cp -R "$root/tools/linux/appimage-licenses" "$notices"
+source_dir=$notices/source
+mkdir "$source_dir"
+launcher=type2-runtime-$RUNTIME
+fetch "$cache/$launcher.tar.gz" "https://codeload.github.com/AppImage/type2-runtime/tar.gz/refs/tags/$RUNTIME" \
+    "4c4f6df4647c9f01f871d7edd3716d8aeeffda9d22ffbebe3fccd95a6ab52c95"
+fetch "$cache/fuse-3.15.0.tar.xz" "https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz" \
+    "70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0"
+fetch "$cache/squashfuse-0.5.2.tar.gz" "https://codeload.github.com/vasi/squashfuse/tar.gz/0.5.2" \
+    "db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3"
+cp "$cache/$launcher.tar.gz" "$cache/fuse-3.15.0.tar.xz" "$cache/squashfuse-0.5.2.tar.gz" "$source_dir/"
+tar -xOf "$source_dir/$launcher.tar.gz" "$launcher/LICENSE" > "$notices/type2-runtime.txt"
+tar -xOf "$source_dir/fuse-3.15.0.tar.xz" fuse-3.15.0/LICENSE > "$notices/libfuse.txt"
+tar -xOf "$source_dir/fuse-3.15.0.tar.xz" fuse-3.15.0/LGPL2.txt > "$notices/LGPL-2.1.txt"
+tar -xOf "$source_dir/squashfuse-0.5.2.tar.gz" squashfuse-0.5.2/LICENSE > "$notices/squashfuse.txt"
 ln -s NetworkHelm/bin/NetworkHelm "$appdir/AppRun"
 cp "$root/app/desktopApp/icons/networkhelm.png" "$appdir/"
 cat > "$appdir/networkhelm.desktop" <<EOF

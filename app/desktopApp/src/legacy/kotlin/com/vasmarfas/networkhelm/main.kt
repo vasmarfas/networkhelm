@@ -29,7 +29,7 @@ import com.vasmarfas.networkhelm.ui.kit.LocalWindowKeys
 import com.vasmarfas.networkhelm.ui.kit.TextMenus
 import com.vasmarfas.networkhelm.ui.kit.WindowKeys
 import com.vasmarfas.networkhelm.ui.main.PathWindow
-import com.vasmarfas.networkhelm.ui.terminal.BossTerminal
+import com.vasmarfas.networkhelm.ui.terminal.DesktopTerminal
 import com.vasmarfas.networkhelm.ui.terminal.LocalTerminal
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
@@ -85,7 +85,7 @@ private fun startApplication(directory: File, launches: ReceiveChannel<Launch>) 
             }
             ClearTypeLayer()
             ShellTheme(shell, relocalize = false) { WorkspaceBackground() }
-            CompositionLocalProvider(LocalTerminal provides { channel, modifier -> BossTerminal(channel, modifier) }, LocalWindowKeys provides keys) {
+            CompositionLocalProvider(LocalTerminal provides { channel, modifier -> DesktopTerminal(channel, modifier) }, LocalWindowKeys provides keys) {
                 MenuLook(shell) { App(shell, shown = rememberShown()) }
             }
         }

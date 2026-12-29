@@ -35,7 +35,10 @@ abstract class AboutSource : DefaultTask() {
             appendLine("val appVersion: String = ${literal(version.get())}")
             appendLine()
             appendLine("internal val aboutTexts: List<Pair<String, String>> = listOf(")
-            for (file in texts.files) appendLine("    \"${file.name}\" to ${literal(file.readText())},")
+            for (file in texts.files) {
+                val name = if (file.parentFile.name == "legacy") "legacy/${file.name}" else file.name
+                appendLine("    \"$name\" to ${literal(file.readText())},")
+            }
             appendLine(")")
         }
         val target = output.get().file("com/vasmarfas/networkhelm/About.kt").asFile
@@ -46,7 +49,8 @@ abstract class AboutSource : DefaultTask() {
 
 val aboutSource = tasks.register<AboutSource>("aboutSource") {
     version.set(rootProject.extra["appVersionName"] as String)
-    texts.from(rootProject.files("LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.md", "licenses/Apache-2.0.txt", "licenses/LGPL-3.0.txt", "licenses/GPL-3.0.txt", "licenses/EPL-1.0.txt"))
+    texts.from(rootProject.files("LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.md", "licenses/Apache-2.0.txt", "licenses/GPL-2.0.txt", "licenses/Classpath-exception-2.0.txt"))
+    texts.from(rootProject.files("licensing/legacy/LICENSE", "licensing/legacy/NOTICE.md"))
     output.set(layout.buildDirectory.dir("generated/about"))
 }
 
@@ -155,17 +159,6 @@ kotlin {
         jvmMain.dependencies {
             implementation(project(":server"))
             compileOnly("net.java.dev.jna:jna:5.19.1")
-            implementation("com.risaboss:bossterm-compose:${libs.versions.bossterm.get()}") {
-                exclude(group = "io.modelcontextprotocol")
-                exclude(group = "io.github.jan-tennert.supabase")
-                exclude(group = "com.google.zxing")
-                exclude(group = "io.ktor")
-                exclude(group = "org.jetbrains.compose.material", module = "material-icons-extended")
-                exclude(group = "org.jetbrains.compose.material", module = "material-icons-extended-desktop")
-                // it pulls the Compose runtime of macOS on ARM onto every OS, and with it Material 2, which it draws with
-                exclude(group = "org.jetbrains.compose.desktop", module = "desktop-jvm-macos-arm64")
-                exclude(group = "org.jetbrains.skiko", module = "skiko-awt-runtime-macos-arm64")
-            }
             implementation(libs.compose.material)
         }
         webMain.dependencies {

@@ -51,7 +51,7 @@ import com.vasmarfas.networkhelm.ui.kit.WindowKeys
 import com.vasmarfas.networkhelm.ui.main.PathWindow
 import com.vasmarfas.networkhelm.ui.main.RouterTab
 import com.vasmarfas.networkhelm.ui.settings.BrowserAccessMark
-import com.vasmarfas.networkhelm.ui.terminal.BossTerminal
+import com.vasmarfas.networkhelm.ui.terminal.DesktopTerminal
 import com.vasmarfas.networkhelm.ui.terminal.LocalTerminal
 import com.vasmarfas.networkhelm.ui.theme.Theme
 import kotlinx.coroutines.channels.ReceiveChannel
@@ -139,7 +139,7 @@ private fun startApplication(directory: File, launches: ReceiveChannel<Launch>) 
                             ShellTheme(shell) { BrowserAccessMark(access, Modifier.align(Alignment.End).clientRegion("access")) { shell.accessShown = true } }
                         }
                     }
-                    CompositionLocalProvider(LocalTerminal provides { channel, modifier -> BossTerminal(channel, modifier) }, LocalWindowKeys provides keys) {
+                    CompositionLocalProvider(LocalTerminal provides { channel, modifier -> DesktopTerminal(channel, modifier) }, LocalWindowKeys provides keys) {
                         ResizeEdges { MenuLook(shell) { App(shell, tabsInTitle = true, shown = shown) } }
                     }
                 }
@@ -199,7 +199,7 @@ private fun startApplication(directory: File, launches: ReceiveChannel<Launch>) 
                                     }
                                 }
                             }
-                            CompositionLocalProvider(LocalTerminal provides { channel, modifier -> BossTerminal(channel, modifier) }, LocalWindowKeys provides apartKeys) {
+                            CompositionLocalProvider(LocalTerminal provides { channel, modifier -> DesktopTerminal(channel, modifier) }, LocalWindowKeys provides apartKeys) {
                                 ResizeEdges { MenuLook(shell) { ApartRouter(shell, router) } }
                             }
                         }

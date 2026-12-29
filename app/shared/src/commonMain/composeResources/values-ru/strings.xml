@@ -348,7 +348,7 @@
     <string name="about_telegram">Канал в Telegram</string>
     <string name="about_chat">Чат в Telegram</string>
     <string name="about_support">Поддержать проект</string>
-    <string name="about_summary">Исходный код доступен для просмотра (source-available) по лицензии PolyForm Noncommercial 1.0.0. Приложение не связано с MikroTik и проектом OpenWrt; MikroTik, RouterOS, WinBox и OpenWrt — товарные знаки их владельцев.</string>
+    <string name="about_summary">Исходный код доступен по лицензии vasmarfas Personal Use License 1.0. Проект не связан с MikroTik и OpenWrt. Права на товарные знаки MikroTik, RouterOS, WinBox и OpenWrt принадлежат их владельцам.</string>
     <string name="nardy_title">Длинные нарды</string>
     <string name="nardy_close">Закрыть</string>
     <string name="nardy_computer">Против компьютера</string>

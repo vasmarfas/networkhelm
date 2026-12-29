@@ -85,8 +85,6 @@ dependencies {
     legacyCheckClasspath(libs.kotlinx.coroutinesSwing)
 }
 
-// pty4j keeps the executable it starts local processes with in its jar, and Compose signs only the libraries packed in jars;
-// notarization refuses an executable without the hardened runtime, and the terminal of the app runs over SSH, not a local process.
 // jbr-api seals com.jetbrains: in an installed app the class data archive comes from another folder, a class taken from it defines
 // the package unsealed, and the next class loaded from the jar stopped the start with "can't seal package com.jetbrains"
 abstract class PatchJars : TransformAction<TransformParameters.None> {
@@ -95,17 +93,17 @@ abstract class PatchJars : TransformAction<TransformParameters.None> {
 
     override fun transform(outputs: TransformOutputs) {
         val source = jar.get().asFile
-        if (!source.name.startsWith("pty4j-") && !source.name.startsWith("jbr-api-")) {
+        if (!source.name.startsWith("jbr-api-")) {
             outputs.file(source)
             return
         }
         ZipFile(source).use { zip ->
             ZipOutputStream(outputs.file(source.name).outputStream()).use { target ->
                 for (entry in zip.entries()) {
-                    if (entry.name == "resources/com/pty4j/native/darwin/pty4j-unix-spawn-helper") continue
                     if (entry.name == JarFile.MANIFEST_NAME) {
                         val manifest = zip.getInputStream(entry).use { Manifest(it) }
                         manifest.mainAttributes.remove(Attributes.Name.SEALED)
+                        manifest.mainAttributes.putValue("NetworkHelm-Modification", "Removed package sealing for AppCDS")
                         manifest.entries.values.forEach { it.remove(Attributes.Name.SEALED) }
                         target.putNextEntry(ZipEntry(entry.name).apply { time = entry.time })
                         manifest.write(target)
@@ -1011,8 +1009,16 @@ if (System.getProperty("os.name") == "Linux") {
 tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDistributable" }.configureEach {
     val appDir = layout.buildDirectory.dir("compose/binaries/${if (name == "createDistributable") "main" else "main-release"}/app/NetworkHelm/app")
     val patchWin7 = legacy
+    val bundle = appDir.map { it.asFile.parentFile.parentFile }
     doLast {
-        if (!System.getProperty("os.name").startsWith("Windows")) return@doLast
+        val os = System.getProperty("os.name")
+        val runtime = bundle.get().resolve(when {
+            os.startsWith("Mac") -> "NetworkHelm.app/Contents/runtime/Contents/Home"
+            os.startsWith("Windows") -> "NetworkHelm/runtime"
+            else -> "NetworkHelm/lib/runtime"
+        })
+        check(runtime.resolve("legal/java.base/LICENSE").isFile) { "Missing Java license in $runtime" }
+        if (!os.startsWith("Windows")) return@doLast
         val dir = appDir.get().asFile
         val config = dir.resolve("NetworkHelm.cfg")
         val text = config.readText()
@@ -1022,6 +1028,9 @@ tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDi
         if (patchWin7) {
             check("-Dskiko.library.path=\$APPDIR" in config.readText()) { "NetworkHelm.cfg lacks -Dskiko.library.path=\$APPDIR" }
             Win7Skiko.patch(dir.resolve("skiko-windows-x64.dll"))
+            dir.resolve("skiko-windows-x64.dll.NOTICE.txt").writeText(
+                "NetworkHelm modified the timing and virtual memory imports in skiko-windows-x64.dll for Windows 7 and 8.\n",
+            )
         }
     }
 }
@@ -1034,7 +1043,7 @@ val desktopVersion = (rootProject.extra["appVersionName"] as String).substringBe
 // the sandbox quarantines a library unpacked to a temporary file and dlopen hangs on it, so the store build loads them from the app
 val nativeJars = configurations.runtimeClasspath.map { classpath ->
     classpath.incoming.artifactView {
-        componentFilter { it is ModuleComponentIdentifier && it.group in setOf("net.java.dev.jna", "org.jetbrains.pty4j", "io.github.dokar3") }
+        componentFilter { it is ModuleComponentIdentifier && it.group in setOf("net.java.dev.jna", "io.github.dokar3") }
     }.files
 }
 val macAppStoreNatives = tasks.register<Sync>("macAppStoreNatives") {
@@ -1042,11 +1051,6 @@ val macAppStoreNatives = tasks.register<Sync>("macAppStoreNatives") {
     from(nativeJars.map { jars -> jars.map { zipTree(it) } }) {
         include("com/sun/jna/darwin-${if (arm) "aarch64" else "x86-64"}/libjnidispatch.jnilib", "jni/macos_${if (arm) "aarch64" else "x64"}/libquickjs.dylib")
         eachFile { path = name }
-        includeEmptyDirs = false
-    }
-    from(nativeJars.map { jars -> jars.map { zipTree(it) } }) {
-        include("resources/com/pty4j/native/darwin/libpty.dylib")
-        eachFile { path = "darwin/$name" }
         includeEmptyDirs = false
     }
     into(layout.buildDirectory.dir("appResources/macos"))
@@ -1148,12 +1152,11 @@ compose.desktop {
                 "-Djna.boot.library.path=\$APPDIR/resources",
                 "-Djna.nounpack=true",
                 "-Dcom.dokar.quickjs.library.path=\$APPDIR/resources",
-                "-Dpty4j.preferred.native.folder=\$APPDIR/resources",
             )
         }
 
         nativeDistributions {
-            // JNA of KSafe needs sun.misc.Unsafe; Netty and logback of the gateway refer to JNDI and JFR; the Java Access Bridge of Windows loads jdk.accessibility at the first window;
+            // KSafe uses sun.misc.Unsafe through JNA. Netty uses JNDI and JFR. The Java Access Bridge loads jdk.accessibility.
             // the HTTP client of synchronisation runs on java.net.http. D-Bus of the file dialog of Linux (XDG portal) reads the id of the user from jdk.security.auth
             // and the credentials of its unix socket from jdk.net
             modules("jdk.unsupported", "java.naming", "jdk.jfr", "jdk.accessibility", "java.net.http", "jdk.security.auth", "jdk.net", "jdk.zipfs")
@@ -1216,7 +1219,7 @@ compose.desktop {
                 packageName = "networkhelm"
                 appRelease = buildNumber.toString()
                 menuGroup = "Network"
-                rpmLicenseType = "PolyForm-Noncommercial-1.0.0"
+                rpmLicenseType = "LicenseRef-vasmarfas-Personal-1.0"
             }
         }
     }

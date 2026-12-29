@@ -2,7 +2,7 @@
 
 An app for setting up routers from a computer, a phone, a tablet or a browser. With MikroTik it works like WinBox: the menu on the left, windows with tabs, tables that update by themselves. Besides MikroTik it handles OpenWrt, OPNsense, pfSense, VyOS, Keenetic and Linux servers over SSH.
 
-Free for personal and other noncommercial use. No account, no ads, no analytics. The project is independent: MikroTik and the other router makers have nothing to do with it.
+Free for personal, noncommercial use. No account, ads or analytics. NetworkHelm is independent of MikroTik and other router makers.
 
 **Русский:** [README.ru.md](README.ru.md) · **Telegram chat:** [@vasmarfas_chat](https://t.me/vasmarfas_chat) · **Bugs and wishes:** [Issues](https://github.com/vasmarfas/networkhelm/issues)
 
@@ -153,13 +153,17 @@ The app sends nothing to the developer: no account, no analytics, no crash repor
 
 ## License
 
-The source code is available to read (source-available) under the [PolyForm Noncommercial License 1.0.0](LICENSE) with the additions in [NOTICE.md](NOTICE.md).
+Copyright (c) 2026 vasmarfas
 
-- Personal and other noncommercial use is free. Commercial use needs a separate agreement.
-- A fork may not be renamed and distributed as a product of its own.
-- Pull requests are welcome, and a fork for them is the usual way. The terms of a contribution and the clean room rule every contribution must follow are in [NOTICE.md](NOTICE.md).
+The [vasmarfas Personal Use License 1.0](LICENSE) allows free personal, noncommercial use and private modifications. Only the maintainer may publish to app stores. Official builds are for personal use by default.
+Commercial use, including work for an employer or client, requires prior written permission. So does distributing copies or offering a fork as a separate product, including rebranded versions, ports and rewrites based on this code.
+For exceptions such as reuse with attribution or a commercial license, [open an issue](https://github.com/vasmarfas/networkhelm/issues) or email [admin@vasmarfas.com](mailto:admin@vasmarfas.com).
+See [earlier contributions](NOTICE.md) and [third-party licenses](THIRD-PARTY-NOTICES.md).
 
-Third-party components are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+## Contributing
+
+Pull requests are welcome. We credit authors in the commit history and the [contributors list](https://github.com/vasmarfas/networkhelm/graphs/contributors).
+Read [section 5 of the license](LICENSE) and the [clean-room rules](NOTICE.md#contributing) first. Submitting a PR means accepting section 5. Check the box in the PR template to record your agreement. No separate form is needed. For a patch in an issue, explicitly confirm that you submit it for inclusion under section 5.
 
 ## Trademarks
 

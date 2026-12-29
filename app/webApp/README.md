@@ -102,7 +102,7 @@ The page synchronises the same way as the app: "Settings", "Synchronisation...".
 
 ### Publishing
 
-`.github/workflows/build_web.yml` builds the bundle. Release deploys it to GitHub Pages when `pages` is checked on `master` and attaches `NetworkHelm-web-<version>.zip` to the release. The archive holds the same bundle. Unpacked on any static host over HTTPS, it gives the same page. The service worker runs only over HTTPS or on `localhost`. The repository's Pages settings must deploy from GitHub Actions.
+`.github/workflows/build_web.yml` builds the bundle. Release deploys it to GitHub Pages when `pages` is checked on `master` and attaches `NetworkHelm-web-<version>.zip` to the release. For personal, noncommercial use, unpack the ZIP on a static HTTPS server you control and keep access private. Public hosting requires prior written permission under the [license](../../LICENSE). The service worker runs only over HTTPS or on `localhost`. The repository's Pages settings must deploy from GitHub Actions.
 
 The paths in the bundle are relative, so the page also works at an address like `https://<user>.github.io/<repository>/`.
 

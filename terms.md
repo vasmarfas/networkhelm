@@ -1,8 +1,8 @@
 # Terms of Use
 
-Last updated: 3 December 2026
+Last updated 29 December 2026
 
-These terms cover the NetworkHelm apps for Windows, macOS, Linux, Android and iOS, the web app and the browser gateway. By installing or using the app you agree to them. The source code is public under the license in [LICENSE](LICENSE), explained in [NOTICE.md](NOTICE.md). Where these terms and the license disagree, the license controls for the code, and these terms for the use of the published builds.
+These terms cover the NetworkHelm apps for Windows, macOS, Linux, Android and iOS, the web app and the browser gateway. By installing or using the app you agree to them. The [vasmarfas Personal Use License 1.0](LICENSE) governs the use and distribution of the covered code and builds. See [NOTICE.md](NOTICE.md) for earlier contributions and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for third-party components. These terms do not withdraw existing permissions.
 
 ## What the app is
 
@@ -13,11 +13,11 @@ NetworkHelm reads and changes the configuration of network devices you connect i
 - Use the app only with devices you own or are authorized to administer. Connecting to, scanning or changing devices without permission may be unlawful where you are.
 - The subnet scan and the discovery of neighbours are for networks you administer.
 - Do not use the app, its gateway or its tunnels to reach, attack or overload systems of other people.
-- The license allows noncommercial use. Using the app in the operations of a business, including an administrator using it at work, is commercial use and needs a separate agreement with the developer. Ask through the contact below.
+- Personal, noncommercial use is free. Ask for written permission before using NetworkHelm for business operations, including administering an employer's network.
 
 ## Forks and modified builds
 
-You may change your own copy and fork the repository to prepare a pull request. You agree not to distribute a modified version to other people in any other way: not through an app store, a download page or a package repository, and not under the name, icon or application ID of NetworkHelm. A change worth sharing goes back to the project as a contribution.
+You may change your own copy and fork the repository to prepare a pull request. Outside the permissions in [LICENSE](LICENSE), distributing original or modified copies requires separate written permission, even for free or under another name. You may share links to official releases.
 
 ## Your configuration is your responsibility
 
@@ -42,4 +42,4 @@ MikroTik, RouterOS, WinBox and RouterBOARD are trademarks of SIA Mikrotīkls. Op
 A change to these terms is published in this file in the repository, with a new date at the top.
 
 **Developer:** vasmarfas
-**Contact:** https://github.com/vasmarfas/networkhelm/issues
+For permission requests, [email vasmarfas](mailto:admin@vasmarfas.com) or [open an issue](https://github.com/vasmarfas/networkhelm/issues).

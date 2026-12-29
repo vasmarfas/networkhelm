@@ -31,7 +31,8 @@ dependencies {
     implementation(platform("io.netty:netty-bom:4.2.22.Final"))
     api(project(":core"))
     implementation(project(":miknative"))
-    implementation(libs.logback)
+    implementation(libs.slf4j.api)
+    runtimeOnly(libs.slf4j.simple)
     implementation(libs.ktor.serverCore)
     // the gateway serves HTTPS over TCP: native QUIC of HTTP/3 (five platforms, 11 MB of the jar) stays out
     implementation(libs.ktor.serverNetty) {
@@ -77,6 +78,10 @@ val gatewayWeb = tasks.register("gatewayWeb") {
 }
 
 tasks.named<Jar>("shadowJar") {
+    from(rootDir) {
+        include("LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.md", "licenses/*.txt", "licensing/legacy/*")
+        into("META-INF/networkhelm")
+    }
     from(project(":app:webApp").layout.buildDirectory.dir("bundle")) { into("web") }
     from(gatewayWeb) { into("web") }
     dependsOn(":app:webApp:webAppBundle")
@@ -96,12 +101,16 @@ val gatewayRuntime = tasks.register<Exec>("gatewayRuntime") {
     val jdk = javaToolchains.launcherFor(java.toolchain).map { it.metadata.installationPath.asFile }
     val jlink = if (windows) "bin/jlink.exe" else "bin/jlink"
     inputs.property("modules", gatewayModules)
+    inputs.file(jdk.map { it.resolve("release") })
     outputs.dir(runtime)
     args("--add-modules", gatewayModules, "--strip-debug", "--no-header-files", "--no-man-pages", "--compress", "zip-6", "--output", runtime.get().asFile.path)
     // jlink refuses a folder that exists
     doFirst {
         runtime.get().asFile.deleteRecursively()
         executable = jdk.get().resolve(jlink).path
+    }
+    doLast {
+        check(runtime.get().file("legal/java.base/LICENSE").asFile.isFile) { "Missing Java license in gateway runtime" }
     }
 }
 
@@ -112,6 +121,9 @@ val gatewayImage = tasks.register<Sync>("gatewayImage") {
     into(layout.buildDirectory.dir("gateway/image/NetworkHelmGateway"))
     from(layout.buildDirectory.dir("gateway/runtime")) { into("runtime") }
     from(layout.buildDirectory.file("libs/networkhelm-gateway.jar"))
+    from(rootDir) {
+        include("THIRD-PARTY-NOTICES.md", "licenses/*.txt")
+    }
     from("packaging") {
         exclude("docker-entrypoint.sh")
         exclude(if (windows) listOf("*.sh", "*.service") else listOf("*.bat"))

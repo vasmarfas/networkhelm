@@ -7,7 +7,8 @@
 # gatewayModules in build.gradle.kts: 62 MB instead of the 159 MB of the whole JRE
 FROM eclipse-temurin:21.0.13.1_2-jdk AS runtime
 RUN jlink --add-modules java.base,java.desktop,java.instrument,java.logging,java.management,java.naming,java.security.jgss,java.security.sasl,java.xml,jdk.charsets,jdk.crypto.ec,jdk.jfr,jdk.unsupported \
-    --strip-debug --no-header-files --no-man-pages --compress zip-6 --output /runtime
+    --strip-debug --no-header-files --no-man-pages --compress zip-6 --output /runtime \
+    && test -s /runtime/legal/java.base/LICENSE
 
 FROM ubuntu:24.04
 RUN groupadd --system --gid 10001 networkhelm \

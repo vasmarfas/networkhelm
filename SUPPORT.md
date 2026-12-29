@@ -1,6 +1,6 @@
 # Support the Project
 
-NetworkHelm is free for personal use and will stay free. If you want to help, here is how.
+NetworkHelm is free for personal, noncommercial use. If you want to help, here is how.
 
 ## Donations
 
@@ -40,4 +40,4 @@ If the installer says the program does not support this version of Windows, you 
 - Questions and suggestions: the [issue tracker](https://github.com/vasmarfas/networkhelm/issues). The usual failures are in the section "When something does not work" of the [guide](GUIDE.md), look there first.
 - Chat: https://t.me/vasmarfas_chat
 - News about releases: https://t.me/vasmarfas_channel
-- Using the app at work needs a separate agreement under the license. Ask about it in an issue too.
+- For permission to use the app at work or redistribute it, [email vasmarfas](mailto:admin@vasmarfas.com) or [open an issue](https://github.com/vasmarfas/networkhelm/issues).

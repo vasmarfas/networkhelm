@@ -348,7 +348,7 @@
     <string name="about_telegram">Telegram channel</string>
     <string name="about_chat">Telegram chat</string>
     <string name="about_support">Support the project</string>
-    <string name="about_summary">Source-available under the PolyForm Noncommercial License 1.0.0. Not affiliated with MikroTik or the OpenWrt project; MikroTik, RouterOS, WinBox and OpenWrt are trademarks of their owners.</string>
+    <string name="about_summary">Source-available under the vasmarfas Personal Use License 1.0. Independent of MikroTik and the OpenWrt project. MikroTik, RouterOS, WinBox and OpenWrt are trademarks of their owners.</string>
     <string name="nardy_title">Long Nardy</string>
     <string name="nardy_close">Close</string>
     <string name="nardy_computer">Against the computer</string>

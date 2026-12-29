@@ -538,13 +538,13 @@ class ToolbarTest {
         setContent { App(shell) }
         onNodeWithTag("about").performClick()
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("NetworkHelm $appVersion")).fetchSemanticsNodes().isNotEmpty() }
-        assertTrue(onAllNodes(hasText("PolyForm Noncommercial License 1.0.0", substring = true)).fetchSemanticsNodes().size >= 2, "the summary and the licence")
+        assertTrue(onAllNodes(hasText("vasmarfas Personal Use License 1.0", substring = true)).fetchSemanticsNodes().size >= 2, "the summary and the licence")
         onNodeWithText("THIRD-PARTY-NOTICES.md").performClick()
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("KSafe", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         picture("about")
-        onNodeWithText("LGPL-3.0.txt").performClick()
-        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("GNU LESSER GENERAL PUBLIC LICENSE", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        assertTrue(onAllNodes(hasText("GPL-3.0.txt")).fetchSemanticsNodes().isNotEmpty())
+        onNodeWithText("GPL-2.0.txt").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("GNU GENERAL PUBLIC LICENSE", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(onAllNodes(hasText("Classpath-exception-2.0.txt")).fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test

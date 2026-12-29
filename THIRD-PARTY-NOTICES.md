@@ -40,11 +40,9 @@ The text of the license is in [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt)
 | Jetty ALPN API (`org.eclipse.jetty.alpn:alpn-api`, Apache-2.0 chosen of Apache-2.0 or EPL-1.0), pulled in by the Ktor Netty engine | Copyright (c) 1995-2015 Mort Bay Consulting Pty. Ltd. |
 | Skiko (`org.jetbrains.skiko:skiko-awt` and its platform runtime), the desktop graphics bindings | JetBrains s.r.o. |
 | JNA and jna-platform, pulled in by FileKit for the file dialogs of the desktop and by Jewel, and on the desktop and Android by the libsodium bindings (Apache-2.0 chosen of Apache-2.0 or LGPL-2.1) | Java Native Access contributors |
-| Microsoft Edge WebView2 SDK 1.0.3537.50, Windows loader and .NET bindings (BSD-3-Clause, see luci/LICENSE.txt in the Windows distribution) | Microsoft Corporation |
 | Jewel (`org.jetbrains.jewel:jewel-decorated-window` with `jewel-int-ui-standalone`, `jewel-ui` and `jewel-foundation`), the title bar of the desktop windows | JetBrains s.r.o. |
 | IntelliJ Platform icons (`com.jetbrains.intellij.platform:icons-api`, `icons-impl`, `icons-api-rendering`), pulled in by Jewel | JetBrains s.r.o. |
 | JetBrains Runtime API (`org.jetbrains.runtime:jbr-api`), pulled in by Jewel for the custom title bar | JetBrains s.r.o. |
-| Meslo LG S font with the Nerd Fonts glyphs (MesloLGS NF), bundled inside BossTerm (the patcher of Nerd Fonts is MIT) | Copyright 2009 Apple Inc., Copyright 2006 Tavmjong Bah; Nerd Fonts — Copyright (c) 2014 Ryan L McIntyre |
 | SnakeYAML Engine (`org.snakeyaml:snakeyaml-engine`), reads interface packs written in YAML during the build; it is not part of the application | SnakeYAML Engine developers |
 | quickjs-kt (`io.github.dokar3:quickjs-kt`), runs the forms of LuCI on the desktop and Android | Copyright (c) dokar3 |
 | ConnectBot Terminal (`org.connectbot:termlib`), the terminal of the Android application | Copyright 2025 Kenny Root |
@@ -55,6 +53,10 @@ The text of the license is in [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt)
 | tik4net, `Docs/winbox-native-m2-protocol.md` (https://github.com/danikf/tik4net): the table of the types of the message fields (the arrays of 64-bit numbers, addresses and raw values), the second code for "not implemented" and the way an address range is written, in `miknative/`; no code of it is used | Copyright (C) Daniel Frantik |
 | Material Components for Android, AndroidX appcompat and core-ktx, pulled in by ConnectBot Terminal | Google LLC, The Android Open Source Project |
 | OpenSSL 3.5 (libcrypto and libssl), built by `tools/ios/build-ssh.sh` and linked into the iOS application under libssh2 | Copyright (c) 1998-2025 The OpenSSL Project Authors |
+
+### Modified Apache-licensed files
+
+NetworkHelm removes package sealing from `jbr-api` in `META-INF/MANIFEST.MF` for AppCDS. In the Windows 7 and 8 build, NetworkHelm also changes the timing and virtual memory imports in `skiko-windows-x64.dll` to use APIs available on those systems. See `PatchJars` and `Win7Skiko.patch` in [app/desktopApp/build.gradle.kts](app/desktopApp/build.gradle.kts).
 
 ## MIT License (iOS)
 
@@ -68,6 +70,7 @@ Swift Package Manager also fetches swift-png, h and swift-argument-parser (Apach
 
 | Component | Copyright |
 |---|---|
+| Microsoft Edge WebView2 SDK 1.0.3537.50, Windows loader and .NET bindings. See `luci/LICENSE.txt` in the Windows distribution | Copyright (C) Microsoft Corporation. All rights reserved. |
 | JSch, the mwiede fork (`com.github.mwiede:jsch`, desktop and Android builds) | Copyright (c) 2002-2015 Atsuhiko Yamanaka, JCraft, Inc. |
 | JZlib, bundled inside JSch | Copyright (c) 2000-2011 ymnk, JCraft, Inc. |
 | Protocol Buffers runtime, shaded inside AndroidX DataStore (pulled in by KSafe) | Copyright 2008 Google Inc. |
@@ -136,27 +139,10 @@ Swift Package Manager also fetches swift-png, h and swift-argument-parser (Apach
 > ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 > THIS SOFTWARE.
 
-## GNU Lesser General Public License 3.0
-
-| Component | Copyright |
-|---|---|
-| BossTerm (`com.risaboss:bossterm-core`, `bossterm-compose`), the terminal of the desktop application | Shivang and BossTerm contributors |
-
-BossTerm is used unmodified, as separate jar files of the desktop distribution, and works with any build of the same version put in their place. Its source is at https://github.com/kshivang/BossTerm. The texts of the license are in [licenses/LGPL-3.0.txt](licenses/LGPL-3.0.txt) and, as the LGPL builds on it, [licenses/GPL-3.0.txt](licenses/GPL-3.0.txt).
-
-## Eclipse Public License 1.0
-
-| Component | Copyright |
-|---|---|
-| pty4j (`org.jetbrains.pty4j:pty4j`), pulled in by BossTerm | JetBrains s.r.o. and pty4j contributors |
-
-Used unmodified. Its source is at https://github.com/JetBrains/pty4j; the text of the license is in [licenses/EPL-1.0.txt](licenses/EPL-1.0.txt). The contributors of pty4j give it without any warranty and are not liable for damages, as sections 5 and 6 of the license say.
-
 ## Unicode License v3
 
 | Component | Copyright |
 |---|---|
-| ICU4J (`com.ibm.icu:icu4j`), pulled in by BossTerm | Unicode, Inc. and others; International Business Machines Corporation and others |
 | The English and Russian names of the countries in `app/shared/src/commonMain/composeResources/files/wifi-countries.tsv`, taken from the CLDR data of the Java runtime | Unicode, Inc. |
 
 > UNICODE LICENSE V3
@@ -199,17 +185,11 @@ Used unmodified. Its source is at https://github.com/JetBrains/pty4j; the text o
 > dealings in these Data Files or Software without prior written
 > authorization of the copyright holder.
 
-## Eclipse Public License 1.0 or GNU LGPL 2.1, at the recipient's choice
-
-| Component | Copyright |
-|---|---|
-| Logback (server) | QOS.ch Sarl |
-
 ## MIT License
 
 | Component | Copyright |
 |---|---|
-| SLF4J API, pulled in by Logback (server), by KSafe and by resource-loader | QOS.ch Sarl |
+| SLF4J API and Simple 2.0.20 (`org.slf4j:slf4j-api`, `org.slf4j:slf4j-simple`), logging for the gateway and desktop | Copyright (c) 2004-2023 QOS.ch All rights reserved. |
 | ws (npm `ws` 8.20.1), pulled in by the JavaScript engine of the Ktor client; the page in a browser carries only its browser stub | Copyright (c) 2011 Einar Otto Stangvik, Copyright (c) 2013 Arnout Kazemier and contributors, Copyright (c) 2016 Luigi Pinca and contributors |
 | resource-loader (`com.goterl:resource-loader` 2.0.2), pulled in by the libsodium bindings on the desktop and Android to unpack the native library | Copyright (c) Libly - Terl Tech Ltd |
 | The list of common passwords in `app/shared/src/commonMain/composeResources/files/sync/passwords.txt`: the 10 000 most frequent passwords and the ones of 12 characters and longer among the 100 000 most frequent of the xato list in SecLists (https://github.com/danielmiessler/SecLists, revision 39657bc of 16.05.2023) | Copyright (c) 2018 Daniel Miessler |
@@ -227,7 +207,7 @@ Used unmodified. Its source is at https://github.com/JetBrains/pty4j; the text o
 | libvterm, the terminal emulation inside ConnectBot Terminal | Copyright (c) Paul Evans |
 | xterm.js (npm `@xterm/xterm` 6.0.0 and `@xterm/addon-fit` 0.11.0), the terminal of the browser page | Copyright (c) 2017-2019 The xterm.js authors, Copyright (c) 2014-2016 SourceLair Private Company, Copyright (c) 2012-2013 Christopher Jeffrey |
 | Bouncy Castle (`org.bouncycastle:bcprov-jdk18on`), ed25519, curve25519 and chacha20 for SSH on Android; the Bouncy Castle License is the MIT licence | Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc. |
-| AppImage runtime (`type2-runtime` 20251108, https://github.com/AppImage/type2-runtime), the first part of the AppImage file of the Linux build; the libraries it links statically are covered by their own licenses, listed in its repository | Copyright (c) 2004-23 probonopd |
+| [AppImage runtime 20251108](https://github.com/AppImage/type2-runtime/tree/20251108), the launcher at the start of the Linux AppImage | Copyright (c) 2004-23 probonopd |
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
 > documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
@@ -261,12 +241,25 @@ The Windows installer and its uninstaller are built with Inno Setup and carry it
 > documentation would be appreciated but is not required. 4. Modified versions in source or binary form must be
 > plainly marked as such, and must not be misrepresented as being the original software.
 
+## Linux AppImage launcher
+
+The [AppImage launcher](https://github.com/AppImage/type2-runtime/tree/20251108) statically links musl libc, libfuse, squashfuse, libzstd and zlib. Each library retains [its own license](https://github.com/AppImage/type2-runtime/blob/20251108/LICENSE). The launcher uses libfuse under the GNU Lesser General Public License 2.1. The upstream build includes [patches to libfuse](https://github.com/AppImage/type2-runtime/tree/20251108/patches/libfuse).
+
+Extract the AppImage with `--appimage-extract` to find the license files in `appimage-licenses/` at the root of the extracted directory.
+
 ## GNU General Public License 2.0 with the Classpath Exception
 
 | Component | Copyright |
 |---|---|
-| JetBrains Runtime 25, the Java runtime the desktop installers carry. The application runs on it as on any Java runtime; the Classpath Exception covers its class library | Oracle and/or its affiliates, JetBrains s.r.o. |
-| Eclipse Temurin 21 JRE, the base of the Docker image of the gateway (`eclipse-temurin:21-jre`, on Ubuntu); the gateway runs on it as on any Java runtime | Oracle and/or its affiliates, the Eclipse Adoptium project |
+| JetBrains Runtime 25 for desktop installers and JetBrains Runtime 17 for the legacy Windows builds | Oracle and/or its affiliates, JetBrains s.r.o. |
+| Java 21 runtime built with jlink for gateway archives in CI using Azul Zulu | Oracle and/or its affiliates, Azul Systems, Inc. |
+| Eclipse Temurin 21 runtime built with jlink for the Ubuntu-based Docker image of the gateway | Oracle and/or its affiliates, the Eclipse Adoptium project |
+
+See [GPL version 2](licenses/GPL-2.0.txt) and the [Classpath Exception](licenses/Classpath-exception-2.0.txt). Each runtime carries its own notices in the `legal/` directory under its Java home. The gateway JAR includes this file and the license texts in `META-INF/networkhelm/`.
+
+### Written offer for the Java runtimes
+
+For at least three years after each distribution of a NetworkHelm binary that includes one of these Java runtimes, vasmarfas offers any third party a complete machine-readable copy of the corresponding source code for the exact runtime distributed, including any modifications and the scripts used to control compilation and installation. This offer is made under section 3(b) of GPL version 2. The source will be supplied under sections 1 and 2 of that license on a medium customarily used for software interchange, for no more than the cost of physically distributing it. Email [admin@vasmarfas.com](mailto:admin@vasmarfas.com) with the NetworkHelm version, platform and package name to identify the build.
 
 ## SIL Open Font License 1.1
 

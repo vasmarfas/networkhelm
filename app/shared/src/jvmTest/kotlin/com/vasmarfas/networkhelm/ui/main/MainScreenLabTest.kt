@@ -55,7 +55,7 @@ import com.vasmarfas.networkhelm.ui.files.LocalFile
 import com.vasmarfas.networkhelm.ui.files.LocalFileExchange
 import com.vasmarfas.networkhelm.ui.kit.HintHost
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
-import com.vasmarfas.networkhelm.ui.terminal.BossTerminal
+import com.vasmarfas.networkhelm.ui.terminal.DesktopTerminal
 import com.vasmarfas.networkhelm.ui.terminal.Consoles
 import com.vasmarfas.networkhelm.ui.terminal.TerminalView
 import com.vasmarfas.networkhelm.ui.theme.NetworkHelmTheme
@@ -1157,10 +1157,10 @@ class MainScreenLabTest {
     }
 
     @Test
-    fun bossTermAnswersTheConsoleOfTheLabRouter() = runDesktopComposeUiTest(1100, 700) { labRouter { session, _ -> console(session, "lab-terminal") } }
+    fun desktopTerminalAnswersTheConsoleOfTheLabRouter() = runDesktopComposeUiTest(1100, 700) { labRouter { session, _ -> console(session, "lab-terminal") } }
 
     @Test
-    fun bossTermAnswersTheConsoleOfRouterOs6() = runDesktopComposeUiTest(1100, 700) { labRouter("chr6") { session, _ -> console(session, "lab6-terminal") } }
+    fun desktopTerminalAnswersTheConsoleOfRouterOs6() = runDesktopComposeUiTest(1100, 700) { labRouter("chr6") { session, _ -> console(session, "lab6-terminal") } }
 
     @Test
     fun theTerminalOpensAgainAndAgainOnOneConnection() {
@@ -1169,7 +1169,7 @@ class MainScreenLabTest {
                 val ssh = Recorded(assertNotNull(session.ssh))
                 runDesktopComposeUiTest(1100, 700) {
                     val started = System.currentTimeMillis()
-                    setContent { NetworkHelmTheme(dark = true) { TerminalView(ssh, remember { Consoles() }, 1L) { channel, modifier -> BossTerminal(channel, modifier) } } }
+                    setContent { NetworkHelmTheme(dark = true) { TerminalView(ssh, remember { Consoles() }, 1L) { channel, modifier -> DesktopTerminal(channel, modifier) } } }
                     waitUntil(timeoutMillis = 25_000) { "] > " in Regex("\u001b\\[[0-9;?]*[A-Za-z]").replace(ssh.output, "") }
                     assertTrue(System.currentTimeMillis() - started < 8_000, "the prompt of round $round came late")
                     assertTrue(Regex("\u001b\\[\\d+;\\d+R").containsMatchIn(ssh.input), "round $round: the terminal answers the cursor queries")
@@ -1182,7 +1182,7 @@ class MainScreenLabTest {
     fun aTerminalEchoesWhatIsTyped() = runDesktopComposeUiTest(1100, 700) {
         labRouter { session, _ ->
             val ssh = Recorded(assertNotNull(session.ssh))
-            setContent { NetworkHelmTheme(dark = true) { TerminalView(ssh, remember { Consoles() }, 1L) { channel, modifier -> BossTerminal(channel, modifier) } } }
+            setContent { NetworkHelmTheme(dark = true) { TerminalView(ssh, remember { Consoles() }, 1L) { channel, modifier -> DesktopTerminal(channel, modifier) } } }
             waitUntil(timeoutMillis = 25_000) { "] > " in Regex("\u001b\\[[0-9;?]*[A-Za-z]").replace(ssh.output, "") }
             val heard = ssh.output.length
             // the first terminal of a run is not in focus yet when its prompt comes
@@ -1200,7 +1200,7 @@ class MainScreenLabTest {
     private fun SkikoComposeUiTest.console(session: DeviceSession, shot: String) {
         val ssh = Recorded(assertNotNull(session.ssh))
         val started = System.currentTimeMillis()
-        setContent { NetworkHelmTheme(dark = true) { TerminalView(ssh, remember { Consoles() }, 1L) { channel, modifier -> BossTerminal(channel, modifier) } } }
+        setContent { NetworkHelmTheme(dark = true) { TerminalView(ssh, remember { Consoles() }, 1L) { channel, modifier -> DesktopTerminal(channel, modifier) } } }
         waitUntil(timeoutMillis = 25_000) { "] > " in Regex("\u001b\\[[0-9;?]*[A-Za-z]").replace(ssh.output, "") }
         val prompt = System.currentTimeMillis() - started
         assertTrue(prompt < 8_000, "the prompt came after $prompt ms")

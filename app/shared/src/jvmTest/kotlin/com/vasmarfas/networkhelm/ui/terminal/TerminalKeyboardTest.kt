@@ -1,6 +1,5 @@
 package com.vasmarfas.networkhelm.ui.terminal
 
-import ai.rever.bossterm.compose.settings.SettingsManager
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,9 +12,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -29,7 +26,6 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.test.withKeyDown
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -45,6 +41,7 @@ import com.vasmarfas.networkhelm.ssh.ShellChannel
 import com.vasmarfas.networkhelm.ssh.SshSession
 import com.vasmarfas.networkhelm.transport.ByteStream
 import com.vasmarfas.networkhelm.ui.kit.HintHost
+import com.vasmarfas.networkhelm.ui.kit.readText
 import com.vasmarfas.networkhelm.ui.kit.writeText
 import com.vasmarfas.networkhelm.ui.theme.Evangelion
 import com.vasmarfas.networkhelm.ui.theme.EvangelionDarkPalette
@@ -107,7 +104,7 @@ class TerminalKeyboardTest {
         workspace.open("Other", DpOffset(640.dp, 20.dp), DpSize(300.dp, 300.dp))
         setContent {
             NetworkHelmTheme(dark = true) {
-                HintHost { Workspace(workspace) { window -> if (window.title == "Terminal") BossTerminal(shell, Modifier.fillMaxSize().testTag("console")) } }
+                HintHost { Workspace(workspace) { window -> if (window.title == "Terminal") DesktopTerminal(shell, Modifier.fillMaxSize().testTag("console")) } }
             }
         }
         waitForIdle()
@@ -131,7 +128,7 @@ class TerminalKeyboardTest {
             setContent {
                 NetworkHelmTheme(Evangelion, dark = dark) {
                     CompositionLocalProvider(LocalSnippets provides snippets) {
-                        HintHost { TerminalView(ssh, consoles, 1L) { shell, modifier -> BossTerminal(shell, modifier) } }
+                        HintHost { TerminalView(ssh, consoles, 1L) { shell, modifier -> DesktopTerminal(shell, modifier) } }
                     }
                 }
             }
@@ -166,8 +163,8 @@ class TerminalKeyboardTest {
         setContent {
             NetworkHelmTheme(Evangelion, dark = dark) {
                 Row(Modifier.fillMaxSize()) {
-                    BossTerminal(first, Modifier.weight(1f).fillMaxSize().testTag("first"))
-                    BossTerminal(other, Modifier.weight(1f).fillMaxSize())
+                    DesktopTerminal(first, Modifier.weight(1f).fillMaxSize().testTag("first"))
+                    DesktopTerminal(other, Modifier.weight(1f).fillMaxSize())
                 }
             }
         }
@@ -196,22 +193,15 @@ class TerminalKeyboardTest {
         assertTrue("d" !in other.text)
     }
 
-    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     @Test
     fun onlyAnEnabledSelectionCopiesToTheClipboard() = runDesktopComposeUiTest(800, 360) {
         val shell = Typed("Selected line of text\r\n")
-        val clip = object : ClipboardManager {
-            override val nativeClipboard = FakeClipboard().nativeClipboard
-            var value = AnnotatedString("untouched")
-            override fun getText() = value
-            override fun setText(annotatedString: AnnotatedString) {
-                value = annotatedString
-            }
-        }
+        val clip = FakeClipboard()
+        runBlocking { clip.writeText("untouched") }
         var enabled by mutableStateOf(false)
         setContent {
-            CompositionLocalProvider(LocalSettings provides Settings(terminalCopyOnSelect = enabled), LocalClipboardManager provides clip) {
-                NetworkHelmTheme { BossTerminal(shell, Modifier.fillMaxSize().testTag("console")) }
+            CompositionLocalProvider(LocalSettings provides Settings(terminalCopyOnSelect = enabled), LocalClipboard provides clip) {
+                NetworkHelmTheme { DesktopTerminal(shell, Modifier.fillMaxSize().testTag("console")) }
             }
         }
         fun select() {
@@ -228,14 +218,14 @@ class TerminalKeyboardTest {
             (4..18).any { y -> (20..95).any { x -> image.getRGB(x, y) != image.getRGB(200, y) } }
         }
         select()
-        assertEquals("untouched", clip.value.text)
+        assertEquals("untouched", runBlocking { clip.readText() })
         enabled = true
-        waitUntil(timeoutMillis = 5_000) { SettingsManager.instance.settings.value.copyOnSelect }
         waitForIdle()
         select()
         enabled = false
-        waitUntil(timeoutMillis = 5_000) { !SettingsManager.instance.settings.value.copyOnSelect }
-        assertTrue("Selected" in clip.value.text, clip.value.text)
+        waitForIdle()
+        val copied = runBlocking { clip.readText() }.orEmpty()
+        assertTrue("Selected" in copied, copied)
     }
 
     @Test
@@ -245,7 +235,7 @@ class TerminalKeyboardTest {
         runBlocking { clip.writeText("line one\nline two") }
         setContent {
             NetworkHelmTheme {
-                CompositionLocalProvider(LocalClipboard provides clip) { BossTerminal(shell, Modifier.fillMaxSize()) }
+                CompositionLocalProvider(LocalClipboard provides clip) { DesktopTerminal(shell, Modifier.fillMaxSize()) }
             }
         }
         waitForIdle()
@@ -264,8 +254,7 @@ class TerminalKeyboardTest {
         assertTrue(shell.got("a"), "typed: ${shell.text}")
     }
 
-    // mc 4.8.29 sets the cursor keys as it starts and takes an arrow only as ESC O B then, while the ESC > it sends after them
-    // turns the cursor keys of BossTerm back to ESC [ B
+    // mc 4.8.29 changes the keypad mode after setting application cursor keys
     @Test
     fun theArrowsGoAsTheProgramSetTheCursorKeys() = runDesktopComposeUiTest(1000, 700) {
         val shell = Typed("\u001b[?1049h\u001b[?1049l\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[?1049h\u001b[?1h\u001b=\u001b[?1h\u001b=\u001b>\u001b>\u001b>\u001b>")
@@ -362,7 +351,7 @@ class TerminalKeyboardTest {
         var phone by mutableStateOf(false)
         setContent {
             NetworkHelmTheme(dark = true) {
-                if (phone) Column(Modifier.fillMaxSize()) { BossTerminal(kept, Modifier.fillMaxSize()) } else Row(Modifier.fillMaxSize()) { BossTerminal(kept, Modifier.fillMaxSize()) }
+                if (phone) Column(Modifier.fillMaxSize()) { DesktopTerminal(kept, Modifier.fillMaxSize()) } else Row(Modifier.fillMaxSize()) { DesktopTerminal(kept, Modifier.fillMaxSize()) }
             }
         }
         Thread.sleep(1500)
