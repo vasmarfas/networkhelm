@@ -91,7 +91,11 @@ A router that guards against password guessing may count such a check as a login
 
 ### Saved routers
 
-The "Save" button puts the router in the list on the "Saved" tab. On the next start pick it there: a click fills the form, a double click connects.
+Click "Save" to add a router to the "Saved" tab. Click a row to fill the form or double-click to connect. "New" clears the selection and resets the form.
+
+If the address and login match an existing entry, the app asks before replacing it. This also applies when you change the protocol or connect through another router. Cancel keeps the old entry and password.
+
+Type a path in "Group" or select an existing folder and append a subfolder. Drag column headers to change their order, for example to put "Comment" before the address.
 
 The group of each router has its own column. The "In groups" checkbox next to the "Import" button puts the routers under group headers, routers without a group go last. A click on a header folds and unfolds the group. The program keeps both until the next start.
 
@@ -1169,7 +1173,7 @@ Safe Mode protects against a change after which the router stops answering: if t
 
 **OpenWrt, OPNsense and pfSense.** Instead of Safe Mode the bar has an "Apply" button, it applies the changes made.
 
-- OpenWrt applies them through `uci apply` with rollback. If the connection is lost after that, the router goes back to the previous configuration.
+- OpenWrt runs `uci apply` with a 90-second rollback timer. If the address changes, open a new tab in the same running app and connect to the new address with the same login and protocol. Once the app recognizes the rpcd session, open the "Apply" shield menu and choose "Keep changes". The timer starts with the first apply. If the menu does not appear, wait for the rollback.
 - OPNsense 24.7 rolls back firewall rules. The API of version 26.7 has no rollback.
 - pfSense has no rollback at all.
 
@@ -1322,7 +1326,11 @@ The values are read once a second, the list on the panel sets 1 to 60 seconds. O
 
 Open the table tools and select "Group by field". For example, group Connections by protocol or DHCP leases by server. Pick "No grouping" to restore the original order before moving rules. Custom groups appear when the table finishes loading. Saving a view keeps the selected field.
 
+In RouterOS Interfaces, sort by name with grouping off to see VLANs under their parent interface. Filtering out the parent keeps matching VLANs visible. To delete an IPIP tunnel, select it and click "Remove". This button is disabled for physical ports.
+
 ## Copying rows as commands
+
+In IP Scan, right-click a result or hold a row on a phone to copy a cell or a row. To copy all results in display order, click a row and press Ctrl+A followed by Ctrl+C.
 
 The menu of the right mouse button on the selected rows of a table copies them in several ways:
 
@@ -1411,6 +1419,10 @@ On a computer a tab can leave the main window for a window of its own on the sam
 ### Language of messages
 
 The program writes its own messages in the language of the interface: with an English interface an error of the connection, of a field check or of a window refusal is in English. Text the router sent is shown as it is.
+
+## Terminal clipboard
+
+On desktop, Shift+Insert pastes text into the active terminal. Turn on "Copy selected terminal text to the clipboard" in settings to copy on selection. By default, selecting text leaves the clipboard unchanged.
 
 ## Terminal snippets
 

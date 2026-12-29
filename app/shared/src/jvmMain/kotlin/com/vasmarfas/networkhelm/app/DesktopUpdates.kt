@@ -1,5 +1,10 @@
 package com.vasmarfas.networkhelm.app
 
+import com.sun.jna.Library
+import com.sun.jna.Native
+import com.sun.jna.Pointer
+import com.sun.jna.ptr.IntByReference
+import com.sun.jna.ptr.LongByReference
 import com.vasmarfas.networkhelm.update.ReleaseAsset
 import java.awt.Desktop
 import java.io.File
@@ -35,7 +40,7 @@ internal fun desktopInstaller(): AppInstaller? {
             val inno = directory.list().orEmpty().any { it.startsWith("unins") && it.endsWith(".exe") }
             windowsSuffix(arm, legacy, portable, inno)
         }
-        System.getProperty("os.name").startsWith("Mac") -> if (arm) "macos-arm64.dmg" else "macos-x64.dmg"
+        System.getProperty("os.name").startsWith("Mac") -> macSuffix(arm, ::runningUnderRosetta)
         System.getProperty("os.name") == "Linux" -> when {
             System.getenv("APPIMAGE") != null -> if (arm) "linux-aarch64.AppImage" else "linux-x86_64.AppImage"
             File("/etc/debian_version").exists() -> if (arm) "linux-arm64.deb" else "linux-amd64.deb"
@@ -45,6 +50,28 @@ internal fun desktopInstaller(): AppInstaller? {
         else -> return null
     }
     return DesktopInstaller(suffix)
+}
+
+private interface MacSystem : Library {
+    fun sysctlbyname(name: String, value: IntByReference, size: LongByReference, newValue: Pointer?, newSize: Long): Int
+}
+
+private fun runningUnderRosetta(): Boolean {
+    val system = Native.load("/usr/lib/libSystem.B.dylib", MacSystem::class.java)
+    val value = IntByReference()
+    val size = LongByReference(Int.SIZE_BYTES.toLong())
+    return system.sysctlbyname("sysctl.proc_translated", value, size, null, 0L) == 0 && value.value == 1
+}
+
+internal fun macSuffix(arm: Boolean, translated: () -> Boolean): String {
+    val appleSilicon = try {
+        arm || translated()
+    } catch (e: LinkageError) {
+        false
+    } catch (e: RuntimeException) {
+        false
+    }
+    return if (appleSilicon) "macos-arm64.dmg" else "macos-x64.dmg"
 }
 
 internal fun windowsSuffix(arm: Boolean, legacy: Boolean, portable: Boolean, inno: Boolean): String {

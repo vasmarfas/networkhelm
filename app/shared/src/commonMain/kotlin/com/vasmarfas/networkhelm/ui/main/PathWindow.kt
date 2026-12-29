@@ -741,7 +741,7 @@ private fun ListView(
     val query = filters.query
     val find = remember { FocusRequester() }
     val table = remember { FocusRequester() }
-    var removing by remember { mutableStateOf<List<String>?>(null) }
+    var removing by remember { mutableStateOf<Pair<List<String>, InterfaceRemoval?>?>(null) }
     var commenting by remember { mutableStateOf<TextFieldState?>(null) }
     var confirming by remember { mutableStateOf<Pair<PackAction, List<String>>?>(null) }
     // the title of the action that runs: a package manager takes minutes, and it must not be started again meanwhile
@@ -895,22 +895,23 @@ private fun ListView(
     val canWrite = writable && (current != null || arrived == null && !failed)
     val switch = switchOf(schema)
     val canSwitch = canWrite && switch?.readOnly == false
-    val canRemove = canWrite && "remove" in schema.commands && (!connections || fresh && up)
+    val interfaces = pack?.open?.takeIf { platform == Platform.RouterOs && name == "interface" }
     val canAdd = canWrite && "add" in schema.commands
-    val kinds by produceState(emptyList<String>(), session, pack, canWrite, canAdd) {
-        if (canAdd || !canWrite) return@produceState
+    val menuCommands by produceState(emptyMap<String, List<String>>(), session, pack, canWrite, canAdd) {
+        if (!canWrite || canAdd && interfaces == null) return@produceState
         val offered = pack?.open?.paths?.values.orEmpty().distinct()
-        val adds = offered.map { target ->
+        value = offered.map { target ->
             async {
-                try {
-                    "add" in session.outline(MenuPath.parse(target)).commands
+                target to try {
+                    session.outline(MenuPath.parse(target)).commands
                 } catch (e: DeviceException) {
-                    e.category != ErrorCategory.MissingItem
+                    if (e.category == ErrorCategory.MissingItem) emptyList() else listOf("add")
                 }
             }
-        }.awaitAll()
-        value = offered.filterIndexed { at, _ -> adds[at] }
+        }.awaitAll().toMap()
     }
+    val kinds = remember(menuCommands) { menuCommands.filterValues { "add" in it }.keys.toList() }
+    val canRemove = canWrite && if (interfaces != null) menuCommands.values.any { "remove" in it } else "remove" in schema.commands && (!connections || fresh && up)
     val canComment = canWrite && schema.argument("comment")?.readOnly == false
     val icons = Theme.icons
     // a field the form hides for its row has no value in the table either, as forward-to of a static entry of type A
@@ -923,6 +924,9 @@ private fun ListView(
     }
     val categoryKey = (categoryField ?: pack?.category)?.takeIf { it in fields }
     val grouping = categoryKey?.takeIf { categories }
+    val parents = if (interfaces != null && grouping == null && (state.sort.isEmpty() || state.sort.first().column == "name")) {
+        interfaceParents(session, rows, interfaces, fresh && up && onScreen && !paused)
+    } else emptyMap()
     val custom = grouping?.takeUnless { it == pack?.category }
     val (tableColumns, groupColumn) = remember(tab, schema, listed, comments, hasComments, hide, icons, custom) {
         val columns = when {
@@ -987,11 +991,19 @@ private fun ListView(
         act { for (id in ids) session.set(path, id, mapOf(switch.name to switch.word(if (switch.name == "disabled") !on else on))) }
     }
     val confirm = LocalSettings.current.confirmRemoval
+    val selected = state.selected
+    val interfaceTarget = remember(interfaces, menuCommands, shown, selected) {
+        if (interfaces == null || selected.size != 1) null
+        else shown.singleOrNull { it.id in selected }?.let { interfaceRemoval(it, interfaces, menuCommands) }
+    }
     // a host that counts its rows gives the number of a removed one to the next, which the next press would remove
-    fun drop(ids: List<String>) = act {
+    fun drop(ids: List<String>, removal: InterfaceRemoval?) = act {
         var clear = platform == Platform.Pfsense
         try {
-            session.remove(path, ids)
+            if (interfaces == null) session.remove(path, ids) else {
+                session.removeInterface(removal ?: return@act)
+                refresh++
+            }
             clear = true
         } finally {
             if (clear) state.selected -= ids.toSet()
@@ -999,16 +1011,15 @@ private fun ListView(
     }
 
     fun remove(ids: List<String>) {
-        if (confirm) removing = ids else drop(ids)
+        if (confirm) removing = ids to interfaceTarget else drop(ids, interfaceTarget)
     }
-    val selected = state.selected
     val clientTitle = stringResource(Res.string.table_client)
     val clients = remember(shown, selected, sourcePath, clientTitle) {
         val id = selected.singleOrNull()
         val row = if (id == null) null else shown.firstOrNull { it.id == id }
         if (row == null) emptyList() else clientEntries(clientTitle, sourcePath, row.values)
     }
-    val removable = remember(shown, selected, if (connections) rows else null) {
+    val removable = if (interfaces != null) fresh && up && interfaceTarget != null else remember(shown, selected, if (connections) rows else null) {
         selected.isNotEmpty() && shown.count { it.id in selected && it["default"] != "true" } == selected.size &&
             (!connections || shown === rows || rows.count { it.id in selected } == selected.size)
     }
@@ -1311,6 +1322,7 @@ private fun ListView(
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 DataTable(
                     rows = shown,
+                    parents = parents,
                     uniqueOrder = current?.ids?.takeIf { shown === current.items },
                     separators = LocalSettings.current.columnLines,
                     numbers = if (places != null) { row -> places.value[row.id]?.toString().orEmpty() } else null,
@@ -1527,7 +1539,7 @@ private fun ListView(
                 }
             }
         }
-        removing?.let { ids ->
+        removing?.let { (ids, removal) ->
             var quiet by remember(ids) { mutableStateOf(false) }
             val store = LocalAppSettings.current
             Confirm(pluralStringResource(Res.plurals.list_remove_question, ids.size, ids.size), stringResource(Res.string.list_remove), onCancel = {
@@ -1550,9 +1562,9 @@ private fun ListView(
             }) {
                 removing = null
                 table.requestFocus()
-                if (connections && (!canRemove || !removable || state.selected != ids.toSet())) return@Confirm
+                if ((connections || removal != null) && (!canRemove || !removable || state.selected != ids.toSet() || removal != interfaceTarget)) return@Confirm
                 if (quiet) scope.launch { store?.arrange { it.copy(confirmRemoval = false) } }
-                drop(ids)
+                drop(ids, removal)
             }
         }
         confirming?.let { (action, ids) ->

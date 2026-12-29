@@ -210,6 +210,7 @@ fun <T, K : Any> DataTable(
     numberByIndex: Boolean = false,
     sortRevision: Any? = null,
     flagLegend: List<Pair<Char, String>> = emptyList(),
+    parents: Map<K, K> = emptyMap(),
 ) {
     val palette = Theme.palette
     val metrics = Theme.metrics
@@ -221,7 +222,7 @@ fun <T, K : Any> DataTable(
     val currentColumns by rememberUpdatedState(columns)
     val sort = state.sort
     val foldable = onFold != null && category != null
-    val all = if (rows.isEmpty() || sort.isEmpty() && category == null) rows else produceState(rows, rows, sort, columns.map { it.key }, sortRevision, category, foldable) {
+    val flat = if (rows.isEmpty() || sort.isEmpty() && category == null) rows else produceState(rows, rows, sort, columns.map { it.key }, sortRevision, category, foldable) {
         value = withContext(Dispatchers.Default) {
             val sorted = sorted(rows, currentColumns, sort)
             when {
@@ -231,6 +232,8 @@ fun <T, K : Any> DataTable(
             }
         }
     }.value
+    val tree = if (parents.isEmpty() || category != null) null else remember(flat, key, parents) { nestedRows(flat, key, parents) }
+    val all = tree?.first ?: flat
     val shown = if (foldable && folded.isNotEmpty()) remember(all, folded, category) { all.filter { category(it) !in folded } } else all
     val (counts, groups, positions) = remember(all, foldable, category) {
         val counts = if (foldable) all.groupingBy(category).eachCountTo(linkedMapOf()) else emptyMap()
@@ -265,7 +268,9 @@ fun <T, K : Any> DataTable(
     val density = LocalDensity.current
     val widths = state.widths.toMap()
     val automatic = columns.filter { it.width == null && it.key !in widths }
-    val fitted = remember(automatic.map { Triple(it.key, it.title, it.widest) }, rows.isEmpty(), body, heading, density, metrics.icon) {
+    val indent = 14.dp
+    val levels = remember(tree) { tree?.second?.values?.maxOrNull()?.coerceAtMost(6) ?: 0 }
+    val fitted = remember(automatic.map { Triple(it.key, it.title, it.widest) }, rows.isEmpty(), body, heading, density, metrics.icon, levels) {
         val sample = rows.take(100)
         automatic.associate { column ->
             val values = sample.map { column.value(it) }
@@ -284,7 +289,8 @@ fun <T, K : Any> DataTable(
             val value = (listOfNotNull(column.widest, full) + longest).maxOfOrNull { measurer.measure(it, body, maxLines = 1, softWrap = false).size.width }
             val px = maxOf(label, value ?: 0)
             val icon = if (sample.indices.any { column.icon(sample[it], values[it]) != null }) metrics.icon + 4.dp else 0.dp
-            column.key to (with(density) { px.toDp() } + 16.dp + icon).coerceIn(56.dp, 360.dp)
+            val extra = if (column == columns.first()) indent * levels else 0.dp
+            column.key to (with(density) { px.toDp() } + 16.dp + icon + extra).coerceIn(56.dp, 360.dp)
         }
     }
     fun width(column: TableColumn<T>) = widths[column.key] ?: column.width ?: fitted.getValue(column.key)
@@ -632,6 +638,7 @@ fun <T, K : Any> DataTable(
                         itemsIndexed(shown, key = { index, _ -> if (rowKeys === order) order[index] else index }, contentType = { _, _ -> detail }) { index, row ->
                             DisableSelection {
                                 val selected = rowKeys[index] in selection()
+                                val inset = indent * (tree?.second?.get(order[index])?.coerceAtMost(6) ?: 0)
                                 val color = when (tone(row)) {
                                     RowTone.Normal -> palette.text
                                     RowTone.Faded -> palette.faint
@@ -676,7 +683,7 @@ fun <T, K : Any> DataTable(
                                         Row(Modifier.fillMaxWidth().heightIn(min = metrics.row).then(background).padding(vertical = 3.dp)) {
                                             if (flags != null) Flags(flags(row), flagWidth)
                                             val limited = collapseDetails && dense && (!selected || state.selecting)
-                                            FlowRow(Modifier.weight(1f).padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), maxLines = if (limited) 2 else Int.MAX_VALUE) {
+                                            FlowRow(Modifier.weight(1f).padding(start = 6.dp + inset, end = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), maxLines = if (limited) 2 else Int.MAX_VALUE) {
                                                 for (column in columns) {
                                                     val value = column.shown(column.value(row))
                                                     if (value.isEmpty()) continue
@@ -718,12 +725,13 @@ fun <T, K : Any> DataTable(
                                                         else -> palette.accent
                                                     }
                                                 } else null
+                                                val cell = if (i == 0 && inset > 0.dp) cellModifiers[i].padding(start = inset) else cellModifiers[i]
                                                 if (icon == null && status == null && highlight.isEmpty()) {
                                                     val style = if (color == palette.text) normalCell else body.copy(color = color)
-                                                    BasicText(shownValue, cellModifiers[i].wrapContentHeight(), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    BasicText(shownValue, cell.wrapContentHeight(), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     continue
                                                 }
-                                                Row(cellModifiers[i], verticalAlignment = Alignment.CenterVertically) {
+                                                Row(cell, verticalAlignment = Alignment.CenterVertically) {
                                                     if (icon != null) UnstyledIcon(icon.vector, null, Modifier.padding(end = 4.dp).size(metrics.icon).testTag("cell-icon"), tint = palette.tintOf(icon)?.takeIf { color == palette.text } ?: color)
                                                     val label = if (status == null) Modifier else Modifier.drawBehind {
                                                         val pad = 3.dp.toPx()

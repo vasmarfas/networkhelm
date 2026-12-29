@@ -88,3 +88,21 @@ fun <K> moveTo(order: List<K>, selected: Set<K>, gap: Int): Pair<List<K>, K?>? {
     if (moving.isEmpty() || rest.take(at) + moving + rest.drop(at) == order) return null
     return moving to before
 }
+
+internal fun <T, K : Any> nestedRows(rows: List<T>, key: (T) -> K, parents: Map<K, K>): Pair<List<T>, Map<K, Int>> {
+    val ids = rows.mapTo(HashSet(), key)
+    if (ids.size != rows.size) return rows to emptyMap()
+    val children = rows.groupBy { parents[key(it)]?.takeIf(ids::contains) }
+    val pending = ArrayDeque(children[null].orEmpty().asReversed())
+    val ordered = ArrayList<T>(rows.size)
+    val depths = mutableMapOf<K, Int>()
+    while (pending.isNotEmpty()) {
+        val row = pending.removeLast()
+        val id = key(row)
+        ordered.add(row)
+        depths[id] = parents[id]?.let(depths::get)?.plus(1) ?: 0
+        pending.addAll(children[id].orEmpty().asReversed())
+    }
+    if (ordered.size != rows.size) ordered.addAll(rows.filter { key(it) !in depths })
+    return ordered to depths
+}

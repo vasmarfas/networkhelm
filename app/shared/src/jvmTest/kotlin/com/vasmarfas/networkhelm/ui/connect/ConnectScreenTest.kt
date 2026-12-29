@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -980,6 +981,86 @@ class ConnectScreenTest {
         runOnIdle { screen++ }
         waitForIdle()
         assertEquals(after, bar())
+    }
+
+    @Test
+    fun savingOverAConnectionWaitsForConfirmationBeforeChangingItsPassword() = runDesktopComposeUiTest(1600, 900) {
+        Locale.setDefault(Locale.ENGLISH)
+        val storage = MemoryStorage()
+        val saved = SavedRouters(storage)
+        val secrets = MemorySecrets()
+        val old = SavedRouter("192.0.2.46", "admin", Access.Ssh, comment = "direct")
+        val key = passwordKey(old.address, old.user)
+        runBlocking {
+            saved.save(old)
+            secrets.put(key, "old")
+        }
+        val services = Services(storage, MemoryTrustStore(), null, secrets) { _, _, _ -> router }
+        setContent { NetworkHelmTheme { ConnectScreen(services, saved, rememberCoroutineScope(), TableLayouts(storage)) { _, _, _ -> } } }
+        onNodeWithText(old.address).performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("password") and hasText("\u2022".repeat(3))).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("password").performTextClearance()
+        onNodeWithTag("password").performTextInput("changed")
+        onNodeWithTag("connect-comment").performTextInput(" 2")
+        onNodeWithText("Save").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("replace-saved")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Cancel").performClick()
+        assertEquals(old, saved.routers.value.single())
+        assertEquals("old", runBlocking { secrets.get(key) })
+        onNodeWithText("Save").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("replace-saved")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("replace-saved").performClick()
+        waitUntil(timeoutMillis = 5_000) { runBlocking { secrets.get(key) } == "changed" }
+        assertEquals("direct 2", saved.routers.value.single().comment)
+    }
+
+    @Test
+    fun draggingTheSavedCommentToTheFrontKeepsTheGroupLayout() = runDesktopComposeUiTest(1600, 900) {
+        Locale.setDefault(Locale.ENGLISH)
+        val storage = MemoryStorage()
+        val saved = SavedRouters(storage)
+        val tables = TableLayouts(storage)
+        runBlocking { saved.save(SavedRouter("192.0.2.46", "viewer", group = "West", comment = "direct")) }
+        val services = Services(storage, MemoryTrustStore(), null, MemorySecrets()) { _, _, _ -> router }
+        setContent { NetworkHelmTheme { ConnectScreen(services, saved, rememberCoroutineScope(), tables) { _, _, _ -> } } }
+        onNodeWithTag("saved-groups").performClick()
+        onNode(hasText("Comment") and hasAnyAncestor(hasTestTag("table"))).performMouseInput {
+            moveTo(center)
+            press()
+            repeat(8) { moveBy(Offset(-40f, 0f)) }
+            release()
+        }
+        waitUntil(timeoutMillis = 5_000) { tables["connect/saved"]?.columns?.firstOrNull() == "comment" }
+        assertTrue(tables["connect/saved"]?.categories == true)
+        assertTrue(tables["connect/saved"]?.sort.isNullOrEmpty())
+        onNodeWithTag("new-connection").performClick()
+        assertTrue(onNodeWithText("direct").fetchSemanticsNode().positionInRoot.x < onNodeWithText("192.0.2.46").fetchSemanticsNode().positionInRoot.x)
+    }
+
+    @Test
+    fun newClearsTheSelectedConnectionAndGroupChoicesIncludeParentFolders() = runDesktopComposeUiTest(1600, 900) {
+        Locale.setDefault(Locale.ENGLISH)
+        val storage = MemoryStorage()
+        val saved = SavedRouters(storage)
+        val old = SavedRouter("192.0.2.46", "viewer", Access.Ssh, "West/Office", "direct")
+        runBlocking { saved.save(old) }
+        val services = Services(storage, MemoryTrustStore(), null, MemorySecrets()) { _, _, _ -> router }
+        setContent { NetworkHelmTheme { ConnectScreen(services, saved, rememberCoroutineScope(), TableLayouts(storage)) { _, _, _ -> } } }
+        onNodeWithText(old.address).performClick()
+        onNodeWithTag("address").assertTextContains(old.address)
+        onNodeWithTag("new-connection").performClick()
+        onNodeWithTag("address").assertTextContains("")
+        onNodeWithTag("user").assertTextContains("admin")
+        onNodeWithTag("connect-comment").assertTextContains("")
+        onNodeWithText("Remove").assertDoesNotExist()
+        onNodeWithTag("address").performTextInput("192.0.2.47")
+        onNodeWithContentDescription("Variants").performClick()
+        onNodeWithText("West").performClick()
+        onNodeWithTag("connect-group").performTextInput("/New")
+        onNodeWithText("Save").performClick()
+        waitUntil(timeoutMillis = 5_000) { saved.routers.value.size == 2 }
+        assertEquals("West/New", saved.routers.value.single { it.address == "192.0.2.47" }.group)
+        assertTrue(old in saved.routers.value)
     }
 
     @Test

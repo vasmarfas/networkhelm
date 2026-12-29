@@ -186,6 +186,106 @@ class ListWindowTest {
     }
 
     @Test
+    fun vlansFollowTheirParentInTheInterfacesList() = runDesktopComposeUiTest(1200, 620) {
+        Locale.setDefault(Locale.ENGLISH)
+        val path = MenuPath.parse("interface")
+        val rows = listOf(
+            Item("*1", mapOf("type" to "ether", "name" to "ether1")),
+            Item("*2", mapOf("type" to "ether", "name" to "ether2")),
+            Item("*3", mapOf("type" to "vlan", "name" to "vlan20", ABOUT to "vlan parent is a slave")),
+        )
+        val vlan = Item("*9", mapOf("name" to "vlan20", "interface" to "ether1"))
+        val router = FakeRouter(mapOf("interface" to rows, "interface/vlan" to listOf(vlan)))
+        val pack = PackPath(columns = listOf("name"), open = PackOpen("type", mapOf("vlan" to "interface/vlan")))
+        val spec = WindowSpec("Interfaces", listOf(WindowTab("Interface", path, pack)), 0)
+        val tables = TableLayouts(MemoryStorage())
+        setContent { NetworkHelmTheme { PathWindow(router, spec, tables, { _, _, _, _, _, _, _ -> }, {}) {} } }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("vlan20")).fetchSemanticsNodes().isNotEmpty() && top("vlan20") < top("ether2") }
+        assertTrue(top("ether1") < top("vlan parent is a slave") && top("vlan parent is a slave") < top("vlan20"))
+        fun left(text: String) = onNodeWithText(text).fetchSemanticsNode().positionInRoot.x
+        assertTrue(left("ether1") < left("vlan20"))
+        onNodeWithTag("find").performTextInput("lan20")
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("ether1")).fetchSemanticsNodes().isEmpty() }
+        onNodeWithText("vlan20").assertExists()
+    }
+
+    @Test
+    fun onlyTheConfirmedTunnelIsRemovedUsingItsOwnMenuAndId() = runDesktopComposeUiTest(1200, 620) {
+        Locale.setDefault(Locale.ENGLISH)
+        val path = MenuPath.parse("interface")
+        val ether = Item("*1", mapOf("name" to "ether1", "type" to "ether"))
+        val ipip = Item("*2", mapOf("name" to "ipip-chr", "type" to "ipip-tunnel"))
+        val schema = MenuSchema(path, NodeKind.List, emptyList(), listOf("print", "set"), emptyList())
+        val base = FakeRouter(
+            mapOf("interface" to listOf(ether, ipip), "interface/ipip" to listOf(ipip.copy(id = "*C"))),
+            schemas = mapOf("interface" to schema),
+        )
+        val removed = mutableListOf<Pair<String, List<String>>>()
+        val router = object : DeviceSession by base {
+            override suspend fun get(path: MenuPath, id: String?, properties: List<String>?) =
+                ipip.takeIf { path.toString() == "interface" && it.id == id }
+
+            override suspend fun remove(path: MenuPath, ids: List<String>) {
+                removed += path.toString() to ids
+            }
+        }
+        val pack = PackPath(columns = listOf("name"), open = bundledPacks().getValue("interfaces.json").paths.getValue("interface").open)
+        val spec = WindowSpec("Interfaces", listOf(WindowTab("Interface", path, pack)), 0)
+        val tables = TableLayouts(MemoryStorage())
+        setContent { NetworkHelmTheme { PathWindow(router, spec, tables, { _, _, _, _, _, _, _ -> }, {}) {} } }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Remove")).fetchSemanticsNodes().isNotEmpty() && onAllNodes(hasText("ether1")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("ether1").performClick()
+        onNodeWithText("Remove").assertIsNotEnabled()
+        onNodeWithText("ipip-chr").performClick()
+        onNodeWithText("Remove").assertIsEnabled().performClick()
+        onNodeWithText("Remove 1 item?").assertExists()
+        assertTrue(removed.isEmpty())
+        onNode(hasText("Remove") and hasAnyAncestor(hasTestTag("confirm"))).performClick()
+        waitUntil(timeoutMillis = 5_000) { removed.isNotEmpty() }
+        assertEquals(listOf("interface/ipip" to listOf("*C")), removed)
+    }
+
+    @Test
+    fun interfaceRemovalRejectsDynamicDefaultsAndMenusWithoutRemove() {
+        val open = PackOpen("type", mapOf("vlan" to "interface/vlan"))
+        val commands = mapOf("interface/vlan" to listOf("add", "remove"))
+        val vlan = Item("*2", mapOf("type" to "vlan", "name" to "vlan30"))
+        assertNull(interfaceRemoval(vlan, open, mapOf("interface/vlan" to listOf("add"))))
+        for (flag in listOf("dynamic", "default")) {
+            assertNull(interfaceRemoval(vlan.copy(values = vlan.values + (flag to "true")), open, commands))
+        }
+    }
+
+    @Test
+    fun interfaceRemovalRefusesANameReusedBeforeConfirmation() = runBlocking {
+        val path = MenuPath.parse("interface/vlan")
+        val vlan = Item("*2", mapOf("type" to "vlan", "name" to "vlan30"))
+        val router = FakeRouter(mapOf("interface/vlan" to listOf(vlan)))
+        val target = InterfaceRemoval("*1", "vlan30", "vlan", path)
+        assertFailsWith<DeviceException> { router.removeInterface(target) }
+        assertTrue(router.removed.isEmpty())
+    }
+
+    @Test
+    fun interfaceRemovalChecksTheOriginalIdAfterLookingUpTheTunnel() = runBlocking {
+        val path = MenuPath.parse("interface/vlan")
+        val vlan = Item("*1", mapOf("type" to "vlan", "name" to "vlan30"))
+        var replaced = false
+        val base = FakeRouter()
+        val router = object : DeviceSession by base {
+            override fun watch(path: MenuPath, filter: Filter?, properties: List<String>?): Flow<ListEvent> = flow {
+                replaced = true
+                emit(ListEvent.Snapshot(listOf(vlan.copy(id = "*C"))))
+            }
+
+            override suspend fun get(path: MenuPath, id: String?, properties: List<String>?) = vlan.takeUnless { replaced }
+        }
+        val target = InterfaceRemoval("*1", "vlan30", "vlan", path)
+        assertFailsWith<DeviceException> { router.removeInterface(target) }
+        assertTrue(base.removed.isEmpty())
+    }
+
+    @Test
     fun anInterfaceWithoutANameKeepsItsOwnPathAndId() = runDesktopComposeUiTest(1000, 620) {
         Locale.setDefault(Locale.ENGLISH)
         val path = MenuPath.parse("interface")

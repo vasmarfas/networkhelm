@@ -1,5 +1,6 @@
 package com.vasmarfas.networkhelm.ui.terminal
 
+import ai.rever.bossterm.compose.settings.SettingsManager
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,7 +13,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -26,12 +29,15 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.vasmarfas.networkhelm.FakeClipboard
+import com.vasmarfas.networkhelm.app.LocalSettings
 import com.vasmarfas.networkhelm.app.LocalSnippets
 import com.vasmarfas.networkhelm.app.MemoryStorage
+import com.vasmarfas.networkhelm.app.Settings
 import com.vasmarfas.networkhelm.app.Snippets
 import com.vasmarfas.networkhelm.ssh.ExecResult
 import com.vasmarfas.networkhelm.ssh.SftpClient
@@ -188,6 +194,48 @@ class TerminalKeyboardTest {
         onRoot().performKeyInput { pressKey(Key.D) }
         assertTrue(first.got("d"), "first: ${first.text}, other: ${other.text}")
         assertTrue("d" !in other.text)
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    @Test
+    fun onlyAnEnabledSelectionCopiesToTheClipboard() = runDesktopComposeUiTest(800, 360) {
+        val shell = Typed("Selected line of text\r\n")
+        val clip = object : ClipboardManager {
+            override val nativeClipboard = FakeClipboard().nativeClipboard
+            var value = AnnotatedString("untouched")
+            override fun getText() = value
+            override fun setText(annotatedString: AnnotatedString) {
+                value = annotatedString
+            }
+        }
+        var enabled by mutableStateOf(false)
+        setContent {
+            CompositionLocalProvider(LocalSettings provides Settings(terminalCopyOnSelect = enabled), LocalClipboardManager provides clip) {
+                NetworkHelmTheme { BossTerminal(shell, Modifier.fillMaxSize().testTag("console")) }
+            }
+        }
+        fun select() {
+            onNodeWithTag("console").performMouseInput {
+                moveTo(Offset(5f, 9f))
+                press()
+                moveBy(Offset(100f, 0f))
+                release()
+            }
+            waitForIdle()
+        }
+        waitUntil(timeoutMillis = 5_000) {
+            val image = captureToImage().toAwtImage()
+            (4..18).any { y -> (20..95).any { x -> image.getRGB(x, y) != image.getRGB(200, y) } }
+        }
+        select()
+        assertEquals("untouched", clip.value.text)
+        enabled = true
+        waitUntil(timeoutMillis = 5_000) { SettingsManager.instance.settings.value.copyOnSelect }
+        waitForIdle()
+        select()
+        enabled = false
+        waitUntil(timeoutMillis = 5_000) { !SettingsManager.instance.settings.value.copyOnSelect }
+        assertTrue("Selected" in clip.value.text, clip.value.text)
     }
 
     @Test

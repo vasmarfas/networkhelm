@@ -105,6 +105,9 @@ class SettingsDialogTest {
         onNodeWithTag("terminal-lines").performScrollTo().performClick()
         onNodeWithText("50000 lines").performClick()
         waitUntil(timeoutMillis = 5_000) { settings.current.terminalLines == 50000 }
+        assertFalse(settings.current.terminalCopyOnSelect)
+        onNodeWithTag("terminal-copy").performScrollTo().performClick()
+        waitUntil(timeoutMillis = 5_000) { settings.current.terminalCopyOnSelect }
 
         onNodeWithTag("comments").performScrollTo().performClick()
         onNodeWithText("In a column").performClick()

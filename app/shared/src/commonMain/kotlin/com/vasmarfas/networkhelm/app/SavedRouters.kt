@@ -70,7 +70,16 @@ class SavedRouters(private val storage: Storage, clock: HlcClock = HlcClock()) {
     // a file the system does not give is told as a damaged one
     suspend fun load() = lock.withLock { failureOf { read() }?.let { failure = it } }
 
-    suspend fun save(router: SavedRouter) = update { routers -> routers.filterNot { it.address == router.address && it.user == router.user } + router }
+    suspend fun save(router: SavedRouter, replace: (SavedRouter) -> Boolean = { true }): Boolean {
+        update { routers ->
+            routers.filterNot {
+                if (it.address != router.address || it.user != router.user) return@filterNot false
+                if (!replace(it)) return false
+                true
+            } + router
+        }
+        return true
+    }
 
     suspend fun remove(router: SavedRouter) = update { routers -> routers - router }
 
@@ -113,7 +122,7 @@ class SavedRouters(private val storage: Storage, clock: HlcClock = HlcClock()) {
         beside.unread + entries(list.value)
     }
 
-    private suspend fun update(change: (List<SavedRouter>) -> List<SavedRouter>) = lock.withLock {
+    private suspend inline fun update(change: (List<SavedRouter>) -> List<SavedRouter>) = lock.withLock {
         // a browser may have changed the list through the gateway of the desktop app since it was read
         read()
         failure?.let { throw IllegalStateException("the saved list could not be read, not overwriting it", it) }

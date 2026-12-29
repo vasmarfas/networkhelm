@@ -78,8 +78,11 @@ private val consoleLock = Mutex()
 fun BossTerminal(shell: ShellChannel, modifier: Modifier) {
     val defaults = regularColors
     val palette = if (evangelionActive()) terminalPalette() else null
-    val colors = remember(palette) {
+    val copyOnSelect = LocalSettings.current.terminalCopyOnSelect
+    val colors = remember(palette, copyOnSelect) {
         TerminalSettingsOverride(
+            copyOnSelect = copyOnSelect,
+            emulateX11CopyPaste = if (copyOnSelect) false else defaults.emulateX11CopyPaste,
             defaultForeground = palette?.text?.toSettingsHex() ?: defaults.defaultForeground,
             defaultBackground = palette?.surface?.toSettingsHex() ?: defaults.defaultBackground,
             selectionColor = palette?.selection?.toSettingsHex() ?: defaults.selectionColor,
@@ -169,6 +172,7 @@ fun BossTerminal(shell: ShellChannel, modifier: Modifier) {
 }
 
 internal actual val terminalScrollback = true
+internal actual val supportsCopyOnSelect = true
 
 private val CURSOR_KEYS = mapOf(
     Key.DirectionUp to 'A', Key.DirectionDown to 'B', Key.DirectionRight to 'C', Key.DirectionLeft to 'D', Key.MoveHome to 'H', Key.MoveEnd to 'F',

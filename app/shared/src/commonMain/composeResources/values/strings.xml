@@ -64,6 +64,9 @@
     <string name="connect">Connect</string>
     <string name="connect_stop">Stop</string>
     <string name="connect_save">Save</string>
+    <string name="connect_new">New</string>
+    <string name="connect_replace">Replace</string>
+    <string name="connect_replace_question">Replace the saved connection to %1$s?</string>
     <string name="connect_open_file">Open config file</string>
     <string name="connect_open_file_hint">Browse a saved RouterOS export (/export), an OpenWrt backup (sysupgrade) or a UCI file in the windows of a router, read only and without connecting. A file can also be dropped onto this window.</string>
     <string name="connect_remove">Remove</string>
@@ -854,6 +857,7 @@
     <string name="tools_hex_sub_options">Sub-options</string>
     <string name="tools_hex_text">Text</string>
     <string name="settings_terminal">Terminal buffer</string>
+    <string name="settings_terminal_copy">Copy selected terminal text to the clipboard</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_look">Look</string>
     <string name="settings_look_system">As the system</string>

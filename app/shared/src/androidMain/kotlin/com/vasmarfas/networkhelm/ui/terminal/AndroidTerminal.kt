@@ -122,3 +122,4 @@ fun AndroidTerminal(shell: ShellChannel, modifier: Modifier) {
 
 // termlib keeps a fixed scrollback
 internal actual val terminalScrollback = false
+internal actual val supportsCopyOnSelect = false

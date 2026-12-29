@@ -312,6 +312,8 @@ class ConnectState(
     val standalone: Boolean get() = services.standalone
     var sealing by mutableStateOf<Sealing?>(null)
     var winBox by mutableStateOf<WinBoxBook?>(null)
+    data class Replacement(val previous: SavedRouter, val proposed: SavedRouter)
+    var replacing by mutableStateOf<Replacement?>(null)
     var key by mutableStateOf<Pair<String, ByteArray>?>(null)
     val passphrase = TextFieldState()
     val keyEncrypted: Boolean get() = key?.second?.let(::sshKeyEncrypted) == true
@@ -395,6 +397,7 @@ class ConnectState(
     private var recalled: Pair<String, String>? = null
 
     private fun clearLogin(name: String) {
+        replacing = null
         loginVersion++
         user.setTextAndPlaceCursorAtEnd(name)
         password.setTextAndPlaceCursorAtEnd("")
@@ -859,13 +862,16 @@ class ConnectState(
         else -> Login.Ssh(host, port, user, secret, key, agent, phrase)
     }
 
-    suspend fun save() {
+    suspend fun save(confirmed: Replacement? = null) {
+        if (confirmed != replacing) return
+        replacing = null
         if (portInvalid) {
             problem = Problem.Port
             return
         }
         val ssh = if (protocol.kind == DeviceKind.Keenetic) sshAddress.text.toString().trim() else ""
         val router = SavedRouter(fullAddress(), loginName, protocol, folderOf(group.text.toString()), comment.text.toString().trim(), encoding, agent, via, romon, snmpAuth, snmpPriv, ssh, radius)
+        if (confirmed != null && confirmed.proposed != router) return
         if (parseAddress(router.address) == null && !isMacAddress(router.address)) {
             problem = Problem.Address
             return
@@ -878,7 +884,11 @@ class ConnectState(
         val version = loginVersion
         val secret = password.text.toString()
         keeping {
-            saved.save(router)
+            val savedNow = saved.save(router) { previous ->
+                if (previous != confirmed?.previous) replacing = Replacement(previous, router)
+                previous == confirmed?.previous
+            }
+            if (!savedNow) return@keeping
             if (version == loginVersion) remembered(router.address, router.user, secret, key, passphrase.text.toString().takeIf { keyEncrypted }, snmpPrivacy)
         }
     }

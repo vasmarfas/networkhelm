@@ -124,6 +124,7 @@ import networkhelm.app.shared.generated.resources.terminal_root
 val LocalTerminal = staticCompositionLocalOf<(@Composable (ShellChannel, Modifier) -> Unit)?> { null }
 
 internal expect val terminalScrollback: Boolean
+internal expect val supportsCopyOnSelect: Boolean
 
 @Composable
 internal fun terminalPaste(send: (String) -> Unit): () -> Unit {

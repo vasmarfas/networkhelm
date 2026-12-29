@@ -69,6 +69,7 @@ import com.vasmarfas.networkhelm.ui.kit.scrim
 import com.vasmarfas.networkhelm.ui.kit.touchTarget
 import com.vasmarfas.networkhelm.ui.table.CommentMode
 import com.vasmarfas.networkhelm.ui.table.TableLayouts
+import com.vasmarfas.networkhelm.ui.terminal.supportsCopyOnSelect
 import com.vasmarfas.networkhelm.ui.terminal.terminalScrollback
 import com.vasmarfas.networkhelm.ui.theme.AccentPresets
 import com.vasmarfas.networkhelm.ui.theme.BundledThemes
@@ -156,6 +157,7 @@ import networkhelm.app.shared.generated.resources.settings_system_colours_hint
 import networkhelm.app.shared.generated.resources.settings_tables_as_tabs
 import networkhelm.app.shared.generated.resources.settings_tables_as_tabs_hint
 import networkhelm.app.shared.generated.resources.settings_terminal
+import networkhelm.app.shared.generated.resources.settings_terminal_copy
 import networkhelm.app.shared.generated.resources.settings_theme
 import networkhelm.app.shared.generated.resources.settings_title
 import networkhelm.app.shared.generated.resources.settings_unreadable
@@ -327,6 +329,11 @@ fun SettingsDialog(
                         Select(current.terminalLines, TerminalLines, { pluralStringResource(Res.plurals.settings_lines, it, it) }, { lines ->
                             act { settings.change { it.copy(terminalLines = lines) } }
                         }, Modifier.width(240.dp).testTag("terminal-lines"))
+                    }
+                }
+                if (supportsCopyOnSelect) {
+                    Toggle(current.terminalCopyOnSelect, stringResource(Res.string.settings_terminal_copy), null, "terminal-copy") { on ->
+                        act { settings.change { it.copy(terminalCopyOnSelect = on) } }
                     }
                 }
                 Labeled(stringResource(Res.string.settings_background)) {

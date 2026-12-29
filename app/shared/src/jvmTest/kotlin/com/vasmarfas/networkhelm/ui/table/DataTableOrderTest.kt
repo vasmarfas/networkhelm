@@ -30,6 +30,23 @@ class DataTableOrderTest {
         .sortedBy { it.boundsInRoot.top }.map { it.config[SemanticsProperties.Text].single().text.removePrefix("row ").toInt() }
 
     @Test
+    fun branchesKeepTheOrderOfSiblingsAndNestAcrossLevels() {
+        val rows = listOf(4, 3, 5, 2, 1)
+        val parents = mapOf(4 to 3, 3 to 1, 2 to 1)
+        val (ordered, depths) = nestedRows(rows, { it }, parents)
+        assertEquals(listOf(5, 1, 3, 4, 2), ordered)
+        assertEquals(listOf(0, 0, 1, 2, 1), ordered.map(depths::getValue))
+    }
+
+    @Test
+    fun hiddenParentsAndCyclesNeverLoseRows() {
+        val rows = listOf(1, 2, 3, 4)
+        val (ordered, depths) = nestedRows(rows, { it }, mapOf(1 to 5, 2 to 3, 3 to 2, 4 to 4))
+        assertEquals(rows, ordered)
+        assertEquals(0, depths[1])
+    }
+
+    @Test
     fun aTableAtItsTopShowsTheNewFirstRowsAfterASort() {
         for (count in listOf(20, 120, 400)) {
             runDesktopComposeUiTest(360, 240) {

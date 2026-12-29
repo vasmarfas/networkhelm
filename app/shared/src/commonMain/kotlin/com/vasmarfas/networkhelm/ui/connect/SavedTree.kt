@@ -173,7 +173,7 @@ internal class SavedFolders(routers: List<SavedRouter>, order: SavedOrder, words
 }
 
 // the folder and the folders above it, the top one first
-private fun lineOf(folder: String): List<String> = if (folder.isEmpty()) emptyList() else folder.split('/').runningReduce { path, name -> "$path/$name" }
+internal fun lineOf(folder: String): List<String> = if (folder.isEmpty()) emptyList() else folder.split('/').runningReduce { path, name -> "$path/$name" }
 
 @Composable
 internal fun SavedFilter(query: TextFieldState, placeholder: String, results: FocusRequester?, modifier: Modifier) {

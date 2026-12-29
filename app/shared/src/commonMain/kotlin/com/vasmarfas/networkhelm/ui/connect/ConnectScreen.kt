@@ -33,6 +33,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.FolderTree
@@ -81,6 +83,7 @@ import com.composables.icons.lucide.Upload
 import com.composables.icons.lucide.Wrench
 import com.composables.icons.lucide.X
 import com.composeunstyled.Text
+import com.composeunstyled.UnstyledDropdownMenu
 import com.vasmarfas.networkhelm.app.Access
 import com.vasmarfas.networkhelm.app.DeviceKind
 import com.vasmarfas.networkhelm.app.LocalAppSettings
@@ -96,6 +99,7 @@ import com.vasmarfas.networkhelm.discovery.MndpSighting
 import com.vasmarfas.networkhelm.discovery.hosts
 import com.vasmarfas.networkhelm.appVersion
 import com.vasmarfas.networkhelm.model.DeviceException
+import com.vasmarfas.networkhelm.model.naturalOrder
 import com.vasmarfas.networkhelm.routeros.RouterOsLogin
 import com.vasmarfas.networkhelm.routeros.api.ApiEncoding
 import com.vasmarfas.networkhelm.session.DeviceSession
@@ -108,6 +112,7 @@ import com.vasmarfas.networkhelm.ui.about.appIcon
 import com.vasmarfas.networkhelm.ui.files.fileDrop
 import com.vasmarfas.networkhelm.ui.kit.Button
 import com.vasmarfas.networkhelm.ui.kit.Checkbox
+import com.vasmarfas.networkhelm.ui.kit.ChoiceList
 import com.vasmarfas.networkhelm.ui.kit.DropdownItem
 import com.vasmarfas.networkhelm.ui.kit.Hint
 import com.vasmarfas.networkhelm.ui.kit.IconButton
@@ -182,6 +187,7 @@ import networkhelm.app.shared.generated.resources.connect_lists_below
 import networkhelm.app.shared.generated.resources.connect_lists_beside
 import networkhelm.app.shared.generated.resources.connect_neighbors
 import networkhelm.app.shared.generated.resources.connect_neighbors_unavailable
+import networkhelm.app.shared.generated.resources.connect_new
 import networkhelm.app.shared.generated.resources.connect_no_group
 import networkhelm.app.shared.generated.resources.connect_platform
 import networkhelm.app.shared.generated.resources.connect_platform_found
@@ -226,6 +232,8 @@ import networkhelm.app.shared.generated.resources.connect_radius
 import networkhelm.app.shared.generated.resources.connect_remember
 import networkhelm.app.shared.generated.resources.connect_remember_community
 import networkhelm.app.shared.generated.resources.connect_remove
+import networkhelm.app.shared.generated.resources.connect_replace
+import networkhelm.app.shared.generated.resources.connect_replace_question
 import networkhelm.app.shared.generated.resources.connect_romon_hint
 import networkhelm.app.shared.generated.resources.connect_save
 import networkhelm.app.shared.generated.resources.connect_saved
@@ -307,6 +315,7 @@ import networkhelm.app.shared.generated.resources.error_unreachable
 import networkhelm.app.shared.generated.resources.error_unreadable
 import networkhelm.app.shared.generated.resources.error_unsupported
 import networkhelm.app.shared.generated.resources.error_winbox_file
+import networkhelm.app.shared.generated.resources.form_choices
 import networkhelm.app.shared.generated.resources.form_ok
 import networkhelm.app.shared.generated.resources.list_cancel
 import networkhelm.app.shared.generated.resources.main_about
@@ -383,7 +392,8 @@ fun ConnectScreen(
     onUpdate: () -> Unit = {},
     onConnected: (DeviceSession, String, RouterOsLogin?) -> Unit,
 ) {
-    val state = remember { ConnectState(services, saved, scope, questions) }
+    var formId by remember { mutableIntStateOf(0) }
+    val state = remember(formId) { ConnectState(services, saved, scope, questions) }
     val language = LocalLocale.current.language
     SideEffect {
         state.language = language
@@ -424,7 +434,7 @@ fun ConnectScreen(
         }
     }
     val find = remember { FocusRequester() }
-    val asked = state.sealing != null || state.winBox != null || state.renewing != null || questions.question != null
+    val asked = state.replacing != null || state.sealing != null || state.winBox != null || state.renewing != null || questions.question != null
     val searchable = active && !asked && state.listTab == 0
     val shortcut: (KeyEvent) -> Boolean = { event ->
         searchable && event.type == KeyEventType.KeyDown && event.key == Key.F &&
@@ -442,7 +452,7 @@ fun ConnectScreen(
         val shape = RoundedCornerShape(Theme.metrics.radius)
         val card = Modifier.background(palette.surface, shape).border(1.dp, palette.line, shape)
         val form: @Composable (Modifier, Boolean) -> Unit = { modifier, fill ->
-            CompositionLocalProvider(LocalSubmit provides { if (state.connecting == null) state.connect(onConnected) }) {
+            CompositionLocalProvider(LocalSubmit provides { if (!asked && state.connecting == null) state.connect(onConnected) }) {
                 Form(
                     state,
                     saved.routers.collectAsState().value,
@@ -452,6 +462,7 @@ fun ConnectScreen(
                             if (state.connecting == null) state.connect(onConnected)
                         }
                     },
+                    onNew = { formId++ },
                     onSave = {
                         ui.launch {
                             typedTextApplied()
@@ -523,6 +534,21 @@ fun ConnectScreen(
                     }
                 }) {
                     lists(Modifier.fillMaxSize())
+                }
+            }
+        }
+        state.replacing?.let { request ->
+            val previous = request.previous
+            val cancel = { state.replacing = null }
+            Box(Modifier.fillMaxSize().scrim(palette.workspace.copy(alpha = 0.6f), cancel), contentAlignment = Alignment.Center) {
+                Column(Modifier.widthIn(max = 480.dp).dialogPanel(16.dp, rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(Res.string.connect_replace_question, previous.address))
+                    val user = previous.displayUser(stringResource(Res.string.firewall_login_key))
+                    Text(listOf(user, protocolLabel(previous.protocol), previous.via, previous.comment).filter { it.isNotBlank() }.joinToString(", "))
+                    Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(stringResource(Res.string.list_cancel), cancel)
+                        Button(stringResource(Res.string.connect_replace), { ui.launch { state.save(request) } }, Modifier.testTag("replace-saved"), danger = true)
+                    }
                 }
             }
         }
@@ -616,6 +642,7 @@ private fun Form(
     state: ConnectState,
     saved: List<SavedRouter>,
     onConnect: () -> Unit,
+    onNew: () -> Unit,
     onSave: () -> Unit,
     onOpenFile: () -> Unit,
     onKey: () -> Unit,
@@ -841,7 +868,23 @@ private fun Form(
             }
         }
         val details: @Composable () -> Unit = {
-            Labeled(stringResource(Res.string.connect_group)) { TextField(state.group, field, placeholder = stringResource(Res.string.connect_group_hint)) }
+            Labeled(stringResource(Res.string.connect_group)) {
+                val groups = remember(saved) { saved.flatMap { lineOf(folderOf(it.group)) }.distinct().sortedWith(naturalOrder) }
+                var expanded by remember(state) { mutableStateOf(false) }
+                TextField(state.group, field.testTag("connect-group"), placeholder = stringResource(Res.string.connect_group_hint)) {
+                    if (groups.isNotEmpty()) UnstyledDropdownMenu(
+                        expanded = expanded,
+                        onExpandedChange = { expanded = it },
+                        panel = {
+                            ChoiceList(groups, state.group.text.toString(), { it }, { choice ->
+                                state.group.setTextAndPlaceCursorAtEnd(choice)
+                                expanded = false
+                            })
+                        },
+                        anchor = { IconButton(Lucide.ChevronDown, stringResource(Res.string.form_choices), { expanded = !expanded }) },
+                    )
+                }
+            }
             Labeled(stringResource(Res.string.connect_comment)) { TextField(state.comment, field.testTag("connect-comment")) }
         }
         if (!compact) details()
@@ -853,6 +896,7 @@ private fun Form(
                 Button(stringResource(Res.string.connect_stop), { state.stop() })
             }
             Button(stringResource(Res.string.connect_save), onSave, enabled = connecting == null)
+            if (state.pageRouter == null) Button(stringResource(Res.string.connect_new), onNew, Modifier.testTag("new-connection"), enabled = connecting == null)
             ToolbarButton(stringResource(Res.string.connect_open_file), Lucide.FolderOpen, onOpenFile, Modifier.testTag("open-file"), iconOnly = compact)
         }
         val indent = if (compact) 0.dp else LabelWidth + 10.dp
@@ -1075,14 +1119,16 @@ private fun Lists(
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
         Box(Modifier.fillMaxSize()) {
             val scan = services.scan
-            when {
-                tab == 0 && tables[SAVED_TABLE]?.tree == true -> SavedTree(
-                    saved, tables, state, open, { state.fill(it) }, Modifier.fillMaxSize(),
-                    onPick = { state.fill(it) }, filterModifier = Modifier.focusRequester(find),
-                )
-                tab == 0 -> SavedTable(routers, tables, state, open, onRemove, find)
-                tab == 2 && scan != null -> ScanTable(scan, services, tables, state)
-                else -> NeighborTable(services, tables, state)
+            key(state) {
+                when {
+                    tab == 0 && tables[SAVED_TABLE]?.tree == true -> SavedTree(
+                        saved, tables, state, open, { state.fill(it) }, Modifier.fillMaxSize(),
+                        onPick = { state.fill(it) }, filterModifier = Modifier.focusRequester(find),
+                    )
+                    tab == 0 -> SavedTable(routers, tables, state, open, onRemove, find)
+                    tab == 2 && scan != null -> ScanTable(scan, services, tables, state)
+                    else -> NeighborTable(services, tables, state)
+                }
             }
             // an empty list tells what Import takes in its own body, where the words have room, or why the saved routers are not in it
             if (tab == 0 && routers.isEmpty() && state.imported == null && state.savedFilter.text.isBlank()) {
@@ -1150,19 +1196,26 @@ private fun SavedTable(
             if (text.isNotEmpty()) Text("${visible.size} / ${routers.size}", color = Theme.palette.muted, style = Theme.type.small)
         }
         if (compact) removable?.let { RemoveRow(it, onRemove) }
+        val columns = listOf<TableColumn<SavedRouter>>(
+            TableColumn("address", stringResource(Res.string.connect_address), 200.dp) { it.address },
+            TableColumn("group", stringResource(Res.string.connect_group), 140.dp) { it.group },
+            TableColumn("comment", stringResource(Res.string.connect_comment), 200.dp) { it.comment },
+            TableColumn("user", stringResource(Res.string.connect_user), 120.dp) { it.displayUser(labels.apiKey) },
+            TableColumn("platform", stringResource(Res.string.connect_platform), 150.dp) { labels.kinds.getValue(it.protocol.kind) },
+            TableColumn("protocol", stringResource(Res.string.connect_protocol), 200.dp) { labels.protocols.getValue(it.protocol) },
+        )
+        val order = layout?.columns.orEmpty()
+        val ordered = columns.sortedBy { order.indexOf(it.key).takeIf { at -> at >= 0 } ?: order.size }
         DataTable(
             rows = visible,
             focus = table,
             highlight = text,
             empty = if (text.isNotEmpty()) stringResource(Res.string.connect_tree_nothing) else null,
-            columns = listOf(
-                TableColumn("address", stringResource(Res.string.connect_address), 200.dp) { it.address },
-                TableColumn("group", stringResource(Res.string.connect_group), 140.dp) { it.group },
-                TableColumn("comment", stringResource(Res.string.connect_comment), 200.dp) { it.comment },
-                TableColumn("user", stringResource(Res.string.connect_user), 120.dp) { it.displayUser(labels.apiKey) },
-                TableColumn("platform", stringResource(Res.string.connect_platform), 150.dp) { labels.kinds.getValue(it.protocol.kind) },
-                TableColumn("protocol", stringResource(Res.string.connect_protocol), 200.dp) { labels.protocols.getValue(it.protocol) },
-            ),
+            columns = ordered,
+            onMoveColumn = { column, at ->
+                val moved = (ordered.map { it.key } - column).toMutableList().apply { add(at.coerceAtMost(size), column) }
+                tables[SAVED_TABLE] = (tables[SAVED_TABLE] ?: TableLayout()).copy(columns = moved)
+            },
             key = { it.address to it.user },
             state = rememberKeptTable(tables, SAVED_TABLE),
             onSelection = { keys ->

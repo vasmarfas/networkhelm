@@ -88,6 +88,7 @@ data class Settings(
     val barHidden: Set<BarItem> = emptySet(),
     val barInterface: String = "",
     val terminalLines: Int = 10000,
+    val terminalCopyOnSelect: Boolean = false,
     val snippetPanel: Boolean = false,
     val snippetPanelLeft: Boolean = false,
     val snippetPanelWidth: Float? = null,
@@ -305,7 +306,7 @@ class AppSettings(private val storage: Storage, clock: HlcClock = HlcClock()) {
             "connectionPanel", "connectionPanelWidth", "connectionPanelCollapsed", "menuCollapsed",
             "assistantWindow", "fleetWindow", "assistantWidth", "fleetWidth",
             "assistantAccess", "assistantConfig", "assistantDocs", "assistantMcp", "assistantTools",
-            "barOrder", "barHidden", "barInterface", "terminalLines", "snippetPanel", "snippetPanelLeft", "snippetPanelWidth", "softwareRendering",
+            "barOrder", "barHidden", "barInterface", "terminalLines", "terminalCopyOnSelect", "snippetPanel", "snippetPanelLeft", "snippetPanelWidth", "softwareRendering",
             "backgroundTabs", "backgroundMemory", "testingUpdates",
         )
 

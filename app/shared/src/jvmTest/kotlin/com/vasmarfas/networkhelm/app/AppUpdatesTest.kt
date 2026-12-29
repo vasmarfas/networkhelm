@@ -111,6 +111,15 @@ class AppUpdatesTest {
     }
 
     @Test
+    fun anIntelAppUnderRosettaUpdatesToTheNativeMacBuild() {
+        assertEquals("macos-arm64.dmg", macSuffix(false) { true })
+        assertEquals("macos-arm64.dmg", macSuffix(true) { error("Unexpected Rosetta check") })
+        assertEquals("macos-x64.dmg", macSuffix(false) { false })
+        assertEquals("macos-x64.dmg", macSuffix(false) { throw UnsatisfiedLinkError() })
+        assertEquals("macos-x64.dmg", macSuffix(false) { throw SecurityException() })
+    }
+
+    @Test
     fun windowsKeepsTheInstallerAndArchitecture() {
         assertEquals("windows.msi", windowsSuffix(false, false, false, false))
         assertEquals("windows-setup.exe", windowsSuffix(false, false, false, true))

@@ -35,6 +35,19 @@ class SavedRoutersTest {
     }
 
     @Test
+    fun confirmationDoesNotOverwriteANewerVersionOfTheSameConnection() = runTest {
+        val storage = MemoryStorage()
+        val desktop = SavedRouters(storage)
+        val browser = SavedRouters(storage)
+        val original = SavedRouter("192.0.2.1", "admin")
+        desktop.save(original)
+        val changed = original.copy(comment = "updated")
+        browser.save(changed)
+        desktop.save(original.copy(via = "192.0.2.2")) { it == original }
+        assertEquals(changed, SavedRouters(storage).also { it.load() }.routers.value.single())
+    }
+
+    @Test
     fun unreadableFileIsNotOverwritten() = runTest {
         val storage = MemoryStorage()
         storage.write("routers.json", "[{\"address\": ")

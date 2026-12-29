@@ -64,6 +64,9 @@
     <string name="connect">Подключиться</string>
     <string name="connect_stop">Остановить</string>
     <string name="connect_save">Сохранить</string>
+    <string name="connect_new">Новый</string>
+    <string name="connect_replace">Заменить</string>
+    <string name="connect_replace_question">Заменить сохранённое подключение к %1$s?</string>
     <string name="connect_open_file">Открыть файл конфигурации</string>
     <string name="connect_open_file_hint">Просмотр сохранённого экспорта RouterOS (/export), бэкапа OpenWrt (sysupgrade) или файла UCI в окнах роутера: только чтение, без подключения. Файл можно перетащить в это окно.</string>
     <string name="connect_remove">Удалить</string>
@@ -856,6 +859,7 @@
     <string name="tools_hex_sub_options">Подопции</string>
     <string name="tools_hex_text">Текст</string>
     <string name="settings_terminal">Буфер терминала</string>
+    <string name="settings_terminal_copy">Копировать текст в буфер при выделении в терминале</string>
     <string name="settings_theme">Тема</string>
     <string name="settings_look">Вид</string>
     <string name="settings_look_system">Как в системе</string>
